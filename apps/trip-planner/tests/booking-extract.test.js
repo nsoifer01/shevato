@@ -1,15 +1,16 @@
-import { test } from 'node:test';
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { extractBookings, parseDate, parseTime, parseMoney, findConfirmation, findRoute, toLines, inferDateOrder, implausibility } from './extract-booking.mjs';
+'use strict';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const payload = JSON.parse(readFileSync(resolve(HERE, '../../data/airports.json'), 'utf8'));
-const AIRPORTS = payload.rows.map(r => ({
-  iata: r[0], name: r[1], city: r[2], cc: r[3], lat: r[4], lon: r[5], big: r[6] === 1, alt: r[7],
-}));
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const L = require('../js/trip-logic.js');
+
+const {
+  extractBookings, inferDateOrder, implausibility, findConfirmation, findRoute,
+  parseBookingDate: parseDate, parseBookingTime: parseTime,
+  parseDocMoney: parseMoney, bookingTextToLines: toLines,
+} = L;
+
+const AIRPORTS = L.airportIndex(require('../data/airports.json'));
 const run = (text, opts) => extractBookings(text, { airports: AIRPORTS, ...opts });
 const byIata = new Map(AIRPORTS.map(a => [a.iata, a]));
 
@@ -72,11 +73,48 @@ test('parseTime handles 24h and am/pm', () => {
   assert.equal(parseTime('no time'), null);
 });
 
+test('parseTime does not read a dotted DATE as a clock', () => {
+  // "12.08.2027" read as 12:08, which then sat EARLIER than the real 21:30 on
+  // the same line and made the reader land the flight the next morning.
+  assert.equal(parseTime('Departs 12.08.2027 at 21:30'), '21:30');
+  assert.equal(parseTime('12.08.2027'), null);
+  assert.equal(parseTime('Valid 01.02.2027 - 28.02.2027'), null);
+});
+
+test('parseTime does not read money as a clock', () => {
+  assert.equal(parseTime('Total: GBP 12.40'), null);
+  assert.equal(parseTime('Fare EUR 12.40'), null);
+  assert.equal(parseTime('£12.40'), null);
+  // a real clock on a line that also prints a price is still a clock
+  assert.equal(parseTime('Departs 21:30, total GBP 12.40'), '21:30');
+});
+
+test('parseTime reads a European dotted clock only where something says it is one', () => {
+  // A bare "12.40" is a price as often as it is a time, so the dot form needs
+  // a word next to it; the lost times are blank fields, not invented nights.
+  assert.equal(parseTime('Departs at 21.30'), '21:30');
+  assert.equal(parseTime('Abflug kl. 09.05'), '09:05');
+  assert.equal(parseTime('Abflug 21.30 Uhr'), '21:30');
+  assert.equal(parseTime('9.30 PM'), '21:30');
+  assert.equal(parseTime('21.30'), null);
+});
+
 test('parseMoney reads symbols before and codes on either side', () => {
   assert.deepEqual(parseMoney('Total: £1,234.56'), { value: 1234.56, currency: 'GBP' });
   assert.deepEqual(parseMoney('Total EUR 220.00'), { value: 220, currency: 'EUR' });
   assert.deepEqual(parseMoney('220.00 USD'), { value: 220, currency: 'USD' });
   assert.equal(parseMoney('no price'), null);
+});
+
+test('parseMoney reads the comma-decimal amounts most of Europe prints', () => {
+  // "148,00" read as 14800 and "1.234,56" as 23456: a hundredfold error that
+  // looks perfectly ordinary once it is sitting in a budget total.
+  assert.deepEqual(parseMoney('Total EUR 148,00'), { value: 148, currency: 'EUR' });
+  assert.deepEqual(parseMoney('1.234,56 EUR'), { value: 1234.56, currency: 'EUR' });
+  assert.deepEqual(parseMoney('Total EUR 1.234,56'), { value: 1234.56, currency: 'EUR' });
+  assert.deepEqual(parseMoney('Total: €1.234,56'), { value: 1234.56, currency: 'EUR' });
+  // "1,234" could be either and keeps the thousands reading it has always had
+  assert.deepEqual(parseMoney('Total 1,234 USD'), { value: 1234, currency: 'USD' });
 });
 
 test('a booking reference is only read next to a label', () => {
@@ -87,6 +125,33 @@ test('a booking reference is only read next to a label', () => {
   // aircraft type than a PNR, and a confident wrong code is worse than none.
   assert.equal(findConfirmation(toLines('Aircraft B77W Economy Y')), null);
   assert.equal(findConfirmation(toLines('Nothing here at all')), null);
+});
+
+test('an all-digit token is a booking code only right after its label, and never a date', () => {
+  // The "at least one letter" rule ranged over the rest of the LINE, so any
+  // capitalised word after the number let a pure number through - including a
+  // date stamp. Hotels do print all-digit numbers (real-trip audit 2026-12-09),
+  // so the token directly after a confirmation/booking label is read, unless
+  // it is shaped like a date; anywhere else the letter rule still holds.
+  assert.equal(findConfirmation(toLines('Booking reference: 12345678 KEEP THIS SAFE')).code, '12345678');
+  assert.equal(findConfirmation(toLines('Booking reference: 20270812 KEEP THIS SAFE')), null);
+  assert.equal(findConfirmation(toLines('Confirmation number\n00123456')).code, '00123456');
+  assert.equal(findConfirmation(toLines('PNR 12345678 KEEP THIS SAFE')), null);
+});
+
+test('a bare "Reservation" heading is not a label, so a hotel name is not a code', () => {
+  assert.equal(findConfirmation(toLines('Reservation\nGRAND HOTEL ASTORIA')), null);
+  assert.equal(findConfirmation(toLines('Confirmation\nGRAND HOTEL ASTORIA')), null);
+  // with a qualifier or a colon it IS a field, and still reads
+  assert.equal(findConfirmation(toLines('Reservation number\nXJ7K2Q')).code, 'XJ7K2Q');
+  assert.equal(findConfirmation(toLines('Confirmation: XJ7K2Q')).code, 'XJ7K2Q');
+});
+
+test('a stopword next to the label skips to the next token instead of failing the line', () => {
+  // "AIRLINE" is not a code, but rejecting the line for it threw away the code
+  // printed right after it.
+  assert.equal(findConfirmation(toLines('Confirmation number: AIRLINE XYZ123')).code, 'XYZ123');
+  assert.equal(findConfirmation(toLines('Booking reference\nFLIGHT AB12CD')).code, 'AB12CD');
 });
 
 // ---------- routes ----------
@@ -107,6 +172,30 @@ test('three-letter words that are also real airports do not become routes', () =
   assert.equal(findRoute(toLines('ALL FARES ARE SUBJECT TO TAX'), byIata), null);
   assert.equal(findRoute(toLines('ONE CAR PER BOOKING'), byIata), null);
   assert.equal(findRoute(toLines('VAT INCLUDED FOR THE NEW FEE'), byIata), null);
+});
+
+test('an all-caps day or month abbreviation does not become an airport', () => {
+  // SAT is San Antonio and SUN is Hailey, so the airport table happily read
+  // "OPEN SAT - SUN 10:00" as a route between them.
+  assert.equal(findRoute(toLines('OPEN SAT - SUN 10:00'), byIata), null);
+  // THU is Pituffik, JAN is Jackson, MAR is Maracaibo: the same trap
+  assert.equal(findRoute(toLines('DEPARTS THU - SUN 10:00'), byIata), null);
+  assert.equal(findRoute(toLines('TRAVEL WINDOW JAN - MAR'), byIata), null);
+  // and on a shouty ticket the real airports win the route instead of the days
+  const r = findRoute(toLines('DEPARTS SAT 21:30 LONDON HEATHROW LHR / ARRIVES SUN 06:45 NEW YORK JFK'), byIata);
+  assert.equal(r.from, 'LHR');
+  assert.equal(r.to, 'JFK');
+});
+
+test('a code written in parentheses is still read, day name or not', () => {
+  // The cost of the list above is that a bare "IAH to SAT" now finds nothing.
+  // "(SAT)" cannot be a Saturday, so the parenthesised form is exempt and a
+  // traveller genuinely flying to San Antonio keeps their route.
+  const r = findRoute(toLines('Houston (IAH) to San Antonio (SAT)'), byIata);
+  assert.equal(r.from, 'IAH');
+  assert.equal(r.to, 'SAT');
+  assert.equal(r.explicit, true);
+  assert.equal(findRoute(toLines('IAH to SAT'), byIata), null);
 });
 
 test('two bare codes are accepted but marked non-explicit', () => {
@@ -448,6 +537,71 @@ Arrives 20 September 2027 at 08:10`).proposals[0];
 });
 
 
+// ---------- lines that are only shaped like an itinerary ----------
+// Every one of these invented a fact: a fabricated overnight leg costs a night
+// of stay coverage, and a fabricated flight number is read out at a desk.
+
+test('a dotted departure date does not steal the departure time', () => {
+  // "12.08.2027" was read as 12:08, and because that is earlier than the real
+  // 21:30 the leg then "wrapped" past midnight and landed a day late.
+  const p = run(`Booking reference: QJ8W2N
+Barcelona BCN to Rome Fiumicino FCO
+Departs 12.08.2027 at 21:30
+Arrives 23:55`).proposals[0];
+  assert.equal(p.item.startTime, '21:30');
+  assert.equal(p.item.endTime, '23:55');
+  assert.equal(p.item.startDate, '2027-12-08');   // still read AS a date
+  assert.equal(p.item.endDate, '');
+});
+
+test('a total below the route line is not the arrival time, and invents no night', () => {
+  const p = run(`Booking reference: QJ8W2N
+Barcelona BCN to Rome Fiumicino FCO
+Departs 12 August 2027 at 21:30
+Total: GBP 12.40`).proposals[0];
+  assert.equal(p.item.endTime, '');
+  assert.equal(p.item.endDate, '');
+  assert.equal(p.item.cost, 12.4);
+  assert.ok(!p.warnings.some(w => /overnight/i.test(w)));
+});
+
+test('a customer-service phone number is not a "+1" overnight marker', () => {
+  const p = run(`Booking reference: AB12CD
+Atlanta ATL to Chicago ORD
+Departs 12 August 2027 at 09:30
+Arrives 10:45
+Questions? Call us at +1 800 221 1212`).proposals[0];
+  assert.equal(p.item.endDate, '');
+  assert.ok(!p.warnings.some(w => /overnight/i.test(w)));
+});
+
+test('the airline\'s own "(+1)" notation still lands the leg the next day', () => {
+  const p = run(`Booking reference: AB12CD
+London LHR to Singapore SIN
+Departs 12 August 2027 at 21:30
+Arrives 17:20 (+1)`).proposals[0];
+  assert.equal(p.item.endDate, '2027-08-13');
+  assert.ok(p.warnings.some(w => /"\+1" marker/.test(w)));
+});
+
+test('a gate is not a flight number', () => {
+  const p = run(`Booking reference: AB12CD
+London LHR to Paris CDG
+Departure Gate B12
+Departs 12 August 2027 at 09:30
+Flight BA 304`).proposals[0];
+  assert.equal(p.item.details, 'Flight BA304');
+});
+
+test('a European total lands on the item as the amount it says', () => {
+  const p = run(`Booking reference: QJ8W2N
+Barcelona BCN to Rome Fiumicino FCO
+Departs 25 December 2027 at 21:30
+Total EUR 148,00`).proposals[0];
+  assert.equal(p.item.cost, 148);
+  assert.equal(p.item.costCurrency, 'EUR');
+});
+
 // ---------- plausibility as a tiebreak ----------
 
 const AMBIG_PAIR = `Booking reference: AB12CD
@@ -534,4 +688,315 @@ test('implausibility scores a set of proposals, not a single date', () => {
   assert.ok(implausibility([{ kind: 'flight', signals: { spanDays: -3 } }]) > 60);
   assert.equal(implausibility([{ kind: 'stay', signals: { nights: 4 } }]), 0);
   assert.ok(implausibility([{ kind: 'stay', signals: { nights: 0 } }]) >= 60);
+});
+
+// ---------- multi-leg itineraries (Depart / Arrive blocks) ----------
+
+// Condensed from a real Delta "My Trips" page pasted as text: six legs in
+// Depart/Arrive blocks, leg dates printed WITHOUT years, flight numbers glued
+// to the text after them, an upgrade-offer banner carrying a route-shaped
+// "OMA - ATL" line that must NOT become the itinerary, and a date-line
+// crossing where the arrival clock is earlier than the departure clock on
+// the SAME day.
+const DELTA = `My Trips
+Tokyo-Haneda Airport, Japan
+
+Tue, December 8, 2026 - Fri, January 15, 2027
+Round Trip, 1 Passenger
+Confirmation #
+HQ7RTB
+Ticket Expiration : June 25, 2027
+Upgrade to Delta First
+$160.00 USD or 16,000 Miles
+OMA - ATL ,  Price is Per Passenger
+1 of 3
+View Flight Operation Details for
+DL4821
+Embraer 175 (Enhanced Winglets)opens in a new tab
+Operated by SkyWest DBA Delta Connection
+OMA
+on time
+ATL
+1h 50m
+Depart
+Tue, Dec 8
+6:00 AM
+Omaha, NE (OMA)
+Terminal TBD (Gate TBD)
+Arrive
+Tue, Dec 8
+8:50 AM
+Atlanta, GA (ATL)opens in a new tab
+Domestic Term-South (Gate TBD)
+Alex Traveller
+eTicket: #0069990001234
+13B
+Delta Main Extra (X)
+2 of 3
+View Flight Operation Details for
+DL1987
+Airbus A321opens in a new tab
+ATL
+on time
+DTW
+1h 59m
+Depart
+Tue, Dec 8
+10:35 AM
+Atlanta, GA (ATL)opens in a new tab
+Arrive
+Tue, Dec 8
+12:34 PM
+Detroit, MI (DTW)opens in a new tab
+McNamara Terminal (Gate TBD)
+Alex Traveller
+eTicket: #0069990001234
+22C
+3 of 3
+View Flight Operation Details for
+DL0167
+Airbus A350-900opens in a new tab
+DTW
+on time
+HND
+13h 40m
+Depart
+Tue, Dec 8
+2:05 PM
+Detroit, MI (DTW)opens in a new tab
+Arrive
+Wed, Dec 9
+5:45 PM
+Tokyo-Haneda Airport, Japan (HND)opens in a new tab
+Terminal 3 (Gate TBD)
+Alex Traveller
+eTicket: #0069990001234
+50F
+1 of 3
+View Flight Operation Details for
+DL7311Operated byKorean Air
+Airbus A330-300opens in a new tab
+Operated by Korean Air
+HKT
+on time
+ICN
+5h 55m
+Depart
+Fri, Jan 15
+11:40 PM
+Phuket, Thailand (HKT)
+International Terminal (Gate TBD)
+Arrive
+Sat, Jan 16
+7:35 AM
+Seoul-Incheon, South Korea (ICN)opens in a new tab
+Terminal 2 (Gate TBD)
+Alex Traveller
+eTicket: #0069990001234
+34C
+2 of 3
+View Flight Operation Details for
+DL7426Operated byKorean Air
+Boeing 777-300ERopens in a new tab
+ICN
+on time
+ATL
+13h 35m
+Depart
+Sat, Jan 16
+8:45 AM
+Seoul-Incheon, South Korea (ICN)opens in a new tab
+Arrive
+Sat, Jan 16
+8:20 AM
+Atlanta, GA (ATL)opens in a new tab
+International Term (Gate TBD)
+Alex Traveller
+eTicket: #0069990001234
+33D
+3 of 3
+View Flight Operation Details for
+DL5092
+Embraer 175 (Enhanced Winglets)opens in a new tab
+ATL
+on time
+OMA
+1h 54m
+Depart
+Sat, Jan 16
+10:30 AM
+Atlanta, GA (ATL)opens in a new tab
+Arrive
+Sat, Jan 16
+11:24 AM
+Omaha, NE (OMA)
+Terminal TBD (Gate TBD)
+Alex Traveller
+eTicket: #0069990001234
+18B`;
+
+test('a six-leg itinerary extracts as six flights, in order', () => {
+  const { proposals } = run(DELTA);
+  const flights = proposals.filter(p => p.kind === 'flight');
+  assert.equal(flights.length, 6);
+  assert.deepEqual(
+    flights.map(p => p.item.title),
+    ['Omaha (OMA) to Atlanta (ATL)', 'Atlanta (ATL) to Detroit (DTW)',
+      'Detroit (DTW) to Tokyo (HND)', 'Phuket (HKT) to Seoul (ICN)',
+      'Seoul (ICN) to Atlanta (ATL)', 'Atlanta (ATL) to Omaha (OMA)']);
+});
+
+test('leg dates without a printed year are resolved from the document header', () => {
+  const f = run(DELTA).proposals;
+  // "Tue, Dec 8" matches "December 8, 2026" in the header exactly
+  assert.equal(f[0].item.startDate, '2026-12-08');
+  assert.equal(f[3].item.startDate, '2027-01-15');
+  // "Sat, Jan 16" matches nothing exactly; only 2027 fits the trip's own span
+  assert.equal(f[4].item.startDate, '2027-01-16');
+  assert.equal(f[5].item.startDate, '2027-01-16');
+  assert.ok(f[4].warnings.some(w => /No year is printed/i.test(w)));
+  // a year settled by the span test is an inference, so it costs confidence
+  assert.equal(f[4].confidence, 'medium');
+  // a year settled by an exact header date does not
+  assert.equal(f[0].confidence, 'high');
+});
+
+test('each leg carries its own times, flight number and seat', () => {
+  const f = run(DELTA).proposals;
+  assert.equal(f[0].item.startTime, '06:00');
+  assert.equal(f[0].item.endTime, '08:50');
+  assert.equal(f[0].item.details, 'Flight DL4821, Seat 13B');
+  assert.equal(f[2].item.startTime, '14:05');
+  assert.equal(f[2].item.details, 'Flight DL0167, Seat 50F');
+  // a flight number glued to prose ("DL7311Operated byKorean Air") still reads
+  assert.equal(f[3].item.details, 'Flight DL7311, Seat 34C');
+  // and an aircraft name ("Airbus A330-300") never becomes one
+  assert.ok(!f.some(p => /A3\d\d/.test(p.item.details || '')));
+  // the shared confirmation code lands on every leg
+  for (const p of f) assert.equal(p.item.confirmation, 'HQ7RTB');
+});
+
+test('an overnight leg reads its printed landing date; a date-line crossing stays same-day', () => {
+  const f = run(DELTA).proposals;
+  // DTW to HND departs Dec 8, lands Dec 9: the printed arrival date wins
+  assert.equal(f[2].item.endDate, '2026-12-09');
+  // ICN to ATL lands at 8:20 AM after an 8:45 AM departure on the SAME
+  // printed date (eastbound across the date line). The wrapped-clock +1
+  // inference must not fire when the document says same-day.
+  assert.equal(f[4].item.startDate, '2027-01-16');
+  assert.equal(f[4].item.endDate, '');
+  assert.equal(f[4].item.startTime, '08:45');
+  assert.equal(f[4].item.endTime, '08:20');
+});
+
+test('a route-shaped upgrade banner does not become the itinerary', () => {
+  const f = run(DELTA).proposals;
+  // the old reader returned exactly one flight, built from the "OMA - ATL"
+  // upsell line; the block reader must not read that line at all
+  assert.ok(!f.some(p => p.evidence.some(e => /Price is Per Passenger/i.test(e.raw))));
+});
+
+test('leg proposals carry line-level provenance like everything else', () => {
+  const f = run(DELTA).proposals;
+  for (const p of f) {
+    for (const field of ['route', 'startDate', 'startTime', 'confirmation']) {
+      assert.ok(p.evidence.some(e => e.field === field), `missing ${field} evidence`);
+    }
+    for (const e of p.evidence) {
+      assert.ok(e.line >= 0 && typeof e.raw === 'string' && e.raw.length > 0);
+    }
+  }
+});
+
+test('a document with Depart/Arrive blocks but no year anywhere refuses to guess', () => {
+  const noYear = `Confirmation # ABC123
+Depart
+Tue, Dec 29
+6:00 AM
+Omaha, NE (OMA)
+Arrive
+Tue, Dec 29
+8:50 AM
+Atlanta, GA (ATL)`;
+  const f = run(noYear).proposals.filter(p => p.kind === 'flight');
+  assert.equal(f.length, 1);
+  assert.equal(f[0].item.startDate, '');
+  assert.equal(f[0].confidence, 'low');
+  assert.ok(f[0].warnings.some(w => /without a year/i.test(w)));
+});
+
+test('prose that merely mentions departing never manufactures a leg', () => {
+  // "depart" and "arrive" both present, but no airport codes: the one-route
+  // reader (or nothing) must handle it, not the block reader
+  const r = run('Please depart your hotel early. You will arrive refreshed.');
+  assert.deepEqual(r.proposals, []);
+});
+
+test('single-flight confirmations still read exactly as before', () => {
+  // the BA fixture has no Depart/Arrive blocks, so the block reader stays out
+  const { proposals } = run(BA);
+  assert.equal(proposals.length, 1);
+  assert.equal(proposals[0].item.startDate, '2027-08-12');
+});
+
+// ---------- transcription provenance ----------
+// The one place the document reader is allowed more trust than the assistant.
+
+const tripFor = () => ({ id: 't1', name: 'Trip', currency: 'USD', items: [] });
+const addAction = (extra = {}) => ({
+  op: 'add',
+  item: {
+    type: 'flight', title: 'London (LHR) to New York (JFK)',
+    startDate: '2027-08-12', startTime: '21:30',
+    confirmation: 'XJ7K2Q', status: 'booked',
+  },
+  ...extra,
+});
+
+test('a MODEL action still cannot supply a confirmation code or a booked status', () => {
+  // unchanged behaviour, and the reason it exists: a guessed code that looks
+  // real is worse at a check-in desk than an empty field
+  const res = L.validateTripAction(addAction(), tripFor());
+  assert.equal(res.ok, true);
+  assert.equal(res.proposal.fields.confirmation, undefined);
+  assert.equal(res.proposal.status, 'to-book');
+});
+
+test('a TRANSCRIBED action may carry both, because they were copied not invented', () => {
+  const res = L.validateTripAction(addAction({ source: 'document' }), tripFor());
+  assert.equal(res.ok, true);
+  assert.equal(res.proposal.fields.confirmation, 'XJ7K2Q');
+  assert.equal(res.proposal.status, 'booked');
+});
+
+test('transcription unlocks exactly two fields and relaxes nothing else', () => {
+  const bad = addAction({ source: 'document' });
+  bad.item.cost = -500;              // a refund is the traveller's to enter
+  bad.item.type = 'teleport';        // still has to be a real type
+  const res = L.validateTripAction(bad, tripFor());
+  assert.equal(res.ok, false);       // rejected on the type
+  const ok = L.validateTripAction(
+    { op: 'add', item: { ...addAction().item, cost: -500 }, source: 'document' }, tripFor());
+  assert.equal(ok.ok, true);
+  assert.equal(ok.proposal.fields.cost, undefined);   // negative cost still dropped
+});
+
+test('cancelled never survives, from either source', () => {
+  const a = addAction({ source: 'document' });
+  a.item.status = 'cancelled';
+  assert.equal(L.validateTripAction(a, tripFor()).proposal.status, 'to-book');
+});
+
+test('a confirmation code is clamped like every other transcribed string', () => {
+  const a = addAction({ source: 'document' });
+  a.item.confirmation = 'X'.repeat(120);
+  assert.equal(L.validateTripAction(a, tripFor()).proposal.fields.confirmation.length, 40);
+});
+
+test('only a transcribed proposal is marked as such, for the item builder', () => {
+  // proposalToItem keys the cost/confirmation handling off this flag, so a
+  // model proposal must never carry it.
+  assert.equal(L.validateTripAction(addAction({ source: 'document' }), tripFor()).proposal.transcribed, true);
+  assert.equal(L.validateTripAction(addAction(), tripFor()).proposal.transcribed, undefined);
+  assert.equal(L.validateTripAction(addAction({ source: 'model' }), tripFor()).proposal.transcribed, undefined);
 });
