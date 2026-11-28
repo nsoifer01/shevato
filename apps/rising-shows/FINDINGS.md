@@ -132,83 +132,121 @@ release is built by `build-data.js` on master, so until it runs the browser
 has no `listedEpisodes` / `sparse` and shows the plain count (the gap rows and
 dashed bridges work from episode numbers and appear immediately).
 
-## Legacy sitemaps: Google never saw the rename or the 410 (2026-11-28, TEMPORARY)
+## Legacy sitemap: the old URLs of live shows, and renamed shows' 301s (2026-11-28, TEMPORARY)
 
-**What was found (Search Console API, owner's coverage read 2026-11-22 snapshot).**
-- Every show URL that ever earned an impression is an OLD one: 6,939
-  `https://shevato.com/apps/rising-seasons/shows/...` and 6,944 on `www.`.
-  Not one `/apps/rising-shows/shows/` URL has had an impression since the
-  2026-07-04 rename. The last non-`/home` impression was 2026-09-29.
-- No sampled old URL has been crawled since the 410 shipped on 2026-10-06:
-  - 20/20 old apex tail URLs are "Crawled - currently not indexed", last
-    crawled 2026-05-23..07-09.
-  - 3/3 on `www` are the same, crawled 05-19..05-22.
-  - Of the 13 old URLs that ranked in Aug-Sep, 11 are crawled-not-indexed
-    (05-22..07-10). The other 2 are "Excluded by noindex", crawled 08-30 and
-    09-03, so Google saw the noindex but not the 410.
-- Of 30 sampled current-path tail URLs (`/apps/rising-shows/shows/`), 18 are
-  unknown to Google and 12 were crawled 07-04..07-17 (while they were noindex
-  pages). Of 8 sampled curated pages, 5 are unknown and 3 were crawled in July.
-- So the 64,901 "Crawled - currently not indexed" is mostly the May launch,
-  under its old URLs on both hosts (about 2 x 32.5k). Neither the rename nor
-  the noindex nor the 410 can work until Google recrawls those URLs.
+The site-wide picture (why Indexed fell to 1, and what is fact vs hypothesis)
+is in the root `FINDINGS.md`, "Indexed fell from 3.54K to 1". This section
+covers what Rising Shows does about its own URLs.
 
-**What was done.** Temporary sitemaps of exactly those URLs, generated each
-build (README "TEMPORARY legacy sitemaps"), submitted by hand in Search
-Console under the domain property. Both hosts are verified properties, which
-Google's sitemap guide requires for listing `www` URLs from an apex sitemap.
-- The only official recrawl route for many URLs is a sitemap (Search Central,
-  "Ask Google to recrawl your URLs").
-- Google's site-move guide has the old-URL sitemap submitted during a move, and
-  says its "redirecting" warnings are normal.
-- The removal list follows a Googler's informal advice (John Mueller, 2018): a
-  temporary sitemap of removed URLs with a `lastmod` at the change, kept for "a
-  few months", then removed. No official page endorses or forbids listing 410
-  URLs, and the sitemap guide says to list "URLs you want to see in Google's
-  search results". That is why it is separate, hand-submitted and temporary.
-- Every listed URL ends in 0-2 redirect hops; Google's site-move guide says
-  "ideally no more than 3".
+**What was found (Search Console API).**
+- Every show URL with an impression is an OLD one:
+  `/apps/rising-seasons/shows/<slug>/`, 6,939 on the apex and 6,944 on
+  `www`, 10,809 distinct slugs. Data runs 2026-05-14..2026-11-27, and no
+  `/apps/rising-shows/shows/` URL has ever had one. They are now
+  `scripts/legacy-show-urls.json`.
+- No sampled show URL has been crawled since 2026-09-19, so none since the
+  410 shipped on 2026-10-06. In the fixed 139-URL show sample
+  (`SEO-RECOVERY-SAMPLES.md`), 10 were crawled between 07-18 and 09-19 and the
+  rest earlier. That is a sample, not a crawl-volume measurement.
+- Half the curated sample (15 of 30) and 14 of 15 hubs are unknown to Google.
+- Google crawled the Kitchen Nightmares old URL on 09-14 and recorded "Not
+  found (404)": the rename defect did cost a real URL.
 
-**Verified before shipping (2026-11-28, prod).**
-- 905 removed URLs all end in 410: a random 600 plus all 306 derived from the
-  historical slugs.
-- 300 random moved URLs all end in 200 on their own new page.
-- The build's removed set shares no slug and no series id with a built page,
-  and no URL with `sitemap-shows.xml` or `sitemap-pages.xml`.
-- `tests/static/legacy-sitemaps-routing.test.mjs` routes every URL of a
-  fixture build through `netlify.toml`'s own rules, using Netlify's documented
-  shadowing.
+**What PR #694 ships (revised after an adversarial review the same day).**
+- `sitemap-legacy.xml` lists the old URL of each live show, on each host
+  Google showed it on: 1,810 URLs on 2026-11-28 data, each a 301 to its page.
+  - `lastmod` is 2026-07-04, the rebrand's 301 (f7a434cf). The four renamed
+    old URLs carry none, because the day their response changed is unknown.
+  - Basis: Google's site-move guide has the old-URL sitemap submitted during a
+    URL change and calls its redirect warnings normal.
+- **Removed (410) URLs are not listed.** The first version listed 101,229 of
+  them. Google's crawling guide says "If a removed URL is still listed in a
+  sitemap, remove it from the sitemap". It also says 404 and 410 "don't lower
+  your site's crawl capacity", and that known 404s "don't meaningfully
+  consume crawl budget". So there was no documented upside, and about 60% of
+  the current-path ones were URLs Google had never seen.
+- **Old URLs Google never showed are not listed.** Of 20 sampled curated old
+  URLs without impressions, 2 apex and 7 `www` were unknown to Google. Listing
+  every curated show on both hosts would have invented about 400 URLs.
+- **Control group.** Old URLs whose IMDb id number is a multiple of 7 are held
+  out (297 URLs), so a recrawl can be told apart from Google returning on its
+  own.
+  - It is balanced: 14% of shows, median 37k votes vs 35k for the rest, mean
+    id 7.27M vs 7.48M.
+  - The id's last digit was rejected as the rule, because IMDb ids end in an
+    even digit about 3x as often and ids ending in 0 skew newer.
+  - Renamed shows are never held out.
+- **Renamed shows get a 301.** Three curated shows were renamed after Google
+  saw them, so their old slugs answered 410: `anne-rice-s-mayfair-witches`,
+  `berlin` and `kitchen-nightmares`.
+  - `netlify.toml` now sends each old slug, on both prefixes, to the current
+    page in one hop. The rules are unforced, so a page at that path would win.
+  - The audit covered all 10,809 historical slugs plus the 14 datasets still
+    on the release (2026-11-15..28). The datasets had 11 renames and none of
+    them curated; curated churn is about 0.5 shows a day.
+  - Older datasets were never kept (not in git or Actions), so no other
+    history exists to audit.
+  - The build warns, without failing, when a renamed curated show has no rule.
+    Its old URL is then left out of the sitemap.
+- **Generated every build** (about 3 ms; 253 KB, 27 KB gzipped, measured 2026-11-28), because the curated set
+  churns. A static file would drift into listing 410s.
+- **The edge function is unchanged.** The first version excluded
+  `/apps/rising-seasons/*` to save invocations on 70k fetches. At about 2k it
+  saved nothing worth a change, so it was reverted.
 
-**Costs.** About 100 ms of build and 15 MB published (about 0.4 MB per file
-gzipped). The recrawl is up to ~105k fetches, spread over weeks. The edge
-function excludes `/apps/rising-seasons/*` (always a 301), so only the
-current-path URLs count against its 1M invocations a month.
+**Verified on prod before merging.** Each of the 2,103 non-renamed old URLs
+(sitemap and control) answers a 301 that ends with a 200 on its own page:
+1 hop on the apex, 2 on `www`. The four renamed URLs are checked on the DEV
+deploy, because prod still answers 410 for them.
+`tests/static/legacy-sitemaps-routing.test.mjs` routes a fixture build
+through `netlify.toml`'s own rules, using Netlify's documented first-match
+and shadowing semantics.
 
-**How to read it.** Run it monthly, the calendar brief has the commands.
-- Sitemaps API: `sitemap-legacy.xml` read, 0 errors, 4,000 + 101,229 submitted.
-- URL Inspection on 10 moved + 20 removed sampled URLs: any `lastCrawlTime`
-  after the submission day means it is working.
-- Coverage: "Not found (404)" rises from 178 by tens of thousands and
-  "Crawled - currently not indexed" falls from 64,901.
-- The real goal: Indexed rises from 1, curated `/apps/rising-shows/shows/`
-  pages move from unknown to indexed, and impressions appear on them.
+**How to read it.** The read is per group, never on the coverage totals. The
+fixed samples and their 2026-11-28 baseline are in `SEO-RECOVERY-SAMPLES.md`
+(this folder). The calendar brief re-inspects them.
 
-**When to delete it.** First remove the sitemap in Search Console (Sitemaps,
-`sitemap-legacy.xml`, Remove sitemap), then delete `render-legacy-sitemap.js`,
-`legacy-show-slugs.js`, the build call, their tests and the `.gitignore` line.
-- **Done:** crawled-not-indexed under 6,500 (90% drained) and at least 90% of
-  sampled legacy URLs recrawled after submission.
-- **Failed:** 0 sampled URLs recrawled 8 weeks after submission. That says
-  crawl demand, not URL hygiene, is the block. Delete it and re-raise with the
-  owner.
-- **Either way:** about 6 months after submission.
+| Group | n | What success looks like |
+| --- | --- | --- |
+| G1 core pages | 6 | indexed |
+| G2 app pages | 8 | indexed |
+| G3 Rising Shows hubs | 15 | crawled, then indexed |
+| G4 curated show pages | 30 | unknown -> crawled -> indexed |
+| G5 old URLs in the sitemap | 30 | recrawled after submission ("Page with redirect") |
+| G5c held-out old URLs (control) | 30 | the baseline G5 must beat |
+| G5r renamed old URLs | 4 | recrawled, redirect to the page |
+| G6 removed (410) old URLs | 30 | context only: recrawl here means general crawl demand rose |
 
-**Not covered.**
-- Old slugs the data no longer produces and Search Console never showed are
-  unlisted; the 105 that it showed are listed. No API exports the full 64,901.
-- Three renamed shows that are still curated (`anne-rice-s-mayfair-witches`,
-  `berlin`, `kitchen-nightmares`) have old slugs that answer 410 instead of a
-  301 to their new slug. They are left out of both lists.
+Plus clicks and impressions by group (searchAnalytics, dimension page) and
+three owner reads: Crawl stats (total requests a day), Manual actions, and
+Security issues.
+
+**Staged plan, from the submission day (T0).**
+- **T0 + 2 weeks:** the Sitemaps report shows it read, 0 errors, about 1,810
+  discovered. Redirect warnings are expected.
+- **T0 + 6 weeks:** G5 recrawled share greater than G5c. If G5 is not ahead,
+  the sitemap is not moving Google: crawl demand is the block.
+- **T0 + 12 weeks:**
+  - G4 has crawled pages, and at least one G4 or G3 page is indexed.
+  - At least one impression on an `/apps/rising-shows/` URL.
+  - G1/G2 back to impressions, which they earned daily before 2026-05-29.
+- **Escalate to the owner, as a content decision, not more URL hygiene:** at
+  T0 + 12 weeks with G4, G1 and G2 still unindexed, or at once if Manual
+  actions shows anything. The levers are fewer and stronger show pages,
+  deeper internal links (1,281 of 2,000 curated pages have exactly one inbound
+  link), or noindexing the templated pages so the rest of the site is judged
+  on its own.
+- **Roll back** (remove the sitemap in Search Console, then revert) if the
+  Sitemaps report shows errors, or if any listed URL stops ending on its page.
+- **Remove it** when 90% of G5 has been recrawled after T0, at T0 + 12 weeks
+  with no difference between G5 and G5c, or at T0 + 6 months, whichever comes
+  first.
+  - In Search Console: Sitemaps, `sitemap-legacy.xml`, Remove sitemap.
+  - In a PR: delete `render-legacy-sitemap.js`, `legacy-show-urls.json`, the
+    build block, their tests, the `.gitignore` line and
+    `SEO-RECOVERY-SAMPLES.md`.
+  - Keep the renamed-show 301s: they are permanent, and Google's site-move
+    guide says to keep redirects "at least 1 year".
 
 ## The long tail answers 410 Gone, not noindex (2026-10-06)
 
@@ -251,8 +289,8 @@ has the mechanics; this is why, and what bites.
 - **The set moves daily.** Vote counts shift around the cut, so a show can lose
   its page (410 from the next deploy) or gain one. Expected churn, not a bug.
 - **It had not registered 7 weeks later (2026-11-27).** "Not found (404)" read
-  178 (169 before) and Google had not fetched a single sampled 410: it had not
-  crawled the show URLs since July. See "Legacy sitemaps" below.
+  178 (169 before) and no sampled 410 had been fetched. Listing the 410s in a
+  sitemap was tried and withdrawn the same day: see "Legacy sitemap" above.
 
 ## One-season cards drew a dot for 25 days: a renamed field nobody read (2026-10-03)
 

@@ -103,30 +103,35 @@ test('a rebuild replaces the shows directory, so a show that left the curated se
   }
 });
 
-// The TEMPORARY legacy sitemaps follow the same curated set as the pages, so a
-// show is "moved" exactly when it has a page and "removed" exactly when not.
-test('the build writes the legacy sitemaps from the same curated set as the pages', () => {
+// The TEMPORARY legacy sitemap follows the same curated set as the pages: an
+// old URL is listed exactly when its show has a page.
+test('the build writes the legacy sitemap from the same curated set as the pages', () => {
   const root = fixtureRoot();
   try {
-    fs.writeFileSync(path.join(root, 'sitemap-legacy-removed-9.xml'), 'stale');
-    quiet(() => main({ root, showPageLimit: 2 }));
-    const names = fs.readdirSync(root).filter((f) => f.startsWith('sitemap-legacy')).sort();
-    assert.deepEqual(names, ['sitemap-legacy-moved-1.xml', 'sitemap-legacy-removed-1.xml', 'sitemap-legacy.xml'],
-      'a chunk file from an earlier, longer list is deleted');
-    const moved = fs.readFileSync(path.join(root, 'sitemap-legacy-moved-1.xml'), 'utf8');
-    const removed = fs.readFileSync(path.join(root, 'sitemap-legacy-removed-1.xml'), 'utf8');
-    for (const [id, title] of SHOWS.slice(0, 2)) {
-      assert.ok(fs.existsSync(page(root, id, title)));
-      assert.match(moved, new RegExp(`https://shevato\\.com/apps/rising-seasons/shows/${showPath(title, id)}/`));
-      assert.match(moved, new RegExp(`https://www\\.shevato\\.com/apps/rising-seasons/shows/${showPath(title, id)}/`));
-      assert.doesNotMatch(removed, new RegExp(id), `${title} has a page, so it is never listed as removed`);
-    }
-    assert.match(removed, /https:\/\/shevato\.com\/apps\/rising-shows\/shows\/fixture-gamma-tt9000003\//);
-    assert.doesNotMatch(moved, /tt9000003/);
-    // The historical slugs (scripts/legacy-show-slugs.js) are in the removed list too.
-    assert.match(removed, /https:\/\/shevato\.com\/apps\/rising-shows\/shows\/amanecer-tt36515265\//);
+    fs.writeFileSync(path.join(root, 'sitemap-legacy-removed-1.xml'), 'stale');
+    const alpha = showPath('Fixture Alpha', 'tt9000001');
+    const gamma = showPath('Fixture Gamma', 'tt9000003');
+    const warn = console.warn;
+    const warnings = [];
+    console.warn = (m) => warnings.push(m);
+    try {
+      quiet(() => main({
+        root,
+        showPageLimit: 2,
+        legacyShowUrls: { apex: [alpha, gamma, 'fixture-alpha-old-name-tt9000001'], www: [alpha] },
+      }));
+    } finally { console.warn = warn; }
+    assert.deepEqual(fs.readdirSync(root).filter((f) => f.startsWith('sitemap-legacy')), ['sitemap-legacy.xml'],
+      'one file, and the earlier version\'s chunk files are deleted');
+    const xml = fs.readFileSync(path.join(root, 'sitemap-legacy.xml'), 'utf8');
+    assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), [
+      `https://shevato.com/apps/rising-seasons/shows/${alpha}/`,
+      `https://www.shevato.com/apps/rising-seasons/shows/${alpha}/`,
+    ], 'Gamma has no page, and Alpha\'s old name has no 301');
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /fixture-alpha-old-name-tt9000001 -> fixture-alpha-tt9000001/);
     const primary = fs.readFileSync(path.join(root, 'sitemap-shows.xml'), 'utf8');
-    assert.doesNotMatch(primary, /sitemap-legacy|rising-seasons/, 'the primary sitemap never names a legacy URL');
+    assert.doesNotMatch(primary, /rising-seasons/, 'the primary sitemap never names an old URL');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

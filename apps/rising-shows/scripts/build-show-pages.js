@@ -27,8 +27,13 @@ const {
 const {
   renderShowsSitemap, selectSitemapSeries, selectShowPageIds, SHOW_PAGE_LIMIT,
 } = require('./render-sitemap.js');
-const { legacySitemapUrls, renderLegacySitemaps } = require('./render-legacy-sitemap.js');
-const LEGACY_SHOW_SLUGS = require('./legacy-show-slugs.js');
+const {
+  legacySitemapEntries, renderLegacySitemap, renameRulesFrom, FILE: LEGACY_SITEMAP_FILE,
+} = require('./render-legacy-sitemap.js');
+const LEGACY_SHOW_URLS = require('./legacy-show-urls.json');
+// The site's own redirect rules: a renamed show's old URL is only "moved" if
+// one of them sends it to the page (render-legacy-sitemap.js).
+const NETLIFY_TOML = path.join(__dirname, '..', '..', '..', 'netlify.toml');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -49,7 +54,7 @@ const pathsFor = (root) => ({
 // no index, hubs or sitemap. CI uses it for the single built page the Rising
 // Shows browser suite visits, which the full ~34k-page build would otherwise
 // have to produce on every browser shard.
-function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT } = {}) {
+function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT, legacyShowUrls = LEGACY_SHOW_URLS } = {}) {
   const { DATA_FILE, EXTRAS_FILE, SHOWS_DIR, SITEMAP_FILE } = pathsFor(root);
   if (!fs.existsSync(DATA_FILE)) {
     throw new Error(`data.json not found at ${DATA_FILE}. Run \`npm run build:rising-shows\` first.`);
@@ -200,20 +205,27 @@ function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT } = {}
   ));
   console.log(`[build-show-pages] pages + sitemap curated to top ${sitemapSeries.length} of ${series.length} series by votes; the rest have no page (410) and link into the app`);
 
-  // TEMPORARY legacy sitemaps (render-legacy-sitemap.js): the old URLs, for a
-  // hand submission in Search Console. Old chunk files go first, so a shrinking
-  // list never leaves one behind.
+  // TEMPORARY legacy sitemap (render-legacy-sitemap.js): the old URLs Google
+  // held whose show has a page, for a hand submission in Search Console. Older
+  // sitemap-legacy*.xml files (the first version wrote several) go first.
   for (const f of fs.readdirSync(root)) {
     if (/^sitemap-legacy.*\.xml$/.test(f)) fs.rmSync(path.join(root, f));
   }
-  const slugOf = (s) => showPath(s.title, s.seriesId);
-  const legacy = renderLegacySitemaps(legacySitemapUrls({
-    curated: series.filter((s) => s.hasPage).map(slugOf),
-    tail: series.filter((s) => !s.hasPage).map(slugOf),
-    historical: LEGACY_SHOW_SLUGS,
-  }));
-  for (const [name, xml] of Object.entries(legacy)) fs.writeFileSync(path.join(root, name), xml);
-  console.log(`[build-show-pages] legacy sitemaps: ${Object.keys(legacy).join(', ')}`);
+  const legacy = legacySitemapEntries({
+    curated: series.filter((s) => s.hasPage).map((s) => showPath(s.title, s.seriesId)),
+    historical: legacyShowUrls,
+    // Absent outside the repo (a copied-scripts test): no rules, so renamed
+    // shows are left out and named in the warning below, the safe direction.
+    renameRules: renameRulesFrom(fs.existsSync(NETLIFY_TOML) ? fs.readFileSync(NETLIFY_TOML, 'utf8') : ''),
+  });
+  fs.writeFileSync(path.join(root, LEGACY_SITEMAP_FILE), renderLegacySitemap(legacy.entries));
+  console.log(`[build-show-pages] ${LEGACY_SITEMAP_FILE}: ${legacy.entries.length} old URLs that 301 to a page (${legacy.heldOut.length} more held out as the control group)`);
+  // A curated show renamed since Google saw it: its old URL answers 410 until
+  // netlify.toml gains a 301 for it, so it is left out. Not fatal: the data
+  // refresh must still deploy.
+  if (legacy.missingRules.length) {
+    console.warn(`[build-show-pages] WARNING renamed curated shows with no netlify.toml 301 (old URL answers 410): ${legacy.missingRules.join(', ')}`);
+  }
 
   const elapsed = ((Date.now() - start) / 1000).toFixed(1);
   console.log(`[build-show-pages] wrote ${pageCount} show pages (${castCount} with cast) + index + sitemap in ${elapsed}s`);

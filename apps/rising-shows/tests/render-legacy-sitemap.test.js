@@ -1,81 +1,127 @@
 'use strict';
 
-// The TEMPORARY legacy sitemaps (scripts/render-legacy-sitemap.js). Expected
-// URLs are written out by hand from the fixture slugs, not derived from the
-// module, and the routing of every URL is checked separately against
-// netlify.toml in tests/static/legacy-sitemaps-routing.test.mjs.
+// The TEMPORARY legacy sitemap (scripts/render-legacy-sitemap.js). Expected
+// URLs are written out by hand from the fixture slugs. Whether each listed URL
+// really reaches its page is checked separately, through netlify.toml's own
+// rules, in tests/static/legacy-sitemaps-routing.test.mjs.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  legacySitemapUrls, renderLegacySitemaps, INDEX_FILE, MAX_URLS_PER_FILE,
+  legacySitemapEntries, renderLegacySitemap, renameRulesFrom, MOVED_LASTMOD, isHeldOut,
 } = require('../scripts/render-legacy-sitemap.js');
+const HISTORICAL = require('../scripts/legacy-show-urls.json');
 
 const locs = (xml) => [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
 
-test('moved lists the old apex and www URL of each curated show, nothing else', () => {
-  const { moved } = legacySitemapUrls({ curated: ['breaking-bad-tt0903747'], tail: ['obscure-tt0000001'] });
-  assert.deepEqual(moved, [
+test('lists the old URL, per host Google held it on, of each show that still has a page', () => {
+  const { entries } = legacySitemapEntries({
+    curated: ['breaking-bad-tt0903747'],
+    historical: { apex: ['breaking-bad-tt0903747', 'obscure-tt0000001'], www: ['breaking-bad-tt0903747'] },
+  });
+  assert.deepEqual(entries.map((e) => e.loc), [
     'https://shevato.com/apps/rising-seasons/shows/breaking-bad-tt0903747/',
     'https://www.shevato.com/apps/rising-seasons/shows/breaking-bad-tt0903747/',
   ]);
+  assert.ok(entries.every((e) => e.target === '/apps/rising-shows/shows/breaking-bad-tt0903747/'));
 });
 
-test('removed lists the two old URLs and the current URL of each tail show', () => {
-  const { removed } = legacySitemapUrls({ curated: ['breaking-bad-tt0903747'], tail: ['obscure-tt0000001'] });
-  assert.deepEqual(removed, [
-    'https://shevato.com/apps/rising-seasons/shows/obscure-tt0000001/',
-    'https://www.shevato.com/apps/rising-seasons/shows/obscure-tt0000001/',
-    'https://shevato.com/apps/rising-shows/shows/obscure-tt0000001/',
-  ]);
-  assert.ok(!removed.some((u) => u.includes('tt0903747')), 'a curated show is never removed');
-});
-
-test('a historical slug joins the removed set once, unless its series is curated under a new name', () => {
-  const { moved, removed } = legacySitemapUrls({
-    curated: ['mayfair-witches-tt15428778'],
-    tail: ['obscure-tt0000001'],
-    historical: ['anne-rice-s-mayfair-witches-tt15428778', 'gone-show-tt0000002', 'obscure-tt0000001'],
+test('a show without a page is never listed, and no old URL is invented for a host Google never showed', () => {
+  const { entries } = legacySitemapEntries({
+    curated: ['breaking-bad-tt0903747', 'only-new-tt0000009'],
+    historical: { apex: ['obscure-tt0000001'], www: ['breaking-bad-tt0903747'] },
   });
-  assert.equal(removed.length, 6, 'obscure (deduplicated) and gone-show, three URLs each');
-  assert.ok(removed.some((u) => u.endsWith('/gone-show-tt0000002/')));
-  assert.ok(!removed.some((u) => u.includes('tt15428778')), 'the renamed curated show is left out');
-  assert.ok(!moved.some((u) => u.includes('anne-rice')), 'and its old slug is not claimed as moved either');
+  assert.deepEqual(entries.map((e) => e.loc), ['https://www.shevato.com/apps/rising-seasons/shows/breaking-bad-tt0903747/']);
 });
 
-test('each kind carries the day its old URLs changed, and the index lists every child with no lastmod', () => {
-  const files = renderLegacySitemaps(legacySitemapUrls({ curated: ['a-tt1'], tail: ['b-tt2'] }));
-  assert.deepEqual(Object.keys(files).sort(), [INDEX_FILE, 'sitemap-legacy-moved-1.xml', 'sitemap-legacy-removed-1.xml'].sort());
-  assert.deepEqual([...new Set(files['sitemap-legacy-moved-1.xml'].match(/<lastmod>[^<]+/g))], ['<lastmod>2026-07-04']);
-  assert.deepEqual([...new Set(files['sitemap-legacy-removed-1.xml'].match(/<lastmod>[^<]+/g))], ['<lastmod>2026-10-06']);
-  const index = files[INDEX_FILE];
-  assert.match(index, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
-  assert.match(index, /<sitemapindex xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
-  assert.deepEqual(locs(index), [
-    'https://shevato.com/apps/rising-shows/sitemap-legacy-moved-1.xml',
-    'https://shevato.com/apps/rising-shows/sitemap-legacy-removed-1.xml',
-  ]);
-  assert.doesNotMatch(index, /<lastmod>/);
-  for (const name of Object.keys(files).filter((n) => n !== INDEX_FILE)) {
-    assert.match(files[name], /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
-    assert.equal((files[name].match(/<url>/g) || []).length, (files[name].match(/<\/url>/g) || []).length);
+test('a renamed curated show is listed only when a rule sends its old slug to the current page', () => {
+  const args = { curated: ['mayfair-witches-tt15428778'], historical: { apex: ['anne-rice-s-mayfair-witches-tt15428778'], www: [] } };
+  const without = legacySitemapEntries(args);
+  assert.deepEqual(without.entries, []);
+  assert.deepEqual(without.missingRules, ['anne-rice-s-mayfair-witches-tt15428778 -> mayfair-witches-tt15428778']);
+
+  const stale = legacySitemapEntries({ ...args, renameRules: new Map([['anne-rice-s-mayfair-witches-tt15428778', 'mayfair-witches-old-tt15428778']]) });
+  assert.deepEqual(stale.entries, [], 'a rule pointing at a slug that is not the current page does not count');
+
+  const withRule = legacySitemapEntries({ ...args, renameRules: new Map([['anne-rice-s-mayfair-witches-tt15428778', 'mayfair-witches-tt15428778']]) });
+  assert.deepEqual(withRule.missingRules, []);
+  assert.deepEqual(withRule.entries, [{
+    loc: 'https://shevato.com/apps/rising-seasons/shows/anne-rice-s-mayfair-witches-tt15428778/',
+    target: '/apps/rising-shows/shows/mayfair-witches-tt15428778/',
+  }], 'no lastmod: the day its response changed is unknown');
+});
+
+test('the control group: ids that are a multiple of 7 are held out on every host, and only from eligible URLs', () => {
+  const { entries, heldOut } = legacySitemapEntries({
+    curated: ['held-tt0000007', 'kept-tt0903741'],
+    historical: { apex: ['held-tt0000007', 'kept-tt0903741', 'gone-tt0000014'], www: ['held-tt0000007'] },
+  });
+  assert.deepEqual(entries.map((e) => e.loc), ['https://shevato.com/apps/rising-seasons/shows/kept-tt0903741/']);
+  assert.deepEqual(heldOut, [
+    'https://shevato.com/apps/rising-seasons/shows/held-tt0000007/',
+    'https://www.shevato.com/apps/rising-seasons/shows/held-tt0000007/',
+  ], 'a show without a page is not a control either');
+  assert.equal(isHeldOut('x-tt0000700'), true, 'leading zeros do not matter: 700 = 7 x 100');
+  assert.equal(isHeldOut('x-tt0903741'), false);
+  assert.equal(isHeldOut('no-id'), false);
+  // Berlin's id is a multiple of 7, and its renamed old URL is still listed.
+  const renamed = legacySitemapEntries({
+    curated: ['berlin-and-the-jewels-of-paris-tt16288804'],
+    historical: { apex: ['berlin-tt16288804'], www: [] },
+    renameRules: new Map([['berlin-tt16288804', 'berlin-and-the-jewels-of-paris-tt16288804']]),
+  });
+  assert.equal(isHeldOut('berlin-tt16288804'), true);
+  assert.deepEqual(renamed.entries.map((e) => e.loc), ['https://shevato.com/apps/rising-seasons/shows/berlin-tt16288804/']);
+  assert.deepEqual(renamed.heldOut, [], 'a renamed show is never held out');
+});
+
+test('the 301 lastmod is the rebrand day, and the file is a plain urlset', () => {
+  assert.equal(MOVED_LASTMOD, '2026-07-04');
+  const xml = renderLegacySitemap(legacySitemapEntries({ curated: ['a-tt1'], historical: { apex: ['a-tt1'], www: [] } }).entries);
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(xml, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
+  assert.deepEqual(locs(xml), ['https://shevato.com/apps/rising-seasons/shows/a-tt1/']);
+  assert.match(xml, /<lastmod>2026-07-04<\/lastmod>/);
+  assert.doesNotMatch(xml, /sitemapindex|<priority>|<changefreq>/);
+});
+
+test('a URL that is not an old show URL, or that would need escaping, is refused, not written', () => {
+  assert.throws(() => renderLegacySitemap([{ loc: 'https://shevato.com/apps/rising-shows/shows/a-tt1/' }]), /unexpected URL/);
+  assert.throws(() => renderLegacySitemap([{ loc: 'https://shevato.com/apps/rising-seasons/shows/a&b-tt1/' }]), /unexpected URL/);
+  assert.throws(() => renderLegacySitemap([{ loc: 'https://example.com/apps/rising-seasons/shows/a-tt1/' }]), /unexpected URL/);
+});
+
+test('more than Google\'s 50,000 URLs fails the build rather than writing an invalid file', () => {
+  const many = Array.from({ length: 50001 }, (_, i) => ({ loc: `https://shevato.com/apps/rising-seasons/shows/s-tt${i}/` }));
+  assert.throws(() => renderLegacySitemap(many), /exceeds 50000/);
+});
+
+test('renameRulesFrom reads only show-to-show 301s for the same series', () => {
+  const toml = `
+[[redirects]]
+  from = "/apps/rising-shows/shows/old-name-tt1/"
+  to = "/apps/rising-shows/shows/new-name-tt1/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/apps/rising-shows/shows/a-tt1/"
+  to = "/apps/rising-shows/shows/b-tt2/"
+
+[[redirects]]
+  from = "/apps/rising-seasons/*"
+  to = "/apps/rising-shows/:splat"
+`;
+  assert.deepEqual([...renameRulesFrom(toml)], [['old-name-tt1', 'new-name-tt1']]);
+});
+
+test('the historical list is old show slugs only, per host, sorted and unique', () => {
+  for (const host of ['apex', 'www']) {
+    const list = HISTORICAL[host];
+    assert.ok(Array.isArray(list) && list.length > 6000, `${host} list present`);
+    assert.ok(list.every((s) => /^[a-z0-9-]+-tt\d+$/.test(s)), `${host}: slug format`);
+    assert.equal(new Set(list).size, list.length, `${host}: unique`);
+    assert.deepEqual(list, [...list].sort(), `${host}: sorted`);
   }
-});
-
-test('Google\'s 50,000-URL limit splits the list and loses nothing', () => {
-  // 16,667 tail shows -> 50,001 removed URLs: one over the limit.
-  const tail = Array.from({ length: 16667 }, (_, i) => `show-tt${i + 10}`);
-  const files = renderLegacySitemaps(legacySitemapUrls({ curated: [], tail }));
-  const parts = ['sitemap-legacy-removed-1.xml', 'sitemap-legacy-removed-2.xml'];
-  assert.equal(MAX_URLS_PER_FILE, 50000);
-  assert.equal(locs(files[parts[0]]).length, 50000);
-  assert.equal(locs(files[parts[1]]).length, 1);
-  assert.equal(new Set(parts.flatMap((p) => locs(files[p]))).size, 50001);
-  assert.deepEqual(locs(files[INDEX_FILE]).map((u) => u.split('/').pop()), parts, 'no curated shows, so no moved file');
-});
-
-test('a URL that would need escaping or leaves the site is refused, not written', () => {
-  assert.throws(() => renderLegacySitemaps({ moved: [], removed: ['https://shevato.com/apps/rising-shows/shows/a&b-tt1/'] }), /unexpected URL/);
-  assert.throws(() => renderLegacySitemaps({ moved: ['https://example.com/apps/x/'], removed: [] }), /unexpected URL/);
 });
