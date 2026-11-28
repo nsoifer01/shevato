@@ -103,6 +103,35 @@ test('a rebuild replaces the shows directory, so a show that left the curated se
   }
 });
 
+// The TEMPORARY legacy sitemaps follow the same curated set as the pages, so a
+// show is "moved" exactly when it has a page and "removed" exactly when not.
+test('the build writes the legacy sitemaps from the same curated set as the pages', () => {
+  const root = fixtureRoot();
+  try {
+    fs.writeFileSync(path.join(root, 'sitemap-legacy-removed-9.xml'), 'stale');
+    quiet(() => main({ root, showPageLimit: 2 }));
+    const names = fs.readdirSync(root).filter((f) => f.startsWith('sitemap-legacy')).sort();
+    assert.deepEqual(names, ['sitemap-legacy-moved-1.xml', 'sitemap-legacy-removed-1.xml', 'sitemap-legacy.xml'],
+      'a chunk file from an earlier, longer list is deleted');
+    const moved = fs.readFileSync(path.join(root, 'sitemap-legacy-moved-1.xml'), 'utf8');
+    const removed = fs.readFileSync(path.join(root, 'sitemap-legacy-removed-1.xml'), 'utf8');
+    for (const [id, title] of SHOWS.slice(0, 2)) {
+      assert.ok(fs.existsSync(page(root, id, title)));
+      assert.match(moved, new RegExp(`https://shevato\\.com/apps/rising-seasons/shows/${showPath(title, id)}/`));
+      assert.match(moved, new RegExp(`https://www\\.shevato\\.com/apps/rising-seasons/shows/${showPath(title, id)}/`));
+      assert.doesNotMatch(removed, new RegExp(id), `${title} has a page, so it is never listed as removed`);
+    }
+    assert.match(removed, /https:\/\/shevato\.com\/apps\/rising-shows\/shows\/fixture-gamma-tt9000003\//);
+    assert.doesNotMatch(moved, /tt9000003/);
+    // The historical slugs (scripts/legacy-show-slugs.js) are in the removed list too.
+    assert.match(removed, /https:\/\/shevato\.com\/apps\/rising-shows\/shows\/amanecer-tt36515265\//);
+    const primary = fs.readFileSync(path.join(root, 'sitemap-shows.xml'), 'utf8');
+    assert.doesNotMatch(primary, /sitemap-legacy|rising-seasons/, 'the primary sitemap never names a legacy URL');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('--only writes that one page, byte-identical to the full build, and nothing else', () => {
   const full = fixtureRoot();
   const one = fixtureRoot();
@@ -113,6 +142,7 @@ test('--only writes that one page, byte-identical to the full build, and nothing
       fs.readFileSync(page(full, 'tt9000001', 'Fixture Alpha'), 'utf8'));
     assert.deepEqual(fs.readdirSync(path.join(one, 'shows')), [showPath('Fixture Alpha', 'tt9000001')]);
     assert.equal(fs.existsSync(path.join(one, 'sitemap-shows.xml')), false);
+    assert.equal(fs.existsSync(path.join(one, 'sitemap-legacy.xml')), false);
     assert.throws(() => quiet(() => main({ root: one, only: 'tt0000000' })), /no series with that id/);
   } finally {
     fs.rmSync(full, { recursive: true, force: true });

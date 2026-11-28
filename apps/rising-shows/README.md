@@ -235,6 +235,23 @@ hub `ItemList` JSON-LD omits it, and "Shows like this" cards only recommend show
 that have a page. The set moves a little with each daily refresh as vote counts
 shift around the 2,000th place: a show that drops out answers 410 from the next
 deploy, one that climbs in gets its page back.
+
+**TEMPORARY legacy sitemaps (since 2026-11-28).** The same build also writes
+`sitemap-legacy.xml`, an index of `sitemap-legacy-moved-<n>.xml` and
+`sitemap-legacy-removed-<n>.xml` (`scripts/render-legacy-sitemap.js`, at most
+50,000 URLs a file). They list the old URLs Google still holds:
+- **moved:** the old apex and `www` `/apps/rising-seasons/shows/` URL of every
+  curated show, each a 301 to its page, `lastmod` 2026-07-04 (the rename).
+- **removed:** the old apex and `www` URL plus the current URL of every show
+  without a page, and of the 105 historical slugs in
+  `scripts/legacy-show-slugs.js`. Each answers 410, `lastmod` 2026-10-06 (the
+  410). On 2026-11-28 that was 4,000 moved and 101,229 removed URLs.
+
+The selection is by series id, so nothing tied to a live page is ever listed as
+removed. They are gitignored and published, never named by `sitemap.xml` or
+robots.txt, and submitted by hand in Search Console. `FINDINGS.md`, "Legacy
+sitemaps", has why, how to read the result and when to delete them.
+
 After the page builders run,
 `scripts/stamp-sitemap-index.mjs` (repo root) re-derives the root `sitemap.xml`
 index's `<lastmod>` entries from the sub-sitemaps and stamps `sitemap-pages.xml`

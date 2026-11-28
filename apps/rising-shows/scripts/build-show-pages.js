@@ -27,6 +27,8 @@ const {
 const {
   renderShowsSitemap, selectSitemapSeries, selectShowPageIds, SHOW_PAGE_LIMIT,
 } = require('./render-sitemap.js');
+const { legacySitemapUrls, renderLegacySitemaps } = require('./render-legacy-sitemap.js');
+const LEGACY_SHOW_SLUGS = require('./legacy-show-slugs.js');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -197,6 +199,21 @@ function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT } = {}
     browsePages.map((p) => p.path),
   ));
   console.log(`[build-show-pages] pages + sitemap curated to top ${sitemapSeries.length} of ${series.length} series by votes; the rest have no page (410) and link into the app`);
+
+  // TEMPORARY legacy sitemaps (render-legacy-sitemap.js): the old URLs, for a
+  // hand submission in Search Console. Old chunk files go first, so a shrinking
+  // list never leaves one behind.
+  for (const f of fs.readdirSync(root)) {
+    if (/^sitemap-legacy.*\.xml$/.test(f)) fs.rmSync(path.join(root, f));
+  }
+  const slugOf = (s) => showPath(s.title, s.seriesId);
+  const legacy = renderLegacySitemaps(legacySitemapUrls({
+    curated: series.filter((s) => s.hasPage).map(slugOf),
+    tail: series.filter((s) => !s.hasPage).map(slugOf),
+    historical: LEGACY_SHOW_SLUGS,
+  }));
+  for (const [name, xml] of Object.entries(legacy)) fs.writeFileSync(path.join(root, name), xml);
+  console.log(`[build-show-pages] legacy sitemaps: ${Object.keys(legacy).join(', ')}`);
 
   const elapsed = ((Date.now() - start) / 1000).toFixed(1);
   console.log(`[build-show-pages] wrote ${pageCount} show pages (${castCount} with cast) + index + sitemap in ${elapsed}s`);

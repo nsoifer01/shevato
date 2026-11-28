@@ -53,6 +53,15 @@ test('static files and functions are outside the edge function', () => {
   assert.ok(!config.excludedPath.some((p) => p.endsWith('.html') || p.endsWith('/')), 'pages are never excluded');
 });
 
+// The old Rising Seasons prefix only ever answers 301 (netlify.toml), so it
+// costs invocations and blocks nothing; the pages it redirects to stay in.
+test('the old /apps/rising-seasons/ redirects are outside it, the Rising Shows pages are not', () => {
+  const excluded = (p) => config.excludedPath.some((g) => new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(p));
+  assert.equal(excluded('/apps/rising-seasons/shows/army-wives-tt0859592/'), true);
+  assert.equal(excluded('/apps/rising-shows/shows/army-wives-tt0859592/'), false);
+  assert.equal(excluded('/apps/rising-shows/'), false);
+});
+
 test('a change to the edge function always triggers a Netlify build', () => {
   assert.equal(classifyPath('netlify/edge-functions/block-crawler.mjs').relevant, true);
 });

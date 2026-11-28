@@ -849,6 +849,62 @@ on trust rather than checked:
 Check the state, do not assume it. The API commands are in the README's
 Deployment section.
 
+## Indexed fell from 3.54K to 1 (Search Console, 2026-10-06 -> 2026-11-22)
+
+Domain-property coverage, owner's read of the 2026-11-22 snapshot:
+
+| Row | 2026-10-06 | 2026-11-22 |
+| --- | --- | --- |
+| Indexed | 3,540 | 1 (`/home`) |
+| Crawled - currently not indexed | 61,325 | 64,901 |
+| Excluded by noindex | 1,600 | 1,532 |
+| Not found (404) | 169 | 178 |
+| Page with redirect | 3,038 | 148 |
+
+What the evidence supports (2026-11-28, Search Console API and live fetches):
+
+- **The pages that had been indexed were old URLs.** URLs with any
+  impression, 2025-08-01..2026-11-27:
+  - 13,883 are `/apps/rising-seasons/shows/` pages (apex and `www`) and 450
+    are Gym Tracker exercise pages (mostly noindexed on purpose since
+    2026-08-08).
+  - Besides `/home`, 17 others are mostly old `.html` and `www` forms of the marketing pages,
+    plus `/apps/maptap-rivals/`, `/apps/rising-seasons/` and `/apps/brain-arena/`.
+  - Not one is an `/apps/rising-shows/` URL, and nothing but `/home` has had an
+    impression since 2026-09-29.
+- **They were dropped without being recrawled.** Crawled-not-indexed rose by
+  3,576, about what Indexed lost. Sampled old URLs that ranked are now
+  crawled-not-indexed with last crawls in May-July. So Google re-judged
+  content it had stored, not anything the site served lately.
+- **The live pages are technically clean.** Googlebot's mobile UA, 2026-11-28,
+  on `/home`, `/apps`, `/work`, `/about`, every app page, the `/shows/` index,
+  a hub and a curated show page:
+  - each answers 200, `index, follow`, a self-referencing canonical, no
+    `x-robots-tag`, one `<h1>`, and 364-2,416 words of server HTML;
+  - mario-kart has two `<h1>`s, which is not a cause.
+  - URL Inspection on `/apps`, `/apps/rising-shows/` and a curated show page
+    says `SUCCESSFUL` fetch, robots `ALLOWED`, `INDEXING_ALLOWED`, crawled as
+    MOBILE, and Google's canonical equals ours.
+  - Google crawled them and chose not to index them.
+- **Nothing else blocks.**
+  - robots.txt allows every page and the resources pages load.
+  - `block-crawler.mjs` needs `Chrome/99.0.4844.51`, Windows 10 and CN, so it
+    cannot match Googlebot.
+  - Every sitemap URL answers 200 with no redirect, and the Sitemaps API
+    reports 0 errors.
+- **Crawl demand is the gap.** Google has not recrawled the show URLs since
+  July. It fetched the core pages only when the owner requested it
+  (2026-09-27), and `/home` was last crawled 2026-11-09.
+
+What this does NOT establish: why Google dropped them. The record fits a
+site-level quality judgement after the 2026-05-18 launch of ~34.5k templated
+pages built from IMDb data. Impressions collapsed on 2026-05-29, and the site's
+only internal links were hidden from Google until 2026-09-04 (the robots.txt
+section above). Google does not publish such signals, so this is the best
+explanation of the evidence, not a proven cause. The removal and
+redirect recrawl in `apps/rising-shows/FINDINGS.md` ("Legacy sitemaps") is the
+intervention, and whether Indexed recovers is the test of it.
+
 ## "Page with redirect in a sitemap" named a sitemap nobody was serving
 
 Search Console mailed both properties on 2026-09-06 with a new reason for

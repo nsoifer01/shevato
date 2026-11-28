@@ -36,11 +36,15 @@ export default async (request, context) => {
 };
 
 // Pages only: static files and functions never run this, which keeps the
-// invocation count to roughly the page-view count.
+// invocation count to roughly the page-view count. /apps/rising-seasons/* is
+// out too: it is only ever a 301 to /apps/rising-shows/ (which still runs
+// this), and the temporary legacy sitemaps send Google to ~70,000 of those
+// URLs (apps/rising-shows/FINDINGS.md, "Legacy sitemaps").
 export const config = {
   path: '/*',
   excludedPath: [
     '/.netlify/*',
+    '/apps/rising-seasons/*',
     '/assets/*',
     '/images/*',
     '/*.js',
