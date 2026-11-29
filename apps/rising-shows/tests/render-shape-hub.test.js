@@ -548,10 +548,13 @@ test('renderShapeHub links a show without a page into the app and keeps it out o
 
 test('computeRelatedShows never recommends a show without a page', () => {
   const { computeRelatedShows, buildShapeIndex } = require('../scripts/build-show-pages.js');
+  // Genres as every curated show has them (0 of 2,000 lack one, 2026-11-28):
+  // recommendations match on a shared genre, so a genre-less fixture would
+  // test nothing about pages.
   const series = [
-    makeShow('tt0101', 'Anchor', 500, ['slow-burn']),
-    { ...makeShow('tt0102', 'Big But Unpaged', 400, ['slow-burn']), hasPage: false },
-    { ...makeShow('tt0103', 'Paged', 300, ['slow-burn']), hasPage: true },
+    { ...makeShow('tt0101', 'Anchor', 500, ['slow-burn']), genres: ['Drama'] },
+    { ...makeShow('tt0102', 'Big But Unpaged', 400, ['slow-burn']), genres: ['Drama'], hasPage: false },
+    { ...makeShow('tt0103', 'Paged', 300, ['slow-burn']), genres: ['Drama'], hasPage: true },
   ];
   const related = computeRelatedShows(series[0], 'slow-burn', buildShapeIndex(series), 4);
   assert.deepEqual(related.map((s) => s.seriesId), ['tt0103']);
