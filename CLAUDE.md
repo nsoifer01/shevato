@@ -183,6 +183,13 @@ written here.
   third-party URL, and anything needed in order is served from this origin.
   Enforced by `tests/static/third-party-boot-path.test.mjs` and the site
   suite's stall check; the account is in the root `FINDINGS.md`.
+- **The SEO gate is the indexing policy.** `scripts/seo-gate.mjs` fails the
+  Netlify build when a served page fits no category, an indexable page loses
+  its index/canonical/sitemap entry, robots.txt blocks a page or what it
+  loads, or a category outgrows its generator's own count. Never "fix" a red
+  gate by loosening it: change `policy()` only for a deliberate change to
+  what is indexable, in the task's PR, named in its body (root README, "SEO
+  gate"). `npm run seo:live` checks production.
 - **Netlify build minutes are a budget.** The production project is on legacy
   Free: 300 build minutes a calendar month (Pacific), one production build of
   about a minute per push to `master`. Deploy Previews are OFF on it on purpose

@@ -890,6 +890,14 @@ is known.
     2026-05-04 to 09-04.
   - Both were in place for the whole rise and the cliff, so neither explains
     why 05-29 rather than 05-19.
+  - The app URLs changed form in mid-May (`tracker.html` -> `index.html` on
+    05-15, directory form on 05-18). That was not the trigger: the old `www`
+    app URLs kept ranking (positions 5-15) through 05-28 and fell on 05-29
+    with everything else.
+  - `www` -> apex: `www/home.html` ranked until 06-03 and apex `/home` from
+    06-04, so `www` was still serving on 05-29. The switch is a Netlify
+    domain setting with no history; its date is inferred from Search
+    Console, not recorded.
   - Searched for changes in the 05-25..05-29 deploys: robots.txt, netlify.toml
     and index.html history, `noindex` and robots strings, and the 05-28 site
     release's diff. No robots, canonical or noindex change turned up. Not
@@ -909,8 +917,9 @@ is known.
   - the page-specific half is IMDb ratings and vote counts plus TMDB
     overviews, cast and episode titles: third-party data in a template;
   - median random-pair overlap of phrases is 19%;
-  - 1,281 of the 2,000 have exactly one internal inbound link, from a
-    paginated A-Z page.
+  - 1,281 of the 2,000 had exactly one internal inbound link, from a
+    paginated A-Z page, and the deepest sat 10 clicks from /home (184 and 5
+    after #694, `apps/rising-shows/FINDINGS.md`, "Season analysis").
 
 **Sample-based (not a measurement of the whole):**
 - The fixed T0 sample of 153 URLs, 2026-11-28
@@ -924,6 +933,11 @@ is known.
     unknown to Google, although all are in the sitemap Google reads daily.
 - Real crawl volume needs the owner's Crawl stats report; Netlify keeps no
   access logs on this plan.
+
+**Not established:**
+- The Search Status Dashboard shows no Crawling incident ever and no Indexing
+  incident in 2026. That makes a Google-side bug less likely, but a site
+  can be hit by something the dashboard never lists, so it is not ruled out.
 
 **Correlation:**
 - The cliff fell inside a core update, and took unrelated app pages with it.
@@ -940,8 +954,21 @@ are fine on their own.
   generate many pages" and content that "provides little to no value".
 - Its core-update guide says recovery "could take several months" and may
   wait for the next core update.
+- Brand search survived (`/home` at position 1 throughout) while every
+  non-brand query vanished, the usual signature of a relevance or quality
+  demotion rather than a technical failure. This fits the hypothesis; it
+  does not prove it.
 - What would refute it: a Manual action, or a Security issue, in Search
   Console. The owner has to check, because the API exposes neither.
+- Other site-level signals that could contribute, unmeasured: the domain
+  mixes a software firm, its consumer apps and a Hebrew landing page for a
+  separate home-doctor medical service (`/moadon-alef`, orphaned by design);
+  and the A-Z pages carry six explicitly titled adult series as link text
+  (69 Adult-genre series are in the data, none with a page; the data build
+  reads IMDb's `isAdult` but does not filter on it). Google's SafeSearch
+  guide concerns sites with "significant amounts" of explicit content, which
+  this is not, so nothing was restricted; whether adult series belong in the
+  catalogue is an owner decision.
 
 **Conclusions this review withdrew:**
 - "The site itself is not responsible." The pages are technically
@@ -954,10 +981,17 @@ are fine on their own.
   the claim, so the removed-URL sitemap was withdrawn
   (`apps/rising-shows/FINDINGS.md`, "Legacy sitemap").
 
-What would test the hypothesis is content work (fewer and stronger templated
-pages, deeper internal links), not more URL hygiene. That is an owner
-decision. The legacy sitemap only completes the URL move, and its staged
-read says when to escalate.
+**Indexable inventory, from the SEO gate on a full build (2026-11-28):** 2,170
+indexable pages: 7 core, 8 apps, the Kometa builder (hand-made, 16), and the
+shows index, 84 A-Z pages, 14 hubs (13 shapes plus the gap hub), 2,000 show
+pages, the exercise index and 54 exercise taxonomy pages (generated, 2,154).
+The recovery samples' "15 hubs" group is the 14 hubs plus the shows index.
+`scripts/seo-gate.mjs` now prints this table on every build and fails it when
+the policy and the pages disagree (README, "SEO gate").
+
+What would test the hypothesis is content: #694 rebuilt the show pages around
+original season analysis and fixed the internal links. Whether Google
+re-evaluates the site, and when, is outside this repo's control.
 
 ## "Page with redirect in a sitemap" named a sitemap nobody was serving
 

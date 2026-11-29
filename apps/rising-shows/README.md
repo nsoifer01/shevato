@@ -236,10 +236,22 @@ that have a page. The set moves a little with each daily refresh as vote counts
 shift around the 2,000th place: a show that drops out answers 410 from the next
 deploy, one that climbs in gets its page back.
 
+**Season analysis (since 2026-11-28).** Each show page opens with "Season by
+season" (two or more analysable seasons: a season-average chart, best and
+weakest season, the biggest change, first to last season against comparable
+shows, consistency, standout episodes by number) or "How the season plays out"
+(one season: early against late thirds, the finale, consistency).
+`scripts/season-analysis.js` computes it from the episode ratings, with the
+guards listed in `FINDINGS.md` ("Season analysis"); `scripts/render-analysis.js`
+renders it and the hubs' per-row season line. "Shows like this" takes the same
+shape (or, with no dominant shape, shared genres) and the closest in votes, and
+A-Z pages link every page of their letter.
+
 **TEMPORARY legacy sitemap (since 2026-11-28).** The same build also writes
 `sitemap-legacy.xml` (`scripts/render-legacy-sitemap.js`). It lists the old
 `/apps/rising-seasons/shows/` URL of each show that still has a page, on each
-host (apex, `www`) where Search Console showed it (`scripts/legacy-show-urls.json`),
+host (apex, `www`) where Search Console showed it (`scripts/legacy-show-urls.json`,
+the 2,107 such URLs whose show had a page on 2026-11-28),
 so Google recrawls them and follows the 301. `lastmod` is 2026-07-04, the
 rename; on 2026-11-28 it held 1,810 URLs.
 - Shows without a page are never listed, and neither are old URLs Google

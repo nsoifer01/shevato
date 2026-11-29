@@ -132,6 +132,81 @@ release is built by `build-data.js` on master, so until it runs the browser
 has no `listedEpisodes` / `sparse` and shows the plain count (the gap rows and
 dashed bridges work from episode numbers and appear immediately).
 
+## Season analysis, hub evidence and recommendations (2026-11-28)
+
+**Why.** A show page's main text was other sites' data: TMDB's overview (1,994
+of 2,000 pages), TMDB cast and episode titles, IMDb ratings and votes. The
+original part was a trajectory label and one sentence. Google's helpful-content
+guide names "automatically generating pages from feeds" as "little to no
+effort". The fix is what a viewer actually asks, computed from ratings the page
+already shows (`scripts/season-analysis.js`, rendered by
+`scripts/render-analysis.js`):
+- Which season is best and weakest, and where it turns (the biggest change
+  between consecutive seasons).
+- Does it get better: first to last season, against the 1,335 shows here with
+  two or more full seasons.
+- Does a season hold up episode to episode (standard deviation, shown as
+  "typically within ±x"), and which episodes stand out (S3 E9, never a title).
+- One season: does it build or fade (last third against first third), and
+  does the finale land.
+
+**Guards, each pinned by `tests/season-analysis.test.js`.**
+- Seasons with under 4 rated episodes, or mostly unrated, are left out.
+- Airing seasons are drawn but never ranked or judged on a finale.
+- Gaps under 0.2 are "about the same", tested on the UNROUNDED value: Arcane's
+  0.18 printed as "+0.2" and briefly earned a percentile.
+- A standout needs +0.7 AND two standard deviations, so a volatile season
+  (American Horror Story) is not a list of standouts.
+- A median under 100 votes per episode adds a caveat.
+- Coverage on 2026-11-28: 1,342 pages get the multi-season analysis, 625 the
+  single-season one, and 33 have no season that qualifies.
+
+**Not a separate product.** No new metric unless it answers one of those
+questions. Rejected: a trend slope and R², which disagree with the shape label
+on the same page and answer nothing a viewer asks; a ranking of seasons by
+votes, which measures popularity, not quality.
+
+**Competitive check (2026-11-28, pages read, not assumed).**
+- RatingGraph has per-episode charts, per-season averages and a trendline.
+  Its "trend" is vote volume, not quality.
+- TMDB shows an unexplained per-season percentage.
+- Neither had season ranking, a turning point, consistency, outlier episodes,
+  trajectory comparison or trajectory rankings.
+- IMDb (403), Graph TV (certificate error), TV Charts (client-rendered) and
+  Trakt (redirect failure) could not be read. So these features are
+  unverified elsewhere, not proven unique.
+- "TV shows that get better every season" is answered in search by editorial
+  listicles (BuzzFeed, WhatCulture, ComicBook), which is what the hubs answer
+  with data.
+
+**Hubs** keep their vote ranking and now show each row's evidence: a season
+line and "S1 x → Sn y". Hub rows always did show the average episode rating
+and votes; an audit claim that they showed "title and year only" was wrong.
+
+**Recommendations and links.**
+- "Shows like this" used to take the four most-voted shows of the shape, so
+  one page got 372 inbound links and 1,281 got one (an A-Z page).
+- It now picks the same shape, a shared genre first, then the closest in
+  votes. A show with no dominant shape (1,055 pages, most of them one-season)
+  is matched on shared genres.
+- A-Z pages link every page of their letter instead of only Previous and Next.
+- Built from 2026-11-28 data: pages with one inbound link 1,281 -> 184, median
+  inbound 1 -> 4, most-linked page 372 -> 74, deepest show page from /home
+  10 -> 5 clicks.
+
+**Licensing (read 2026-11-28; an owner decision, not resolved here).**
+- IMDb's non-commercial datasets are for "personal and non-commercial use",
+  and the data "must not be altered/republished/resold/repurposed". The site
+  republishes it and already prints "Information courtesy of IMDb ... Used
+  with permission."
+- TMDB's API terms forbid commercial use, including "driving traffic or
+  generating revenue for a website", without a written agreement.
+- Whether a free site by Shevato LLC is within either licence is a legal
+  question the code cannot answer. The new analysis is derived from the IMDb
+  ratings the pages already showed; it adds no new source.
+- The TMDB notice now uses the terms' current wording. TMDB's logo and
+  JustWatch's credit were already in the footer (`render-footer.js`).
+
 ## Legacy sitemap: the old URLs of live shows, and renamed shows' 301s (2026-11-28, TEMPORARY)
 
 The site-wide picture (why Indexed fell to 1, and what is fact vs hypothesis)
@@ -142,8 +217,10 @@ covers what Rising Shows does about its own URLs.
 - Every show URL with an impression is an OLD one:
   `/apps/rising-seasons/shows/<slug>/`, 6,939 on the apex and 6,944 on
   `www`, 10,809 distinct slugs. Data runs 2026-05-14..2026-11-27, and no
-  `/apps/rising-shows/shows/` URL has ever had one. They are now
-  `scripts/legacy-show-urls.json`.
+  `/apps/rising-shows/shows/` URL has ever had one. The 2,107 whose series had
+  a page on 2026-11-28 (1,022 apex, 1,085 `www`) are
+  `scripts/legacy-show-urls.json`; the rest could never reach the sitemap, so
+  they are not kept (the first commit kept all 13,883 lines).
 - No sampled show URL has been crawled since 2026-09-19, so none since the
   410 shipped on 2026-10-06. In the fixed 139-URL show sample
   (`SEO-RECOVERY-SAMPLES.md`), 10 were crawled between 07-18 and 09-19 and the
@@ -188,8 +265,9 @@ covers what Rising Shows does about its own URLs.
     history exists to audit.
   - The build warns, without failing, when a renamed curated show has no rule.
     Its old URL is then left out of the sitemap.
-- **Generated every build** (about 3 ms; 253 KB, 27 KB gzipped, measured 2026-11-28), because the curated set
-  churns. A static file would drift into listing 410s.
+- **Generated every build** (about 3 ms; 253 KB, 27 KB gzipped, measured
+  2026-11-28), because the curated set churns about 0.5 shows a day. A static
+  file would drift into listing 410s.
 - **The edge function is unchanged.** The first version excluded
   `/apps/rising-seasons/*` to save invocations on 70k fetches. At about 2k it
   saved nothing worth a change, so it was reverted.
@@ -201,6 +279,28 @@ deploy, because prod still answers 410 for them.
 `tests/static/legacy-sitemaps-routing.test.mjs` routes a fixture build
 through `netlify.toml`'s own rules, using Netlify's documented first-match
 and shadowing semantics.
+
+**What else shipped in #694, and what it confounds.** The experiment is
+not isolated: the same PR also changed the pages it measures. Everything
+below reached production on the same deploy (record its date as T0's
+neighbour in the read):
+- Show pages gained "Season by season" analysis and recommendations on every
+  page; hubs gained season evidence; A-Z pages link every page of their
+  letter; `/partials/*` got `X-Robots-Tag: noindex`; the SEO gate and the
+  hand-sitemap fix (two duplicated hub URLs) shipped.
+- The page-level groups (G1 to G4) and every time-based before/after reading
+  therefore measure the JOINT effect of the sitemap, the content and link
+  changes, and Google's own updates (the December 2026 core update began
+  2026-11-24). None of their movement can be credited to the sitemap alone.
+- The ONE sitemap-specific measure is G5 against G5c: both are old URLs that
+  301 to curated pages, split at random by `id % 7`, and only G5 is
+  submitted. Site-wide changes reach both arms, but not necessarily equally:
+  with 30 URLs a side, chance differences in their target pages (their new
+  links, their analysis) can matter; a site-wide rise in crawl demand lifts
+  both arms and shrinks the visible difference. Read a G5/G5c gap as evidence
+  only if it is large; a small one is inconclusive, not a failure.
+- G6 (removed URLs, not submitted) is untouched by the content changes and
+  reads general crawl demand.
 
 **How to read it.** The read is per group, never on the coverage totals. The
 fixed samples and their 2026-11-28 baseline are in `SEO-RECOVERY-SAMPLES.md`
@@ -233,9 +333,8 @@ Security issues.
 - **Escalate to the owner, as a content decision, not more URL hygiene:** at
   T0 + 12 weeks with G4, G1 and G2 still unindexed, or at once if Manual
   actions shows anything. The levers are fewer and stronger show pages,
-  deeper internal links (1,281 of 2,000 curated pages have exactly one inbound
-  link), or noindexing the templated pages so the rest of the site is judged
-  on its own.
+  deeper internal links, or noindexing the templated pages so the rest of the
+  site is judged on its own.
 - **Roll back** (remove the sitemap in Search Console, then revert) if the
   Sitemaps report shows errors, or if any listed URL stops ending on its page.
 - **Remove it** when 90% of G5 has been recrawled after T0, at T0 + 12 weeks

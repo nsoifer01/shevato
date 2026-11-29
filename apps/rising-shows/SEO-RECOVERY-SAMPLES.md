@@ -16,6 +16,10 @@ How they were drawn:
 - G5r: all four renamed old URLs.
 - G6: 30 evenly spaced from the old apex URLs of shows without a page.
 
+The T0 baseline predates PR #694's content and link changes, which ship on
+the same deploy as the sitemap: only G5 against G5c isolates the sitemap
+(`FINDINGS.md`, "What else shipped in #694, and what it confounds").
+
 Re-inspect each URL and record `coverageState` and `lastCrawlTime`. The
 number that matters is how many have a `lastCrawlTime` after the submission day.
 
