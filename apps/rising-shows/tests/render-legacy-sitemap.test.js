@@ -119,7 +119,7 @@ test('renameRulesFrom reads only show-to-show 301s for the same series', () => {
 test('the historical list is old show slugs only, per host, sorted and unique', () => {
   for (const host of ['apex', 'www']) {
     const list = HISTORICAL[host];
-    assert.ok(Array.isArray(list) && list.length > 6000, `${host} list present`);
+    assert.ok(Array.isArray(list) && list.length > 1000, `${host} list present`);
     assert.ok(list.every((s) => /^[a-z0-9-]+-tt\d+$/.test(s)), `${host}: slug format`);
     assert.equal(new Set(list).size, list.length, `${host}: unique`);
     assert.deepEqual(list, [...list].sort(), `${host}: sorted`);

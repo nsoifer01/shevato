@@ -81,6 +81,20 @@ Every change to the planner follows these, unprompted:
   deadline, read their latest results before starting any manual audit, and
   turn anything an audit finds into a guard here, not just a fix.
 
+## ONE task, ONE PR (owner rule, binding)
+
+Every task lives in ONE pull request: the implementation, the tests, the docs,
+the audit findings, the review revisions and the regression fixes. Never open a
+second PR to continue, extend, correct or split a task, and never propose
+"follow-up", "separate" or "stacked" PRs. Organise the work as logical commits
+in the same PR instead, and rewrite its body to match the whole diff. The only
+work left out is work that is genuinely blocked (on elapsed time, on data that
+does not exist yet, or on an owner decision), and it is named as blocked, never
+as a later PR. On 2026-11-28 a session proposed "I4 in its own PR" and "the
+first content PR" for SEO work that belonged in #694, although
+`feedback_all_work_in_one_pr` had said this since 2026-09-05; that is why it is
+written here.
+
 ## Repo conventions (the ones that bite)
 
 - **This checkout is shared with other sessions, so check `git status` immediately
