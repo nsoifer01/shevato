@@ -17,6 +17,7 @@ const { detectShapes, shapeConfidence } = require('./match.js');
 // differently for the same show.
 const providersLib = require('./providers-lib.js');
 
+const { renderAnalysisSection } = require('./render-analysis.js');
 const SITE = 'https://shevato.com';
 const TMDB_POSTER = 'https://image.tmdb.org/t/p/w500';
 
@@ -182,7 +183,7 @@ function wrapSensitivePoster(imgHtml, id, compact) {
 // Build a single static HTML page for one TV series, given every season's
 // data (already grouped from data.json's flat `matches` array). Returns a
 // complete HTML string.
-function renderShowPage({ seriesId, title, year, type, genres, seriesRating, seriesVotes, poster, overview, language, providers, tmdbId, cast, seasons, builtAt, dominantShape, dominantShapeSlug, relatedShows, inSitemap = true, inGapHub = false }) {
+function renderShowPage({ seriesId, title, year, type, genres, seriesRating, seriesVotes, poster, overview, language, providers, tmdbId, cast, seasons, builtAt, dominantShape, dominantShapeSlug, relatedShows, inSitemap = true, inGapHub = false, analysis = null }) {
   const path = `/apps/rising-shows/shows/${showPath(title, seriesId)}/`;
   const canonical = `${SITE}${path}`;
   const numberOfSeasons = seasons.length;
@@ -336,6 +337,8 @@ ${seasonSchemas}
         ${renderFreshnessLine(builtAt, seasons.length)}
       </div>
     </section>
+
+    ${renderAnalysisSection(analysis)}
 
     ${renderSeasonNav(seasons)}
 

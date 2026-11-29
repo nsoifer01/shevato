@@ -31,6 +31,7 @@ const {
   legacySitemapEntries, renderLegacySitemap, renameRulesFrom, FILE: LEGACY_SITEMAP_FILE,
 } = require('./render-legacy-sitemap.js');
 const LEGACY_SHOW_URLS = require('./legacy-show-urls.json');
+const { analyseShow, firstToLastChange } = require('./season-analysis.js');
 // The site's own redirect rules: a renamed show's old URL is only "moved" if
 // one of them sends it to the page (render-legacy-sitemap.js).
 const NETLIFY_TOML = path.join(__dirname, '..', '..', '..', 'netlify.toml');
@@ -103,6 +104,12 @@ function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT, legac
   const gapHubShows = selectGapHubShows(series);
   const gapHubIds = new Set(gapHubShows.map((s) => s.seriesId));
 
+  // The comparison set for "a bigger rise than N% of the shows here": every
+  // show with a page and two or more finished, analysable seasons. Computed
+  // before --only, so a one-page build stays byte-identical to the full one.
+  const corpusChanges = series.filter((s) => s.hasPage).map((s) => firstToLastChange(s.seasons))
+    .filter((c) => c != null).sort((a, b) => a - b);
+
   const writeShowPage = (s) => {
     const dir = path.join(SHOWS_DIR, showPath(s.title, s.seriesId));
     fs.mkdirSync(dir, { recursive: true });
@@ -124,7 +131,7 @@ function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT, legac
         }
       }
     }
-    const html = renderShowPage({ ...s, cast, builtAt: data.builtAt, dominantShape, dominantShapeSlug, relatedShows, inSitemap: s.hasPage, inGapHub: gapHubIds.has(s.seriesId) });
+    const html = renderShowPage({ ...s, cast, builtAt: data.builtAt, dominantShape, dominantShapeSlug, relatedShows, inSitemap: s.hasPage, inGapHub: gapHubIds.has(s.seriesId), analysis: analyseShow(s.seasons, corpusChanges) });
     fs.writeFileSync(path.join(dir, 'index.html'), html);
     return dir;
   };
@@ -317,15 +324,24 @@ function buildShapeIndex(series) {
   return index;
 }
 
-// Return up to `limit` other shows that share the dominant shape, ordered
-// by seriesVotes descending. Excludes the show itself, and any show without a
-// page of its own (`hasPage === false`): the cards are page-to-page links.
+// Return up to `limit` other shows that share the dominant shape: those sharing
+// a genre first, then the closest in IMDb votes (so a show is recommended
+// alongside shows of similar standing, and every page is recommended by its
+// neighbours instead of the most-voted shows taking every link; until
+// 2026-11-28 the top-voted four won every time and 1,281 of 2,000 pages had
+// one inbound link). Pages only: the cards are page-to-page links.
 function computeRelatedShows(show, dominantShape, shapeIndex, limit) {
   if (!dominantShape) return [];
-  const candidates = shapeIndex.get(dominantShape) || [];
+  const genres = new Set(show.genres || []);
+  const logVotes = (s) => Math.log10((s.seriesVotes || 0) + 1);
+  const mine = logVotes(show);
+  const candidates = (shapeIndex.get(dominantShape) || [])
+    .filter((s) => s.seriesId !== show.seriesId && s.hasPage !== false)
+    .map((s) => ({ s, shared: (s.genres || []).some((g) => genres.has(g)) ? 0 : 1, distance: Math.abs(logVotes(s) - mine) }))
+    .sort((a, b) => a.shared - b.shared || a.distance - b.distance || a.s.title.localeCompare(b.s.title) || (a.s.seriesId < b.s.seriesId ? -1 : 1))
+    .map((x) => x.s);
   const result = [];
   for (const s of candidates) {
-    if (s.seriesId === show.seriesId || s.hasPage === false) continue;
     const { dominantShape: rShape, dominantShapeSlug: rSlug } = computeDominantShape(s);
     result.push({
       seriesId: s.seriesId,
