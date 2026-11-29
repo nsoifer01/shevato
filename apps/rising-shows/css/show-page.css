@@ -394,6 +394,7 @@ a.shape-badge:hover {
   height: 13px; width: auto; vertical-align: middle; opacity: 1;
 }
 .page-footer .data-attribution p { margin: 6px auto 0; max-width: 640px; line-height: 1.5; }
+.page-footer .data-attribution .hobby-note { margin: 0 auto 10px; }
 .page-footer .data-attribution a { color: var(--gold); text-decoration: underline; }
 .page-footer .data-attribution a:hover { color: var(--text); }
 
