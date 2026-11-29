@@ -106,6 +106,14 @@ export const MUTANTS = [
     guards: 'A miss the CDN replayed from before a block is no proof FPL is answering now (2026-11-09, ledger row 48).',
   },
   {
+    id: 'health-run-wall-clock',
+    file: 'netlify/functions/lib/fpl-health-run.mjs',
+    find: 'rereadDelayMs = REREAD_DELAY_MS, clockMs = () => performance.now() } = {}) {',
+    replace: 'rereadDelayMs = REREAD_DELAY_MS, clockMs = () => Date.now() } = {}) {',
+    tests: [NT('fpl-health')],
+    guards: 'The run is timed on the monotonic clock, like the plan inside it: a wall-clock step cannot shorten or lengthen it (2026-11-28, ledger row 54).',
+  },
+  {
     id: 'health-recheck-ignores-waiver',
     file: 'netlify/functions/lib/fpl-health-run.mjs',
     find: 'if (before && (before.ok === false || before.waived > 0)) return',

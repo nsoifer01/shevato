@@ -198,13 +198,14 @@ async function readPayload(name, fetchImpl, responses) {
 // One request, only on a failure, with its status and how long it took: a
 // timeout and a fast 503 are different incidents. The body is never read.
 async function diagnoseUpstream(fetchImpl) {
-  const started = Date.now();
+  // Elapsed time on the monotonic clock: the wall clock can be stepped mid-run.
+  const started = performance.now();
   try {
     const res = await fetchImpl(`${FPL_API}bootstrap-static/`, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
       signal: AbortSignal.timeout(DIAGNOSE_TIMEOUT_MS),
     });
-    let answer = `FPL itself answered ${res.status} in ${Date.now() - started} ms`;
+    let answer = `FPL itself answered ${res.status} in ${Math.round(performance.now() - started)} ms`;
     if (res.ok) {
       if (res.body) await res.body.cancel().catch(() => {});
     } else {
@@ -218,7 +219,7 @@ async function diagnoseUpstream(fetchImpl) {
     }
     return answer;
   } catch (err) {
-    return `FPL itself is unreachable after ${Date.now() - started} ms (${err.message})`;
+    return `FPL itself is unreachable after ${Math.round(performance.now() - started)} ms (${err.message})`;
   }
 }
 
@@ -320,7 +321,7 @@ const transientLines = (notes) => (notes.length ? ['', ...notes.map((n) => `tran
  * The scheduled run: claim the slot, probe, store, alert. Returns what was
  * stored (or `{ skipped }`).
  */
-export async function runScheduledProbe({ store, fetchImpl = fetch, now = () => new Date().toISOString(), alert = null, archiveStore = null, entryId = healthEntryId(), proxyStore = null, slowRunMs = SLOW_RUN_MS, rereadDelayMs = REREAD_DELAY_MS, clockMs = () => Date.now() } = {}) {
+export async function runScheduledProbe({ store, fetchImpl = fetch, now = () => new Date().toISOString(), alert = null, archiveStore = null, entryId = healthEntryId(), proxyStore = null, slowRunMs = SLOW_RUN_MS, rereadDelayMs = REREAD_DELAY_MS, clockMs = () => performance.now() } = {}) {
   const at = now();
   const before = await store.get('latest', { type: 'json' });
   const updateWindow = await updateWindowFor(proxyStore, at);
@@ -377,7 +378,13 @@ export async function runScheduledProbe({ store, fetchImpl = fetch, now = () => 
       result.checks.push(failure(name, `could not read the proxy's refusal record: ${err && err.message}`, 'a readable fpl-planner store'));
     }
   }
-  const elapsed = clockMs() - started;
+  // performance.now, not Date.now (2026-11-28): the run and the plan inside it
+  // (probe.mjs timePlan) are timed on the same monotonic clock. Date.now is the
+  // wall clock, which time sync can step: a step back mid-run stored a run 0.5 s
+  // shorter than the plan inside it (4 of 50 local runs), and could hide a run
+  // past the 30-second limit. Rounded like the plan's wallMs, and rounding is
+  // monotonic, so a plan inside the run can never read longer than the run.
+  const elapsed = Math.round(clockMs() - started);
   const slowName = 'the run finishes well inside Netlify\'s 30-second limit';
   result.checks.push(elapsed > slowRunMs
     ? failure(slowName, `${(elapsed / 1000).toFixed(1)} s`, `under ${slowRunMs / 1000} s`)
