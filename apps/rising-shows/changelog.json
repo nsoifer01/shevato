@@ -1,6 +1,250 @@
 {
   "updates": [
     {
+      "builtAt": "2026-11-29T15:41:02.722Z",
+      "totals": {
+        "seasons": 68128,
+        "delta": 17
+      },
+      "shapeCounts": {
+        "rebound": 9848,
+        "big-finale": 11931,
+        "u-shaped": 2682,
+        "rollercoaster": 13572,
+        "mid-peak": 4382,
+        "consistent": 2568,
+        "bad-finale": 4389,
+        "front-loaded": 3095,
+        "slow-burn": 4015,
+        "declining": 1654,
+        "saved-best-for-last": 1379,
+        "shape-drift": 1409,
+        "rising": 2377
+      },
+      "shapeDeltas": {
+        "rebound": -8,
+        "big-finale": -2,
+        "u-shaped": 3,
+        "mid-peak": 6,
+        "consistent": 1,
+        "bad-finale": 6,
+        "slow-burn": 2,
+        "declining": -8,
+        "saved-best-for-last": -1,
+        "shape-drift": 2,
+        "rising": -9
+      },
+      "added": [
+        {
+          "seriesId": "tt12324366",
+          "title": "Percy Jackson and the Olympians",
+          "season": 3,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt11218290",
+          "title": "Sweetpea",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39632118",
+          "title": "Family Kirana Store",
+          "season": 3,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt38961437",
+          "title": "Wsrod nocnej ciszy",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt31997929",
+          "title": "Menendez Brothers: Victims or Villains",
+          "season": 1,
+          "seasonYear": 2024
+        },
+        {
+          "seriesId": "tt38681811",
+          "title": "Toos: The Van Der Valk Kidnapping",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0121003",
+          "title": "Nonni and Manni",
+          "season": 1,
+          "seasonYear": 1988
+        },
+        {
+          "seriesId": "tt13648914",
+          "title": "Wer stiehlt mir die Show?",
+          "season": 12,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt2795196",
+          "title": "Ben Fogle: New Lives in the Wild",
+          "season": 21,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt27789275",
+          "title": "The Promise",
+          "season": 1,
+          "seasonYear": 2023
+        },
+        {
+          "seriesId": "tt29929002",
+          "title": "Austin",
+          "season": 3,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt34434436",
+          "title": "Romesh Ranganathan's Parent's Evening",
+          "season": 2,
+          "seasonYear": 2025
+        },
+        {
+          "seriesId": "tt39774689",
+          "title": "Max Verstappen - New Ground",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt42206014",
+          "title": "WW2: Women on the Frontline",
+          "season": 1,
+          "seasonYear": 2024
+        },
+        {
+          "seriesId": "tt39518375",
+          "title": "2026-2027 UEFA Champions League",
+          "season": 10,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt45114341",
+          "title": "Melania Rea",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt48157586",
+          "title": "The Great Celebrity Pottery Throw Down",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt49329704",
+          "title": "Illness of the Mind",
+          "season": 2,
+          "seasonYear": 2026
+        }
+      ],
+      "removed": [
+        {
+          "seriesId": "tt39066910",
+          "title": "Berlusconi: Condemned to Win",
+          "season": 1,
+          "seasonYear": 2025
+        }
+      ],
+      "ratingSwings": [
+        {
+          "seriesId": "tt1786368",
+          "title": "Love Is in the Air",
+          "season": 1,
+          "from": 5.9,
+          "to": 3.67,
+          "delta": -2.23
+        },
+        {
+          "seriesId": "tt18257278",
+          "title": "Welcome Home Nikki Glaser?",
+          "season": 1,
+          "from": 7.33,
+          "to": 6.45,
+          "delta": -0.88
+        },
+        {
+          "seriesId": "tt36413441",
+          "title": "Breendonk",
+          "season": 1,
+          "from": 7.6,
+          "to": 6.78,
+          "delta": -0.82
+        },
+        {
+          "seriesId": "tt4338234",
+          "title": "Filinta",
+          "season": 2,
+          "from": 8.82,
+          "to": 8.03,
+          "delta": -0.79
+        },
+        {
+          "seriesId": "tt3747354",
+          "title": "Nina Needs to Go",
+          "season": 1,
+          "from": 4.62,
+          "to": 5.34,
+          "delta": 0.72
+        },
+        {
+          "seriesId": "tt15387926",
+          "title": "Dora",
+          "season": 3,
+          "from": 7.59,
+          "to": 7.02,
+          "delta": -0.57
+        },
+        {
+          "seriesId": "tt38578088",
+          "title": "I Kill the Bear",
+          "season": 1,
+          "from": 8.13,
+          "to": 8.68,
+          "delta": 0.55
+        },
+        {
+          "seriesId": "tt0098790",
+          "title": "Evening Shade",
+          "season": 3,
+          "from": 6.91,
+          "to": 6.38,
+          "delta": -0.53
+        },
+        {
+          "seriesId": "tt19732922",
+          "title": "Caught in the Act: Unfaithful",
+          "season": 2,
+          "from": 6.53,
+          "to": 6,
+          "delta": -0.53
+        },
+        {
+          "seriesId": "tt10364808",
+          "title": "Mao Mao: Heroes of Pure Heart",
+          "season": 2,
+          "from": 8.88,
+          "to": 9.4,
+          "delta": 0.52
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 19780,
+        "avgRating": 1336,
+        "shapes": 200,
+        "episodeCount": 81,
+        "seriesRating": 310,
+        "overview": 1,
+        "poster": 2
+      }
+    },
+    {
       "builtAt": "2026-11-28T15:33:48.415Z",
       "totals": {
         "seasons": 68111,
@@ -7275,239 +7519,6 @@
         "shapes": 201,
         "seriesRating": 251,
         "episodeCount": 80
-      }
-    },
-    {
-      "builtAt": "2026-10-30T12:46:24.252Z",
-      "totals": {
-        "seasons": 67637,
-        "delta": 13
-      },
-      "shapeCounts": {
-        "rebound": 9763,
-        "big-finale": 11844,
-        "u-shaped": 2644,
-        "rollercoaster": 13504,
-        "mid-peak": 4368,
-        "consistent": 2541,
-        "bad-finale": 4353,
-        "front-loaded": 3076,
-        "slow-burn": 3993,
-        "declining": 1667,
-        "saved-best-for-last": 1384,
-        "shape-drift": 1397,
-        "rising": 2362
-      },
-      "shapeDeltas": {
-        "rebound": -4,
-        "big-finale": 2,
-        "u-shaped": -3,
-        "rollercoaster": -1,
-        "mid-peak": 10,
-        "consistent": -5,
-        "bad-finale": -6,
-        "front-loaded": -5,
-        "slow-burn": 13,
-        "saved-best-for-last": 4,
-        "shape-drift": 1,
-        "rising": -1
-      },
-      "added": [
-        {
-          "seriesId": "tt18935554",
-          "title": "Rivers of Life Season 2",
-          "season": 2,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt46060983",
-          "title": "NFL Shorts",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt0063894",
-          "title": "The Dick Cavett Show",
-          "season": 7,
-          "seasonYear": 1972
-        },
-        {
-          "seriesId": "tt0445883",
-          "title": "Koffee with Karan",
-          "season": 9,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt15791630",
-          "title": "The Kardashians",
-          "season": 8,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt9663964",
-          "title": "Rob & Romesh Vs",
-          "season": 9,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt12044608",
-          "title": "Dropout Idol Fruit Tart",
-          "season": 1,
-          "seasonYear": 2020
-        },
-        {
-          "seriesId": "tt0096617",
-          "title": "Island Son",
-          "season": 1,
-          "seasonYear": 1989
-        },
-        {
-          "seriesId": "tt1410219",
-          "title": "SOKO Stuttgart",
-          "season": 18,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt9908414",
-          "title": "Block 13",
-          "season": 3,
-          "seasonYear": 2002
-        },
-        {
-          "seriesId": "tt39371046",
-          "title": "Olipa kerran televisio",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt38747743",
-          "title": "Titans of the Cold War",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt39518375",
-          "title": "2026-2027 UEFA Champions League",
-          "season": 7,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt39029595",
-          "title": "Good Boy",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt43702035",
-          "title": "Marília Mendonça: Sentimento Louco",
-          "season": 1,
-          "seasonYear": 2026
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt18935554",
-          "title": "Rivers of Life Season 2",
-          "season": 1,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt15455964",
-          "title": "Roy Chubby Brown",
-          "season": 1,
-          "seasonYear": 1990
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt26450667",
-          "title": "Oasis",
-          "season": 1,
-          "from": 8.54,
-          "to": 7.21,
-          "delta": -1.33
-        },
-        {
-          "seriesId": "tt0058823",
-          "title": "The Long, Hot Summer",
-          "season": 1,
-          "from": 8,
-          "to": 6.9,
-          "delta": -1.1
-        },
-        {
-          "seriesId": "tt0126749",
-          "title": "Gøngehøvdingen",
-          "season": 1,
-          "from": 4.16,
-          "to": 4.82,
-          "delta": 0.66
-        },
-        {
-          "seriesId": "tt39222526",
-          "title": "Underground",
-          "season": 2,
-          "from": 7.6,
-          "to": 6.95,
-          "delta": -0.65
-        },
-        {
-          "seriesId": "tt34127005",
-          "title": "Minimum Wage",
-          "season": 1,
-          "from": 8.93,
-          "to": 8.39,
-          "delta": -0.54
-        },
-        {
-          "seriesId": "tt8883700",
-          "title": "SOKO Potsdam",
-          "season": 8,
-          "from": 6.17,
-          "to": 5.65,
-          "delta": -0.52
-        },
-        {
-          "seriesId": "tt3612226",
-          "title": "The Amazing Gayl Pile",
-          "season": 1,
-          "from": 8.84,
-          "to": 8.39,
-          "delta": -0.45
-        },
-        {
-          "seriesId": "tt37200664",
-          "title": "Aile Saadeti",
-          "season": 1,
-          "from": 8.27,
-          "to": 8.69,
-          "delta": 0.42
-        },
-        {
-          "seriesId": "tt16409202",
-          "title": "Spare Me, Great Lord!",
-          "season": 3,
-          "from": 8.05,
-          "to": 8.46,
-          "delta": 0.41
-        },
-        {
-          "seriesId": "tt31323988",
-          "title": "Mehmed: Sultan of Conquests",
-          "season": 4,
-          "from": 9.55,
-          "to": 9.15,
-          "delta": -0.4
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 19612,
-        "avgRating": 1319,
-        "seriesRating": 1783,
-        "shapes": 201,
-        "episodeCount": 107,
-        "poster": 4,
-        "overview": 2
       }
     }
   ]
