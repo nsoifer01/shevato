@@ -67,6 +67,16 @@ need no equipment, which equipment dominates, which secondary muscles recur.
 That is the whole of what can be said truthfully about a group without
 inventing anything, and it is more than a list of names says on its own.
 
+**No build date as "Last updated" (2026-11-28).** The exercise pages and the
+indexable exercise index printed the deploy date as "Last updated", so every
+deploy told visitors and crawlers that all 515 pages had changed. The line is
+gone (the data has no per-exercise change date to put there instead), pinned by
+`tests/build-exercise-pages.test.cjs` and, for indexable pages, by the SEO gate.
+The 2026-08-08 and 2026-09-04 decisions stand: exercise pages noindex, the 54
+taxonomy hubs indexable. All 55 indexable gym pages were unknown to Google on
+2026-11-28 (spot checks), so the taxonomy decision is revisited only with
+indexing evidence, never by default.
+
 ## The `.app-about` intro lives on the Dashboard only
 
 The ~250-word "A workout log with no account and no ads" block sits at the end

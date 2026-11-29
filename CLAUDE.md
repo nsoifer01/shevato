@@ -81,6 +81,47 @@ Every change to the planner follows these, unprompted:
   deadline, read their latest results before starting any manual audit, and
   turn anything an audit finds into a guard here, not just a fix.
 
+## ONE task, ONE PR (owner rule, binding)
+
+Every task lives in ONE pull request: the implementation, the tests, the docs,
+the audit findings, the review revisions and the regression fixes. Never open a
+second PR to continue, extend, correct or split a task, and never propose
+"follow-up", "separate" or "stacked" PRs. Organise the work as logical commits
+in the same PR instead, and rewrite its body to match the whole diff. The only
+work left out is work that is genuinely blocked (on elapsed time, on data that
+does not exist yet, or on an owner decision), and it is named as blocked, never
+as a later PR. On 2026-11-28 a session proposed "I4 in its own PR" and "the
+first content PR" for SEO work that belonged in #694, although
+`feedback_all_work_in_one_pr` had said this since 2026-09-05; that is why it is
+written here.
+
+## Third-party data and services: zero cost (owner rule, binding)
+
+Set by the owner on 2026-11-29, permanent; refined the same day. Shevato's apps
+are free personal hobby projects and stay that way.
+
+- **Never pay, never commit to pay.** No paid licence, no paid API tier, no
+  trial that converts, no contract, and never an automatic upgrade to a paid
+  tier. Never send a licensing inquiry or negotiate without the owner's
+  explicit approval.
+- **Read the provider's published terms and classify every restriction**, in
+  the app's FINDINGS, as one of: an explicit prohibition (quoted), an ambiguous
+  restriction, an established legal requirement (cited), or our own
+  conservative interpretation. Never present uncertainty as proof of a
+  violation, and never recommend removing or retiring an app as the default
+  answer to an ambiguity: the owner keeps Rising Shows running (2026-11-29).
+- **Comply with every explicit term we can meet at zero cost**: attribution,
+  caching limits, no bulk redistribution of a provider's data. No scraping, and
+  never bypass an access control.
+- Private storage, compression or an API in front never make restricted data
+  permitted. They may reduce exposure, and using them is the owner's decision.
+- **Owner approval, case by case**, before removing functionality, taking an
+  app offline, deleting published or historical copies, or rewriting history.
+- **Billable services need a hard ceiling before use**: a quota enforced in our
+  own code and a billing budget or alert on the provider side. Anything that can
+  charge without one is a defect.
+- The Rising Shows case: `apps/rising-shows/FINDINGS.md`, "Licensing".
+
 ## Repo conventions (the ones that bite)
 
 - **This checkout is shared with other sessions, so check `git status` immediately
@@ -169,6 +210,13 @@ Every change to the planner follows these, unprompted:
   third-party URL, and anything needed in order is served from this origin.
   Enforced by `tests/static/third-party-boot-path.test.mjs` and the site
   suite's stall check; the account is in the root `FINDINGS.md`.
+- **The SEO gate is the indexing policy.** `scripts/seo-gate.mjs` fails the
+  Netlify build when a served page fits no category, an indexable page loses
+  its index/canonical/sitemap entry, robots.txt blocks a page or what it
+  loads, or a category outgrows its generator's own count. Never "fix" a red
+  gate by loosening it: change `policy()` only for a deliberate change to
+  what is indexable, in the task's PR, named in its body (root README, "SEO
+  gate"). `npm run seo:live` checks production.
 - **Netlify build minutes are a budget.** The production project is on legacy
   Free: 300 build minutes a calendar month (Pacific), one production build of
   about a minute per push to `master`. Deploy Previews are OFF on it on purpose

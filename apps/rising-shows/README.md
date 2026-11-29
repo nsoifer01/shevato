@@ -5,7 +5,7 @@ Rank whole TV shows by the **shape** of their IMDb episode ratings, not the aver
 ## How it works
 
 1. A Node script (`scripts/build-data.js`) streams three gzipped TSV dumps from IMDb, joins episodes with their ratings, runs each season through eleven shape detectors (plus two series-level shapes applied across a show's seasons in a post-pass), and writes `data.json` with every season that passes the vote/episode floor (tagged with every shape it fits - seasons matching no shape are still included with `shapes: []`). It also counts every episode IMDb LISTS per season, rated or not: a season with unrated episodes ships `listedEpisodes`, and one where fewer than half the episodes listed up to its last rated one carry a rating is marked `sparse` and given no shape (see "Rating coverage" below).
-2. Three optional enrichment scripts pull TMDB metadata: `scripts/enrich-tmdb.js` for posters, overviews, and language; `scripts/enrich-providers.js` for US streaming providers (Netflix / Max / Prime / …); `scripts/fetch-season-overviews.js` for per-season plot summaries. The first two cache to `data/tmdb-cache.json` so they survive rebuilds and run daily in the refresh workflow; the third is a one-off that writes a tracked side-file, `data/season-overviews.json`, and is in no workflow. `build-data.js` applies the daily cache FIRST and uses the side-file only to fill gaps (never with its empty/null entries), so a stale snapshot can no longer override fresher text - it used to be the other way round, which pinned 12,149 seasons to July 2026 wording.
+2. Two optional enrichment scripts pull TMDB metadata into `data/tmdb-cache.json`, daily in the refresh workflow: `scripts/enrich-tmdb.js` for posters, overviews, language, cast and per-season plot summaries, and `scripts/enrich-providers.js` for US streaming providers (Netflix / Max / Prime / …). TMDB allows 6 months of caching, so rows are refreshed from 120 days and dropped at 157 by every build (`scripts/tmdb-freshness.js`, `scripts/enforce-tmdb-expiry.js`; DATA_README "TMDB data"). Licensing: see FINDINGS "Licensing". It is a free hobby project with no paid data; every explicit attribution and caching term is met, and bulk datasets are not served.
 3. `index.html` loads `shows-index.json` in the browser (see "Payload split" below) and renders the **Show Finder**: one row per show (total rated episodes, episode-weighted average episode rating, the gap vs the show's IMDb rating, votes, total runtime) with show-shape chips, mood presets, search, grid + list views, tri-state genres, decade/year, language, sort, pagination (24 per page), and an active-filter bar. It draws a season-average sparkline per show - single-season shows draw their episode trajectory in a distinct orange. Watched tracking persists to localStorage, and all filter/view state lives in the URL hash so any view is shareable. No extra data or backend: it derives everything client-side from the fields already in `data.json`.
 4. The show-shape chips classify each show by the shape of its per-season averages (the same eleven detectors `match.js` runs per episode, now loaded in the browser too, so there is one source of truth), so a "rising" show is one whose seasons kept getting better; a show needs 2+ seasons to carry a cross-season shape. The two categorical season tags (Saved best for last, Shape drift) also surface as chips: a show carries one whenever any of its seasons does, so those chips work for single-season shows too. Open any show to see a detail modal with its season-by-season trajectory. See the feature table below.
 
@@ -180,7 +180,7 @@ without them). The Kometa and MDBList exports are unchanged.
 | Season overlay           | In the show modal, all seasons drawn together on one chart with a legend; clicking a legend entry (the swatch or the S-number) hides/restores that season's line. Past 6 seasons the chart opens on a readable shortlist - first, best, worst and latest - with a "Show all N seasons" toggle beside the legend, because 37 lines (The Simpsons) or 77 (Formula 1) is decoration rather than a chart. A caption states what a line is. |
 | Best / worst / most-rated badges | Inline markers on the highest- and lowest-rated season of a show, and on the highest-, lowest- and most-rated episode inside a season. Best and worst are skipped when there is nothing to compare (a single season, a single episode) or when everything ties, because a badge that names the same entry best and worst says nothing. Most rated is popularity rather than quality, so it is an independent badge and often lands on the best season or episode as well. Ties keep the earlier season or episode. A season's rating count is the sum of its episodes' votes, folded when the modal opens (the index carries only `minVotes`, the season's floor, not a total), so a show whose detail fetch failed keeps its best/worst badges - those come from index-backed averages - and simply shows no most-rated one. Both levels go through one helper, `pickHighlights`. |
 | Clickable shape pills    | The shape pills inside the show modal's season rows and the season detail modal are real buttons (Tab-reachable, Enter/Space activatable), not inert text. Pills whose season-level confidence is under 0.35 (the same floor `export-integrations.js` and the Kometa builder default to) render dimmed and dashed, with a "Low confidence (0.23): ..." tooltip, so a "Big finale" won on a 0.1-point margin does not read like a certainty. Activating one closes the modals and filters the grid to that shape. It also **clears the search box**, because you only ever reach a pill by looking up one specific show and leaving the query in place would AND it with the new shape and hand back that same show. This is a deliberate divergence from the toolbar shape chips, which do preserve the search term: a toolbar chip is a filter you are composing, a pill is a jump-to-similar action. |
-| Season overview          | The season detail modal shows that season's own TMDB plot summary (from the daily `enrich-tmdb.js` cache, with the tracked `data/season-overviews.json` snapshot filling gaps; merged into `data.json` at build time), falling back to the show-level overview when the season has none. |
+| Season overview          | The season detail modal shows that season's own TMDB plot summary (from the daily `enrich-tmdb.js` cache, merged into `data.json` at build time), falling back to the show-level overview when the season has none. |
 | Cast strip               | The show modal shows a top-billed cast strip, populated from the show's `data/detail/<seriesId>.json` (split-data merges each show's slice of `data/show-modal-extras.json` - cast, per-season overviews, per-episode IMDb IDs / runtimes / titles - into its detail file, so one small fetch on modal open carries everything); the section stays hidden for series with no cast data. |
 | Watched tracking         | Per-season watched toggle inside the show modal; persists in localStorage; the show modal shows a per-show watched count. |
 | Cross-device sync        | For signed-in users, watched state and the compare set mirror to Firestore through `sync-system/` (namespace `risingSeasonsApp`, legacy `rising-seasons:*` keys kept on purpose so pre-rebrand data carries over). A change made on another device re-loads both sets, re-renders the grid and updates the compare counter, debounced 750 ms. Signed-out users stay fully functional on localStorage alone. |
@@ -235,6 +235,41 @@ hub `ItemList` JSON-LD omits it, and "Shows like this" cards only recommend show
 that have a page. The set moves a little with each daily refresh as vote counts
 shift around the 2,000th place: a show that drops out answers 410 from the next
 deploy, one that climbs in gets its page back.
+
+**Season analysis (since 2026-11-28).** Each show page opens with "Season by
+season" (two or more analysable seasons: a season-average chart, best and
+weakest season, the biggest change, first to last season against comparable
+shows, consistency, standout episodes by number) or "How the season plays out"
+(one season: early against late thirds, the finale, consistency).
+`scripts/season-analysis.js` computes it from the episode ratings, with the
+guards listed in `FINDINGS.md` ("Season analysis"); `scripts/render-analysis.js`
+renders it and the hubs' per-row season line. "Shows like this" takes the same
+shape (or, with no dominant shape, shared genres) and the closest in votes, and
+A-Z pages link every page of their letter.
+
+**TEMPORARY legacy sitemap (since 2026-11-28).** The same build also writes
+`sitemap-legacy.xml` (`scripts/render-legacy-sitemap.js`). It lists the old
+`/apps/rising-seasons/shows/` URL of each show that still has a page, on each
+host (apex, `www`) where Search Console showed it (`scripts/legacy-show-urls.json.gz`,
+every such URL, 6,939 apex and 6,944 `www`),
+so Google recrawls them and follows the 301. `lastmod` is 2026-07-04, the
+rename; on 2026-11-28 it held 1,810 URLs.
+- Shows without a page are never listed, and neither are old URLs Google
+  never showed.
+- Ids that are a multiple of 7 are held out as a control group (297 URLs).
+- A renamed curated show is listed only when `netlify.toml` has a 301 from its
+  old slug. The build warns when one is missing.
+
+It is gitignored and published, never named by `sitemap.xml` or robots.txt,
+and submitted by hand in Search Console. `FINDINGS.md` ("Legacy sitemap")
+has the evidence, the measurement plan and the removal rules, and
+`SEO-RECOVERY-SAMPLES.md` has the fixed samples.
+
+**Renamed shows keep their old URL.** When a curated show's title changes, so
+does its slug, and the old URL would fall through to the 410. `netlify.toml`
+carries an unforced 301 per known old slug, on both prefixes, ahead of the 410
+rule. There are three today: Mayfair Witches, Berlin and Kitchen Nightmares.
+
 After the page builders run,
 `scripts/stamp-sitemap-index.mjs` (repo root) re-derives the root `sitemap.xml`
 index's `<lastmod>` entries from the sub-sitemaps and stamps `sitemap-pages.xml`
@@ -364,7 +399,7 @@ The app uses TMDB for posters, show and per-season plot summaries, original lang
 
 1. Sign up at <https://www.themoviedb.org/signup>.
 2. Generate a v4 read access token at <https://www.themoviedb.org/settings/api>.
-3. Run the three enrichment scripts in order, then rebuild so `data.json` picks up the caches:
+3. Run the two enrichment scripts in order, then rebuild so `data.json` picks up the caches:
 
    ```sh
    # Posters + overviews + original_language (one /find call per series).
@@ -372,11 +407,6 @@ The app uses TMDB for posters, show and per-season plot summaries, original lang
 
    # US watch providers (one /tv/{id}/watch/providers call per series).
    TMDB_TOKEN=eyJh...your_token... npm run enrich:rising-shows:providers
-
-   # Per-season plot summaries (one /tv/{id}/season/{n} call per season).
-   # Reads data.json + tmdb-cache.json, so run it after a first build; it
-   # writes data/season-overviews.json rather than touching the shared cache.
-   TMDB_TOKEN=eyJh...your_token... node apps/rising-shows/scripts/fetch-season-overviews.js
 
    # Merge all of it into data.json.
    npm run build:rising-shows

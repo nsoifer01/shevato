@@ -548,11 +548,27 @@ test('renderShapeHub links a show without a page into the app and keeps it out o
 
 test('computeRelatedShows never recommends a show without a page', () => {
   const { computeRelatedShows, buildShapeIndex } = require('../scripts/build-show-pages.js');
+  // Genres as every curated show has them (0 of 2,000 lack one, 2026-11-28):
+  // recommendations match on a shared genre, so a genre-less fixture would
+  // test nothing about pages.
   const series = [
-    makeShow('tt0101', 'Anchor', 500, ['slow-burn']),
-    { ...makeShow('tt0102', 'Big But Unpaged', 400, ['slow-burn']), hasPage: false },
-    { ...makeShow('tt0103', 'Paged', 300, ['slow-burn']), hasPage: true },
+    { ...makeShow('tt0101', 'Anchor', 500, ['slow-burn']), genres: ['Drama'] },
+    { ...makeShow('tt0102', 'Big But Unpaged', 400, ['slow-burn']), genres: ['Drama'], hasPage: false },
+    { ...makeShow('tt0103', 'Paged', 300, ['slow-burn']), genres: ['Drama'], hasPage: true },
   ];
   const related = computeRelatedShows(series[0], 'slow-burn', buildShapeIndex(series), 4);
   assert.deepEqual(related.map((s) => s.seriesId), ['tt0103']);
 });
+
+test('hub rows show the evidence for their place: a season line and first to last season', () => {
+  const { renderShapeHub } = require('../scripts/render-shape-hub.js');
+  const show = {
+    seriesId: 'tt7000001', title: 'Climber', year: 2010, seriesVotes: 50000,
+    seasons: [1, 2, 3].map((n) => ({ season: n, avgRating: 7 + n * 0.5, shapes: [],
+      episodes: [1, 2, 3, 4].map((e) => ({ episode: e, rating: 7 + n * 0.5, votes: 900 })) })),
+  };
+  const html = renderShapeHub('rising', [show], null);
+  assert.match(html, /<svg class="rank-spark"[^>]*aria-hidden="true"/);
+  assert.match(html, /S1 7\.5 → S3 8\.5 · 8\.0 avg episode · 50,000 votes/);
+});
+

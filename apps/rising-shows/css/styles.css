@@ -1382,6 +1382,7 @@ body.rising-shows-app button {
   text-decoration: underline;
 }
 .data-attribution a:hover { color: var(--text); }
+.data-attribution .hobby-note { margin: 0 auto 10px; }
 
 .results-grid {
   display: grid;

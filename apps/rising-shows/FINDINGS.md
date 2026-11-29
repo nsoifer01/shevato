@@ -132,6 +132,356 @@ release is built by `build-data.js` on master, so until it runs the browser
 has no `listedEpisodes` / `sparse` and shows the plain count (the gap rows and
 dashed bridges work from episode numbers and appear immediately).
 
+## Season analysis, hub evidence and recommendations (2026-11-28)
+
+**Why.** A show page's main text was other sites' data: TMDB's overview (1,994
+of 2,000 pages), TMDB cast, IMDb episode titles, ratings and votes. The
+original part was a trajectory label and one sentence. Google's helpful-content
+guide names "automatically generating pages from feeds" as "little to no
+effort". The fix is what a viewer actually asks, computed from ratings the page
+already shows (`scripts/season-analysis.js`, rendered by
+`scripts/render-analysis.js`):
+- Which season is best and weakest, and where it turns (the biggest change
+  between consecutive seasons).
+- Does it get better: first to last season, against the 1,335 shows here with
+  two or more full seasons.
+- Does a season hold up episode to episode (standard deviation, shown as
+  "typically within ±x"), and which episodes stand out (S3 E9, never a title).
+- One season: does it build or fade (last third against first third), and
+  does the finale land.
+
+**Guards, each pinned by `tests/season-analysis.test.js`.**
+- Seasons with under 4 rated episodes, or mostly unrated, are left out.
+- Airing seasons are drawn but never ranked or judged on a finale.
+- Gaps under 0.2 are "about the same", tested on the UNROUNDED value: Arcane's
+  0.18 printed as "+0.2" and briefly earned a percentile.
+- A standout needs +0.7 AND two standard deviations, so a volatile season
+  (American Horror Story) is not a list of standouts.
+- A median under 100 votes per episode adds a caveat.
+- Seasons that print the same average are tied and named together ("Best
+  seasons: S1 and S3"). Before this fix, 241 of 1,089 pages named one best
+  season while the runner-up printed the same number.
+- No finale claim when the season's last LISTED episode is unrated; it was
+  wrong on 2 pages, which named the last RATED episode as the finale.
+- The thresholds: 0.2 for "about the same" (best/worst, the percentile) and
+  0.3 for a "change" (the turning point, builds/fades). IMDb rates to one
+  decimal. Measured on 2026-11-28 over 5,344 consecutive-season gaps of
+  curated shows: median 0.16, 58% under 0.2 and 26% at 0.3 or more. So 0.2
+  separates a real difference from the typical wobble, and 0.3 marks the
+  biggest quarter.
+- Coverage on 2026-11-28: 1,342 pages get the multi-season analysis, 625 the
+  single-season one, and 33 have no season that qualifies.
+
+**Not a separate product.** No new metric unless it answers one of those
+questions. Rejected: a trend slope and R², which disagree with the shape label
+on the same page and answer nothing a viewer asks; a ranking of seasons by
+votes, which measures popularity, not quality.
+
+**Competitive check (2026-11-28, pages read, not assumed).**
+- RatingGraph has per-episode charts, per-season averages and a trendline.
+  Its "trend" is vote volume, not quality.
+- TMDB shows an unexplained per-season percentage.
+- Neither had season ranking, a turning point, consistency, outlier episodes,
+  trajectory comparison or trajectory rankings.
+- IMDb (403), Graph TV (certificate error), TV Charts (client-rendered) and
+  Trakt (redirect failure) could not be read. So these features are
+  unverified elsewhere, not proven unique.
+- "TV shows that get better every season" is answered in search by editorial
+  listicles (BuzzFeed, WhatCulture, ComicBook), which is what the hubs answer
+  with data.
+
+**Hubs** keep their vote ranking and now show each row's evidence: a season
+line and "S1 x → Sn y". Hub rows always did show the average episode rating
+and votes; an audit claim that they showed "title and year only" was wrong.
+
+**Recommendations and links.**
+- "Shows like this" used to take the four most-voted shows of the shape, so
+  one page got 372 inbound links and 1,281 got one (an A-Z page).
+- It now picks the same shape (or, with no dominant shape, any show), then
+  the same original language, the closest genre SET (Jaccard overlap), the
+  same kind of title (series or mini-series), and the closest in votes. A show
+  sharing no genre is never offered.
+- The first version of this round matched on one shared genre and popularity,
+  and the review of the rendered pages caught it: Friends got a Hindi web
+  series and a farming reality show. With the full rule, Friends gets Love,
+  Victor, Doc Martin, Blackadder II and Letterkenny, and Breaking Bad gets The
+  Wire, Ozark, Sons of Anarchy and The Fall.
+- A-Z pages link every page of their letter instead of only Previous and Next.
+- Built from 2026-11-28 data: pages with one inbound link 1,281 -> 154, median
+  inbound 1 -> 4, most-linked page 372 -> 77, deepest show page from /home
+  10 -> 5 clicks.
+
+**Licensing: the owner's decision (2026-11-29).** Rising Shows stays: a free
+personal hobby project, with no payment for data, no licensing inquiries
+without approval, and nothing retired. Comply with every explicit term that
+costs nothing, stop bulk redistribution, and keep the features. An earlier
+same-day plan to retire the app was REJECTED; that plan treated "permission
+not established in writing" as "not permitted", which is my reading, not the
+terms. The current plan, with the evidence, is
+`.reports/rising-shows-licensing-keep-plan-2026-11-29.md`.
+
+- **Explicit IMDb conditions (help article G5JTRESSHJBBHTGX):** "personal and non-commercial use"; "must not be altered/republished/resold/repurposed to create any kind of online/offline database of movie information (except for individual personal use)"; data only from the datasets, with no scraping; permission withdrawable "at any time"; and "You must acknowledge the source of the data by including the following statement: Information courtesy of IMDb (https://www.imdb.com). Used with permission." That sentence is REQUIRED, so it is shown verbatim on all three surfaces and pinned by `tests/attribution.test.js`. It was wrongly removed for part of 2026-11-29. The Conditions of Use bar the IMDb logo without written permission; none is used.
+- **Ambiguous, never treated as a violation:**
+  - whether public display on a free hobby site is "personal" use (IMDb defines none of its terms, and is deprecating its "Ratings Plugin" that let non-commercial sites show ratings);
+  - whether the Finder's data counts as an "online database";
+  - whether the LLC domain makes the app "commercial" (TMDB's FAQ test, "primary purpose is to create revenue", points to non-commercial).
+- **US law (sources in the plan):**
+  - Established: facts are uncopyrightable and compilation copyright is thin (*Feist*); there is no US database right; the CFAA does not reach public sites (*hiQ*); hot news is narrow (*NBA*, *Barclays*); crediting "IMDb" by name is nominative use.
+  - Unsettled: whether weighted ratings are protectable "estimates" (*CCC*, *CDN*); whether the browsewrap terms bind (actual knowledge now); contract preemption (*ProCD* against *ML Genius* and *X v. Bright Data*); and Washington law and arbitration.
+- **Comparable tools (no permission implied):** SeriesHeat states "Data comes from IMDb Datasets"; mokronos/imdb-heatmap and amterp/imdb-ratings download the datasets daily; RatingGraph and TV Charts run ads. None claims an IMDb licence. The only documented IMDb cease-and-desist found was against a scraping library (`ariejan/imdb`).
+- **No free IMDb arrangement exists for public sites.** Paid products start at $50,000 a year.
+- **"Used with permission" (investigated 2026-11-29):**
+  - Explicit condition: anyone using the datasets under IMDb's conditions "must acknowledge the source of the data by including the following statement: Information courtesy of IMDb (https://www.imdb.com). Used with permission."
+  - Unresolved: whether our use meets those conditions ("personal", no "online/offline database"). If it does, the "permission" the sentence refers to is IMDb's published, conditional, revocable permission, and the sentence is accurate. If it does not, the use lacks permission whatever the footer says.
+  - Legal conclusion: none possible here; it needs IMDb or a lawyer. The prescribed sentence is shown verbatim because the conditions we rely on require it. Nothing else is claimed: no "licensed", "partner" or "authorized".
+- **Hobby-project line** on all three surfaces: "Rising Shows is a free personal hobby project, with no advertising, subscriptions or direct revenue." It states what the code shows (tests pin the absence of ad, payment and affiliate code) and nothing about ownership, liability or authorization. The existing "© Shevato LLC" and author meta are unchanged.
+- **Private build-data storage, implemented 2026-11-29** (DATA_README "Where the build data lives"):
+  - The private repository's release has Actions disabled.
+  - GitHub's docs say: "There is no limit on the total size of a release, nor bandwidth usage"; standard runners are free "In public repositories"; on Free without a payment method usage "is blocked"; user-level budgets "always enforce a hard stop". No metered product is used.
+  - The account's own billing page could not be read with this token's scopes, so the owner checks it.
+  - DEV was built from the private release and every feature verified.
+  - Cutover (the owner's tokens) and the removal of the public copies: `.reports/rising-shows-post-merge-cleanup-2026-11-29.md`.
+- **Safeguards:**
+  - `tests/static/data-source-safeguards.test.mjs`: no request to any IMDb host but `datasets.imdbws.com`, and exactly three dataset files. Shown failing on an injected scraper line.
+  - `publish-graph.test.mjs`: build-only data and the site copy of `exports/` are never published.
+  - TMDB retention: per-build strip plus the weekly rebuild hook.
+  - No paid service: `CLAUDE.md` "Third-party data and services".
+  - A quick shutdown procedure: DATA_README "Shutting Rising Shows down quickly".
+
+Measured or verified on 2026-11-29:
+- **TVmaze** (CC BY-SA, keyless) is REJECTED. Its episode ratings carry no vote count. On the same 40-show sample, 41-86% of episodes are rated, and the season-average correlation with IMDb by vote quartile is 0.57 / 0.65 / 0.34 / -0.14.
+- **Simkl** has no per-episode ratings (api.simkl.org ratings docs).
+- **Trakt's** API Use Policy (updated 2026-10-20) allows free commercial use and the public display of "ratings, vote counts". It forbids "bulk harvesting, or mirroring Trakt data to build a reusable copy of its ... ratings", which a catalogue-wide classifier needs. Vote volume is unmeasured: that needs a free Trakt app on the owner's account.
+- **Historical exposure:** 49 early refresh PRs (#85 to #257; checked one by one 2026-11-29, out of the 62 refresh PRs before 2026-07-21) still serve their committed `data.json` through GitHub's PR refs, although master's history no longer holds it. For example, raw.githubusercontent.com at f405f457, `apps/rising-seasons/data.json`, returns 30 MB. Removing those copies takes a GitHub Support request. The full inventory, H1-H11, is in the plan.
+- **Withheld from deploys:** `data.json`, `data-index.json`, `show-modal-extras.json`, the TMDB cache, `data-release.json` and the IMDb TSVs (`build-publish-dir.mjs` `BUILD_ONLY_DATA`). Production serves 194.9 MB of them today; DEV serves 0. A browser run on DEV recorded what the pages read: the Finder fetches `shows-index.json`, one `data/detail/<id>.json` per opened show and `changelog.json`; the Kometa builder fetches `data/kometa-index.json`; generated pages fetch no JSON.
+- **The private-storage experiment** (a private data repository read with a token) worked: the real GitHub redirect stripped the token and the digests verified. It was REVERTED (commit f0e09fbf has it) after the owner ruled out private storage as a workaround. It does not make anything permitted, but it would stop the public GitHub release from republishing the dataset daily, so it is proposed again, for the owner to decide. The repository `nsoifer01/rising-shows-data` still exists, holding one dataset pair.
+
+**Licensing: full provenance audit (2026-11-28).**
+
+Where the data comes from, and where it is published:
+
+| Source | What | Where it goes |
+| --- | --- | --- |
+| IMDb non-commercial datasets (`datasets.imdbws.com`, `refresh-rising-shows.yml`) | titles (series AND episode titles), years, genres, `isAdult`, episode runtimes, episode/season numbers, every rating and vote count | `data.json` on the PUBLIC repo's `rising-shows-data` release (anyone can download it); `data-index.json` (35.8 MB), `shows-index.json` (17.2 MB), `data/kometa-index.json` (10.5 MB), `data/detail/*.json` served on the site; the 2,000 show pages, hubs and A-Z pages; the derived season analysis |
+| TMDB API (`enrich-tmdb.js`, `enrich-providers.js`) | overviews, poster paths, cast, season overviews, original language, TMDB and TVDB ids (episode titles are IMDb's, from `title.basics`) | the same release and site JSON; show pages and the app; images hotlinked from `image.tmdb.org`, never stored |
+| TMDB season overviews (retired `fetch-season-overviews.js`) | per-season overview text | `data/season-overviews.json`, a 2026-05-22 snapshot (045dfebf), served until PR #694 removed it from the tree and the build on 2026-11-28; still in git history and in every earlier release asset and Netlify deploy |
+| JustWatch via TMDB watch providers | US streaming providers | show pages and the app |
+
+What the terms say, verbatim (official pages read 2026-11-28), and what follows:
+- **IMDb** (help article "Can I use IMDb data in my software?", data.imdb.com, imdb.com/conditions).
+  - The data is for "personal and non-commercial use" and "must not be altered/republished/resold/repurposed to create any kind of online/offline database of movie information" (except "individual personal" use).
+  - The Conditions of Use bar exploiting content "for any commercial purpose without express written consent", and say the compilation is "the exclusive property of IMDb".
+  - FACT from the text: Rising Shows publishes an online database of 35,641 series' ratings, as site JSON, a public download and 2,000 pages. That is what the clause names, whatever the site's commercial status.
+  - The derived numbers (season averages, analysis) are altered or repurposed IMDb data, which the same clause names.
+  - No written IMDb permission beyond the published non-commercial conditions is recorded anywhere. The footer's "Information courtesy of IMDb (https://www.imdb.com). Used with permission." is the statement those conditions require, so it stays verbatim. The Kometa builder, which had no credit at all, gained the TMDB logo and notice and the IMDb statement.
+  - Commercial licensing is sold through AWS Data Exchange on 12-month contracts, each "Final price subject to specific licensed use case":
+    - IMDb Ratings for Movies/TV/OTT (bulk), $50,000. Its listing mentions TV titles and vote counts but not episodes, and its standard licence requires IMDb branding linked to title pages.
+    - Essential Metadata (bulk), $150,000.
+    - The API, $400,000.
+    - Entertainment Data & Insights (API, pilot beta), custom pricing: "Title Episodes" in its base plan, ratings as an add-on.
+  - Whether any of them covers episode ratings, public display or redistribution is not stated anywhere public. The EULAs are only visible to subscribers.
+  - Contacts: https://help.imdb.com/contact/developer/ and imdb-licensing-support@imdb.com. No small-developer or non-revenue programme was found.
+  - Permission status, checked 2026-11-28 in the repo, git history and the owner's Gmail: none found. The footer line was added on 2026-06-05 (ebbb525c), with a comment calling it "required by ... IMDb's non-commercial dataset license". It is that licence's prescribed acknowledgement, copied as a condition of use, not a record of a grant. Its "Used with permission" therefore rests only on the revocable non-commercial permission, which this use falls outside.
+- **TMDB** (API terms of 2023-10-20, developer FAQ).
+  - Free use is non-commercial only. Commercial use includes use "for driving traffic or generating revenue for a website", and the FAQ calls a project commercial "if the primary purpose is to create revenue for the benefit of the owner".
+  - Content may not be cached "for longer than 6 months". The terms also bar making "derivatives of the TMDB APIs or TMDB Content".
+  - FIXED in PR #694: `enrich-tmdb.js` never re-fetched a complete cache entry, so entries aged without limit, and the 2026-05-22 `season-overviews.json` passed 6 months on 2026-11-22 while still served. Rows now refresh from 120 days. Every build drops each show at 157 days, and a weekly check rebuilds production when served data reaches 157 days, so nothing is served past 164 (DATA_README "TMDB data"). A first version that REFUSED a deploy of expired data was replaced on 2026-11-29: a refused deploy leaves the previous one serving the same data, and blocks unrelated apps. The cache itself was rebuilt from empty on 2026-10-01 (run 36928708099), so nothing in it was past the limit.
+  - NOT fixed, needs the owner: the same expired text remains in git history, in every earlier immutable `data-<id>.json.gz`/`show-modal-extras-<id>.json.gz` on the public `rising-shows-data` release, and in earlier Netlify deploy permalinks. Removing any of them is destructive and was not done.
+  - Whether a free app on Shevato LLC's company site, now built to attract search traffic, is "commercial" is a legal judgement.
+  - Commercial terms: sales@themoviedb.org (the FAQ asks for your country) or https://www.themoviedb.org/api-for-business. No price is published, and the agreement "may be subject to ... payment of fees". TMDB "reserves the right to, in its sole discretion, determine whether Your use is commercial."
+  - Permission status: the owner's Gmail holds a TMDB staff reply (2023-07-09) to an "API Key Request" forum thread that now returns 404, and a 2024-07-10 private message notification. Neither could be read, so the owner should check both while signed in, along with the key's application description. No written commercial agreement was found.
+- **JustWatch:** TMDB requires "you must attribute the source of the data as JustWatch". It is attributed in the footer. Its own API is sold by enquiry only.
+- **Attribution as shipped:** the TMDB logo and notice (updated to the terms' current wording on 2026-11-28), JustWatch, and the IMDb line above.
+
+**What the browser needs vs what is public (measured on production 2026-11-28).**
+
+| File | Size | Read by | Needed in public? |
+| --- | --- | --- | --- |
+| `shows-index.json` | 17.2 MB | the Finder at boot (one row per show, season averages) | yes, as built |
+| `data/detail/<id>.json` | ~12 KB each | a show modal (per-episode ratings, votes, cast, overviews) | yes |
+| `data/kometa-index.json` | 10.5 MB | the Kometa builder | yes |
+| `changelog.json` | 0.2 MB | the Finder | yes |
+| `data.json` | 84.0 MB | nothing in a browser; `build-show-pages.js` and `split-data.js` at build time | no |
+| `data-index.json` | 35.9 MB | nothing in a browser since the shows-index boot (`perf.mjs` asserts it is never fetched) | no |
+| `data/show-modal-extras.json` | 70.4 MB | only a build without `extrasInDetail`, which production never is | no |
+| `data/season-overviews.json` | 4.6 MB | removed 2026-11-28 | no |
+| release `rising-shows-data` | 30 assets, 623 MB, 14 dated pairs since 2026-11-15 | `fetch-data.js` at build time | only to the build |
+
+About 190 MB of the served JSON is never read by a page. Withholding it (a DENY
+line in `build-publish-dir.mjs`) and moving the release to storage only the
+build can read would end bulk download of the full dataset; it does not change
+the licence question for what pages and the Finder still display (per-episode
+ratings, votes and season averages for every show). Not done: it needs the
+owner's approval.
+
+**TMDB episode ratings as a replacement for IMDb's (measured 2026-11-28).** 40
+shows, 10 from each vote quartile of the 2,000 most-voted, every season (173
+seasons, 2,780 episodes), TMDB `/tv/{id}/season/{n}` against IMDb's dump:
+
+| Quartile | IMDb median votes / episode | TMDB median votes / episode | TMDB episodes with 10+ votes | season-average correlation with IMDb |
+| --- | --- | --- | --- | --- |
+| 1 (most voted) | 2,035 | 16 | 82% | 0.67 |
+| 2 | 658 | 3 | 14% | 0.58 |
+| 3 | 382 | 3 | 17% | -0.11 |
+| 4 | 367 | 2 | 3% | 0.27 |
+
+About 113 times fewer votes (median of the per-season ratios). Below the top
+500, TMDB's averages rest on two or three votes and do not track IMDb's, so a
+trend shape built on them would be noise. REJECTED as a replacement.
+
+**Needs a lawyer, not the code:** whether the site is "commercial" under either licence; whether the IMDb clause can be satisfied without a licence at all; and what the git history and public release mean once permission is in doubt.
+
+**Alternatives checked (official pages, 2026-11-28).**
+- TMDB's own episode ratings: measured above, about 113 times fewer votes. REJECTED.
+- TVmaze: CC BY-SA, commercial use allowed. Its episode `rating.average` has no vote count (live API), so reliability cannot be judged.
+- Trakt: per-episode rating and vote count in the API; 1,000 GETs per 5 minutes. Site terms are "personal, non-commercial"; API commercial terms not found. Vote volume not measured.
+- Simkl: free below $150 a month of revenue; per-episode ratings with votes not verified.
+- TheTVDB: commercial licences by enquiry; ratings not documented.
+- OMDb: CC BY-NC.
+- Wikidata: CC0, no episode ratings.
+- No checked source offers IMDb-scale per-episode votes under terms known to allow this product. Only an IMDb licence preserves the app as it is.
+
+## Legacy sitemap: the old URLs of live shows, and renamed shows' 301s (2026-11-28, TEMPORARY)
+
+The site-wide picture (why Indexed fell to 1, and what is fact vs hypothesis)
+is in the root `FINDINGS.md`, "Indexed fell from 3.54K to 1". This section
+covers what Rising Shows does about its own URLs.
+
+**What was found (Search Console API).**
+- Every show URL with an impression is an OLD one:
+  `/apps/rising-seasons/shows/<slug>/`, 6,939 on the apex and 6,944 on
+  `www`, 10,809 distinct slugs. Data runs 2026-05-14..2026-11-27, and no
+  `/apps/rising-shows/shows/` URL has ever had one. All 13,883 are kept,
+  gzipped (`scripts/legacy-show-urls.json.gz`, 176 KB): Search Console drops
+  data after 16 months, and a show that joins the curated set later, or a
+  renamed one, must still be found. A round of this PR kept only the 2,107
+  curated that day, which would have lost both (owner review, 2026-11-28).
+- No sampled show URL has been crawled since 2026-09-19, so none since the
+  410 shipped on 2026-10-06. In the fixed 139-URL show sample
+  (`SEO-RECOVERY-SAMPLES.md`), 10 were crawled between 07-18 and 09-19 and the
+  rest earlier. That is a sample, not a crawl-volume measurement.
+- Half the curated sample (15 of 30) and 14 of 15 hubs are unknown to Google.
+- Google crawled the Kitchen Nightmares old URL on 09-14 and recorded "Not
+  found (404)": the rename defect did cost a real URL.
+
+**What PR #694 ships (revised after an adversarial review the same day).**
+- `sitemap-legacy.xml` lists the old URL of each live show, on each host
+  Google showed it on: 1,810 URLs on 2026-11-28 data, each a 301 to its page.
+  - `lastmod` is 2026-07-04, the rebrand's 301 (f7a434cf). The four renamed
+    old URLs carry none, because the day their response changed is unknown.
+  - Basis: Google's site-move guide has the old-URL sitemap submitted during a
+    URL change and calls its redirect warnings normal.
+- **Removed (410) URLs are not listed.** The first version listed 101,229 of
+  them. Google's crawling guide says "If a removed URL is still listed in a
+  sitemap, remove it from the sitemap". It also says 404 and 410 "don't lower
+  your site's crawl capacity", and that known 404s "don't meaningfully
+  consume crawl budget". So there was no documented upside, and about 60% of
+  the current-path ones were URLs Google had never seen.
+- **Old URLs Google never showed are not listed.** Of 20 sampled curated old
+  URLs without impressions, 2 apex and 7 `www` were unknown to Google. Listing
+  every curated show on both hosts would have invented about 400 URLs.
+- **Control group.** Old URLs whose IMDb id number is a multiple of 7 are held
+  out (297 URLs), so a recrawl can be told apart from Google returning on its
+  own.
+  - It is balanced: 14% of shows, median 37k votes vs 35k for the rest, mean
+    id 7.27M vs 7.48M.
+  - The id's last digit was rejected as the rule, because IMDb ids end in an
+    even digit about 3x as often and ids ending in 0 skew newer.
+  - Renamed shows are never held out.
+- **Renamed shows get a 301.** Three curated shows were renamed after Google
+  saw them, so their old slugs answered 410: `anne-rice-s-mayfair-witches`,
+  `berlin` and `kitchen-nightmares`.
+  - `netlify.toml` now sends each old slug, on both prefixes, to the current
+    page in one hop. The rules are unforced, so a page at that path would win.
+  - The audit covered all 10,809 historical slugs plus the 14 datasets still
+    on the release (2026-11-15..28). The datasets had 11 renames and none of
+    them curated; curated churn is about 0.5 shows a day.
+  - Older datasets were never kept (not in git or Actions), so no other
+    history exists to audit.
+  - The build warns, without failing, when a renamed curated show has no rule.
+    Its old URL is then left out of the sitemap.
+- **Generated every build** (about 3 ms; 253 KB, 27 KB gzipped, measured
+  2026-11-28), because the curated set churns about 0.5 shows a day. A static
+  file would drift into listing 410s.
+- **The edge function is unchanged.** The first version excluded
+  `/apps/rising-seasons/*` to save invocations on 70k fetches. At about 2k it
+  saved nothing worth a change, so it was reverted.
+
+**Verified on prod before merging.** Each of the 2,103 non-renamed old URLs
+(sitemap and control) answers a 301 that ends with a 200 on its own page:
+1 hop on the apex, 2 on `www`. The four renamed URLs are checked on the DEV
+deploy, because prod still answers 410 for them.
+`tests/static/legacy-sitemaps-routing.test.mjs` routes a fixture build
+through `netlify.toml`'s own rules, using Netlify's documented first-match
+and shadowing semantics.
+
+**What else shipped in #694, and what it confounds.** The experiment is
+not isolated: the same PR also changed the pages it measures. Everything
+below reached production on the same deploy (record its date as T0's
+neighbour in the read):
+- Show pages gained "Season by season" analysis and recommendations on every
+  page; hubs gained season evidence; A-Z pages link every page of their
+  letter; `/partials/*` got `X-Robots-Tag: noindex`; the SEO gate and the
+  hand-sitemap fix (two duplicated hub URLs) shipped.
+- The page-level groups (G1 to G4) and every time-based before/after reading
+  therefore measure the JOINT effect of the sitemap, the content and link
+  changes, and Google's own updates (the December 2026 core update began
+  2026-11-24). None of their movement can be credited to the sitemap alone.
+- The ONE sitemap-specific measure is G5 against G5c: both are old URLs that
+  301 to curated pages, split at random by `id % 7`, and only G5 is
+  submitted. Site-wide changes reach both arms, but not necessarily equally:
+  with 30 URLs a side, chance differences in their target pages (their new
+  links, their analysis) can matter; a site-wide rise in crawl demand lifts
+  both arms and shrinks the visible difference. Read a G5/G5c gap as evidence
+  only if it is large; a small one is inconclusive, not a failure.
+- G6 (removed URLs, not submitted) is untouched by the content changes and
+  reads general crawl demand.
+
+**How to read it.** The read is per group, never on the coverage totals. The
+fixed samples and their 2026-11-28 baseline are in `SEO-RECOVERY-SAMPLES.md`
+(this folder). The calendar brief re-inspects them.
+
+| Group | n | What success looks like |
+| --- | --- | --- |
+| G1 core pages | 6 | indexed |
+| G2 app pages | 8 | indexed |
+| G3 Rising Shows hubs | 15 | crawled, then indexed |
+| G4 curated show pages | 30 | unknown -> crawled -> indexed |
+| G5 old URLs in the sitemap | 30 | recrawled after submission ("Page with redirect") |
+| G5c held-out old URLs (control) | 30 | the baseline G5 must beat |
+| G5r renamed old URLs | 4 | recrawled, redirect to the page |
+| G6 removed (410) old URLs | 30 | context only: recrawl here means general crawl demand rose |
+
+Plus clicks and impressions by group (searchAnalytics, dimension page) and
+three owner reads: Crawl stats (total requests a day), Manual actions, and
+Security issues.
+
+**Staged plan, from the submission day (T0).**
+- **T0 + 2 weeks:** the Sitemaps report shows it read, 0 errors, about 1,810
+  discovered. Redirect warnings are expected.
+- **T0 + 6 weeks:** G5 recrawled share greater than G5c. If G5 is not ahead,
+  the sitemap is not moving Google: crawl demand is the block.
+- **T0 + 12 weeks:**
+  - G4 has crawled pages, and at least one G4 or G3 page is indexed.
+  - At least one impression on an `/apps/rising-shows/` URL.
+  - G1/G2 back to impressions, which they earned daily before 2026-05-29.
+- **Escalate to the owner, as a content decision, not more URL hygiene:** at
+  T0 + 12 weeks with G4, G1 and G2 still unindexed, or at once if Manual
+  actions shows anything. The levers are fewer and stronger show pages,
+  deeper internal links, or noindexing the templated pages so the rest of the
+  site is judged on its own.
+- **Roll back** (remove the sitemap in Search Console, then revert) if the
+  Sitemaps report shows errors, or if any listed URL stops ending on its page.
+- **Remove it** when 90% of G5 has been recrawled after T0, at T0 + 12 weeks
+  with no difference between G5 and G5c, or at T0 + 6 months, whichever comes
+  first.
+  - In Search Console: Sitemaps, `sitemap-legacy.xml`, Remove sitemap.
+  - In a PR: delete `render-legacy-sitemap.js`, `legacy-show-urls.json.gz`, the
+    build block, their tests, the `.gitignore` line and
+    `SEO-RECOVERY-SAMPLES.md`.
+  - Keep the renamed-show 301s: they are permanent, and Google's site-move
+    guide says to keep redirects "at least 1 year".
+
 ## The long tail answers 410 Gone, not noindex (2026-10-06)
 
 Only the curated top 2,000 shows (by IMDb votes) get a static page now; every
@@ -172,9 +522,9 @@ has the mechanics; this is why, and what bites.
   shows with a page.
 - **The set moves daily.** Vote counts shift around the cut, so a show can lose
   its page (410 from the next deploy) or gain one. Expected churn, not a bug.
-- **Watch next:** GSC "Crawled - currently not indexed" should start falling
-  and "Not found (404)"/410 rows rise by tens of thousands; the read is in the
-  owner's monthly Search Console check.
+- **It had not registered 7 weeks later (2026-11-27).** "Not found (404)" read
+  178 (169 before) and no sampled 410 had been fetched. Listing the 410s in a
+  sitemap was tried and withdrawn the same day: see "Legacy sitemap" above.
 
 ## One-season cards drew a dot for 25 days: a renamed field nobody read (2026-10-03)
 

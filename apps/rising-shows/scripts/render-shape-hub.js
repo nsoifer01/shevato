@@ -27,6 +27,9 @@ const { GAP_MIN_VOTES, GAP_MIN_EPISODE_VOTES } = require('./finder-lib.js');
 
 // Every shape a season can carry, in the app's chip order (the last two are
 // series-level tags). One static hub page is generated per entry.
+const { analyseShow } = require('./season-analysis.js');
+const { renderSparkline, trajectoryText } = require('./render-analysis.js');
+
 const SHAPE_SLUGS = [
   'rising',
   'consistent',
@@ -195,13 +198,17 @@ function renderShapeHub(slug, shows, builtAt) {
   const desc = SHAPE_DESCS[slug] || '';
   const count = shows.length;
 
+  // Each row shows the evidence for its place: the season averages as a line
+  // and in words, first to last finished season (season-analysis.js).
   const rows = shows.map((s, i) => {
     const avg = computeOverallAvgRating(s.seasons);
+    const a = analyseShow(s.seasons);
     const stats = [
+      trajectoryText(a),
       `${avg} avg episode`,
       s.seriesVotes ? `${s.seriesVotes.toLocaleString()} votes` : null,
     ].filter(Boolean).join(' · ');
-    return rankRow(s, i, stats);
+    return rankRow(s, i, stats, a ? renderSparkline(a.seasons) : '');
   });
 
   // Search-facing wording, falling back to the old label template for any
@@ -244,11 +251,15 @@ function renderGapHub(shows, builtAt, minVotes = GAP_MIN_VOTES, minEpisodeVotes 
   const votesLabel = minVotes.toLocaleString();
   const episodeVotesLabel = minEpisodeVotes.toLocaleString();
 
-  const rows = shows.map((s, i) => rankRow(
-    s,
-    i,
-    `avg episode ${s.avgEpisode.toFixed(1)} · IMDb ${s.seriesRating.toFixed(1)} · +${s.gap.toFixed(1)} above IMDb`,
-  ));
+  const rows = shows.map((s, i) => {
+    const a = analyseShow(s.seasons);
+    return rankRow(
+      s,
+      i,
+      `avg episode ${s.avgEpisode.toFixed(1)} · IMDb ${s.seriesRating.toFixed(1)} · +${s.gap.toFixed(1)} above IMDb`,
+      a ? renderSparkline(a.seasons) : '',
+    );
+  });
 
   return renderHubPage({
     slug: GAP_HUB_SLUG,
@@ -268,12 +279,12 @@ function renderGapHub(shows, builtAt, minVotes = GAP_MIN_VOTES, minEpisodeVotes 
   });
 }
 
-function rankRow(s, i, stats) {
+function rankRow(s, i, stats, spark = '') {
   return `<li>
         <a class="rank-row" href="${showHref(s)}">
           <span class="rank-num">${i + 1}</span>
           <span class="rank-title">${escapeHtml(s.title)}${s.year ? ` <span class="muted">(${s.year})</span>` : ''}</span>
-          <span class="rank-stats">${escapeHtml(stats)}</span>
+          <span class="rank-stats">${spark}${escapeHtml(stats)}</span>
         </a>
       </li>`;
 }

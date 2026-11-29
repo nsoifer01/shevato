@@ -17,12 +17,22 @@ description: >
 # publishes new data. Measured 2026-09-14 (PR #542): a hit restores in 2-4 s, a
 # miss costs 8-13 s (download, split, save).
 #
-# Explicit files, never the data/ directory: data/ also holds a TRACKED file
-# (season-overviews.json), and restoring the directory overwrote the pull
-# request's copy with whatever the cache had saved.
+# Explicit files, never the data/ directory: data/ held a TRACKED file
+# (season-overviews.json, removed 2026-11-28), and restoring the directory
+# overwrote the pull request's copy with whatever the cache had saved.
 #
 # Pinned by tests/static/ci-rising-shows-dataset.test.mjs, which runs the real
 # Prepare script below against canned trees.
+
+inputs:
+  data-token:
+    description: RS_DATA_TOKEN, to read the private data repository's release (empty = this repository's public release)
+    required: false
+    default: ''
+  data-repo:
+    description: RS_DATA_REPO, owner/name of the private data repository
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -42,6 +52,9 @@ runs:
 
     - name: Prepare the Rising Shows dataset
       shell: bash
+      env:
+        RS_DATA_TOKEN: ${{ inputs.data-token }}
+        RS_DATA_REPO: ${{ inputs.data-repo }}
       run: |
         set -e
         # Gate on what the CONSUMERS gate on (shows-index.json plus a detail

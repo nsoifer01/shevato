@@ -69,6 +69,14 @@ const EXPECTED = [
   ['/apps/gym-tracker/exercises/:slug/index.html', '/apps/gym-tracker/exercises/:slug/'],
   ['/apps/:app/index.html', '/apps/:app/'],
   ['/apps/rising-shows/shows/index.html', '/apps/rising-shows/shows/'],
+  // Renamed curated shows: old slug -> current page, on both prefixes, ahead
+  // of the 410 and the rising-seasons splat (legacy-sitemaps-routing.test.mjs).
+  ['/apps/rising-shows/shows/anne-rice-s-mayfair-witches-tt15428778/', '/apps/rising-shows/shows/mayfair-witches-tt15428778/', 301, false],
+  ['/apps/rising-seasons/shows/anne-rice-s-mayfair-witches-tt15428778/', '/apps/rising-shows/shows/mayfair-witches-tt15428778/', 301, false],
+  ['/apps/rising-shows/shows/berlin-tt16288804/', '/apps/rising-shows/shows/berlin-and-the-jewels-of-paris-tt16288804/', 301, false],
+  ['/apps/rising-seasons/shows/berlin-tt16288804/', '/apps/rising-shows/shows/berlin-and-the-jewels-of-paris-tt16288804/', 301, false],
+  ['/apps/rising-shows/shows/kitchen-nightmares-tt0983514/', '/apps/rising-shows/shows/ramsay-s-kitchen-nightmares-usa-tt0983514/', 301, false],
+  ['/apps/rising-seasons/shows/kitchen-nightmares-tt0983514/', '/apps/rising-shows/shows/ramsay-s-kitchen-nightmares-usa-tt0983514/', 301, false],
   // The one UNFORCED rule: it must only answer where no built page exists.
   ['/apps/rising-shows/shows/*', '/apps/rising-shows/show-gone.html', 410, false],
   ['/apps/gym-tracker/exercises/index.html', '/apps/gym-tracker/exercises/'],
@@ -88,6 +96,12 @@ const EXPECTED = [
 const GENERATED_TARGETS = new Map([
   ['apps/rising-shows/shows/index.html', 'generated at deploy time by npm run build:site (rising-shows static pages)'],
   ['apps/gym-tracker/exercises/index.html', 'generated at deploy time by npm run build:site (gym-tracker exercise pages)'],
+  // The renamed curated shows' pages. That the build really writes them is the
+  // build's own check: it warns when a renamed show has no rule, and
+  // legacy-sitemaps-routing.test.mjs routes the rules onto built pages.
+  ['apps/rising-shows/shows/mayfair-witches-tt15428778/index.html', 'curated show page, generated at deploy (renamed-show 301 target)'],
+  ['apps/rising-shows/shows/berlin-and-the-jewels-of-paris-tt16288804/index.html', 'curated show page, generated at deploy (renamed-show 301 target)'],
+  ['apps/rising-shows/shows/ramsay-s-kitchen-nightmares-usa-tt0983514/index.html', 'curated show page, generated at deploy (renamed-show 301 target)'],
 ]);
 
 test('netlify.toml parses into the expected number of redirect rules', () => {
@@ -106,7 +120,7 @@ for (const [from, to, status = 301, force = true] of EXPECTED) {
     assert.equal(rule.status, status, `from = "${from}" must use status ${status}`);
     assert.equal(rule.force, force, force
       ? `from = "${from}" needs force = true or the physical file wins`
-      : `from = "${from}" must NOT be forced: forcing it would answer 410 for every built show page, the A-Z index and the shape hubs too`);
+      : `from = "${from}" must NOT be forced: a built file at the path must win`);
   });
 }
 

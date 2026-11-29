@@ -144,7 +144,7 @@ const EPISODES = [
 // `extraRows` appends to the shared TSV fixtures for one build only, so a test
 // can add a series (an airing season, say) without shifting the counts and
 // orderings the fixture-wide assertions above pin.
-function runBuild({ env = {}, tmdbCache = null, seasonOverviews = null, extraRows = null } = {}) {
+function runBuild({ env = {}, tmdbCache = null, extraRows = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-build-test-'));
   tmpDirs.push(dir);
   const appDir = path.join(dir, 'app');
@@ -161,7 +161,6 @@ function runBuild({ env = {}, tmdbCache = null, seasonOverviews = null, extraRow
   writeTsv('title.basics.tsv.gz', [...BASICS, ...(extra.basics || [])]);
   writeTsv('title.episode.tsv.gz', [...EPISODES, ...(extra.episodes || [])]);
   if (tmdbCache) fs.writeFileSync(path.join(dataDir, 'tmdb-cache.json'), JSON.stringify(tmdbCache));
-  if (seasonOverviews) fs.writeFileSync(path.join(dataDir, 'season-overviews.json'), JSON.stringify(seasonOverviews));
 
   // Strip any MIN_* the outer shell happens to carry so the defaults under
   // test are the script's own, not the developer's environment.
@@ -192,7 +191,7 @@ const seasonOf = (data, seriesId, season) => data.matches
 test('build-data: data.json carries the documented header plus one record per surviving season', () => {
   assert.deepEqual(
     Object.keys(BUILD.data).sort(),
-    ['builtAt', 'contentHash', 'count', 'genres', 'languages', 'matches', 'minEpisodes', 'minVotes', 'providers', 'shapeCounts'],
+    ['builtAt', 'contentHash', 'count', 'genres', 'languages', 'matches', 'minEpisodes', 'minVotes', 'providers', 'shapeCounts', 'tmdbFetchedAt', 'tmdbOldestFetchedAt'],
   );
   assert.ok(!Number.isNaN(Date.parse(BUILD.data.builtAt)), `builtAt should be ISO, got ${BUILD.data.builtAt}`);
   // README documents 3 and 5 as the defaults; they are also stamped into the
@@ -389,7 +388,8 @@ const TMDB_CACHE = {
     original_language: 'de',
     tvdbId: 777,
     seasonTvdbIds: { 1: 9001 },
-    // Deliberately no season 2: that is the gap the side-file may fill.
+    // Fetched at test time, so inside TMDB's 6-month limit whatever the date.
+    fetchedAt: new Date().toISOString(),
     seasonOverviews: { 1: 'cache season one' },
     cast: [{ name: 'Ada' }, { name: 'Bo' }],
     providers: [
@@ -402,10 +402,7 @@ const TMDB_CACHE = {
   },
 };
 
-const ENRICHED = runBuild({
-  tmdbCache: TMDB_CACHE,
-  seasonOverviews: { tt100: { 1: 'side-file season one', 2: 'side-file season two' } },
-});
+const ENRICHED = runBuild({ tmdbCache: TMDB_CACHE });
 
 test('build-data: TMDB metadata lands on every season of the enriched series only', () => {
   const s1 = seasonOf(ENRICHED.data, 'tt100', 1);
@@ -437,29 +434,40 @@ test('build-data: streaming plans collapse to the parent brand and dedupe, order
   assert.deepEqual(ENRICHED.data.languages, [{ code: 'de', count: 1 }]);
 });
 
-test('build-data: cast and per-season overviews move to the side-file, the daily cache wins', () => {
+test('build-data: cast and per-season overviews move to the side-file', () => {
   const s1 = seasonOf(ENRICHED.data, 'tt100', 1);
   assert.equal('cast' in s1, false);
   assert.equal('seasonOverview' in s1, false);
   assert.deepEqual(ENRICHED.extras.tt100.cast, [{ name: 'Ada' }, { name: 'Bo' }]);
-  // tmdb-cache.json is rewritten by enrich-tmdb.js on every refresh run;
-  // data/season-overviews.json is a tracked one-off snapshot from an orphaned
-  // script. So the cache wins wherever it has text (season 1) and the
-  // side-file only fills what the cache left empty (season 2 here).
   assert.equal(ENRICHED.extras.tt100.seasons['1'].ov, 'cache season one');
-  assert.equal(ENRICHED.extras.tt100.seasons['2'].ov, 'side-file season two');
+  assert.equal(ENRICHED.extras.tt100.seasons['2'].ov, null, 'no text for season 2 in the cache: none published');
 });
 
-test('build-data: an empty side-file entry never blanks out a cached overview', () => {
-  // The real file carries ''/null for ~50k seasons. Those must not win, and
-  // must not count as "filled" either.
+// TMDB's API terms: no caching "for longer than 6 months" (tmdb-freshness.js).
+test('build-data: a TMDB entry past its expiry is never published, and the data records its oldest fetch', () => {
   const built = runBuild({
-    tmdbCache: TMDB_CACHE,
-    seasonOverviews: { tt100: { 1: '', 2: null } },
+    tmdbCache: {
+      ...TMDB_CACHE,
+      // 2000-01-01 is past 165 days at any date this test can run on.
+      tt300: { id: 556, poster_path: '/stale.jpg', overview: 'Stale overview', fetchedAt: '2000-01-01T00:00:00.000Z', cast: [{ name: 'Old' }] },
+    },
   });
-  assert.equal(built.extras.tt100.seasons['1'].ov, 'cache season one');
-  assert.equal(built.extras.tt100.seasons['2'].ov, null);
-  assert.match(built.stdout, /Filled 0 per-season overview gaps/);
+  const stale = seasonOf(built.data, 'tt300', 1);
+  assert.equal('poster' in stale, false);
+  assert.equal('overview' in stale, false);
+  assert.doesNotMatch(JSON.stringify(built.extras) + JSON.stringify(built.data), /Stale overview|stale\.jpg|"Old"/);
+  assert.match(built.stdout, /Left out 1 TMDB entries past their expiry/);
+  assert.equal(built.data.tmdbOldestFetchedAt, TMDB_CACHE.tt100.fetchedAt, 'the expired entry does not count');
+  // Each published show's date, so every build can drop it when it expires.
+  assert.deepEqual(built.data.tmdbFetchedAt, { tt100: TMDB_CACHE.tt100.fetchedAt });
+  assert.equal(runBuild().data.tmdbOldestFetchedAt, null, 'no TMDB cache, no TMDB data');
+  // The refresh workflow reads it from data.json's first 512 bytes for the pin.
+  assert.deepEqual(Object.keys(built.data).slice(0, 3), ['builtAt', 'contentHash', 'tmdbOldestFetchedAt']);
+});
+
+test('build-data: the retired season-overviews.json side-file is never read', () => {
+  // A 2026-05-22 snapshot of TMDB text, past the 6-month limit on 2026-11-22.
+  assert.doesNotMatch(fs.readFileSync(path.join(SCRIPTS_DIR, 'build-data.js'), 'utf8'), /season-overviews/);
 });
 
 // --- in-progress seasons (D1) -----------------------------------------------
