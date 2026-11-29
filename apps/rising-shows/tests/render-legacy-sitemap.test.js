@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
 const {
   legacySitemapEntries, renderLegacySitemap, renameRulesFrom, MOVED_LASTMOD, isHeldOut,
 } = require('../scripts/render-legacy-sitemap.js');
-const HISTORICAL = require('../scripts/legacy-show-urls.json');
+const HISTORICAL = JSON.parse(require('node:zlib').gunzipSync(require('node:fs').readFileSync(require('node:path').join(__dirname, '../scripts/legacy-show-urls.json.gz'))));
 
 const locs = (xml) => [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
 
@@ -116,10 +116,14 @@ test('renameRulesFrom reads only show-to-show 301s for the same series', () => {
   assert.deepEqual([...renameRulesFrom(toml)], [['old-name-tt1', 'new-name-tt1']]);
 });
 
-test('the historical list is old show slugs only, per host, sorted and unique', () => {
+test('the historical list is complete, old show slugs only, per host, sorted and unique', () => {
+  // The whole record (Search Console, 2026-05-14..2026-11-27), not only the
+  // shows curated on one day: a show that joins the curated set later, or a
+  // renamed one, must still be found here.
+  assert.equal(HISTORICAL.apex.length, 6939);
+  assert.equal(HISTORICAL.www.length, 6944);
   for (const host of ['apex', 'www']) {
     const list = HISTORICAL[host];
-    assert.ok(Array.isArray(list) && list.length > 1000, `${host} list present`);
     assert.ok(list.every((s) => /^[a-z0-9-]+-tt\d+$/.test(s)), `${host}: slug format`);
     assert.equal(new Set(list).size, list.length, `${host}: unique`);
     assert.deepEqual(list, [...list].sort(), `${host}: sorted`);

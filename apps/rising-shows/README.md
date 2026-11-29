@@ -250,8 +250,8 @@ A-Z pages link every page of their letter.
 **TEMPORARY legacy sitemap (since 2026-11-28).** The same build also writes
 `sitemap-legacy.xml` (`scripts/render-legacy-sitemap.js`). It lists the old
 `/apps/rising-seasons/shows/` URL of each show that still has a page, on each
-host (apex, `www`) where Search Console showed it (`scripts/legacy-show-urls.json`,
-the 2,107 such URLs whose show had a page on 2026-11-28),
+host (apex, `www`) where Search Console showed it (`scripts/legacy-show-urls.json.gz`,
+every such URL, 6,939 apex and 6,944 `www`),
 so Google recrawls them and follows the 301. `lastmod` is 2026-07-04, the
 rename; on 2026-11-28 it held 1,810 URLs.
 - Shows without a page are never listed, and neither are old URLs Google

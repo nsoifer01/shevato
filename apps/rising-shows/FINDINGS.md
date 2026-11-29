@@ -194,18 +194,43 @@ and votes; an audit claim that they showed "title and year only" was wrong.
   inbound 1 -> 4, most-linked page 372 -> 74, deepest show page from /home
   10 -> 5 clicks.
 
-**Licensing (read 2026-11-28; an owner decision, not resolved here).**
-- IMDb's non-commercial datasets are for "personal and non-commercial use",
-  and the data "must not be altered/republished/resold/repurposed". The site
-  republishes it and already prints "Information courtesy of IMDb ... Used
-  with permission."
-- TMDB's API terms forbid commercial use, including "driving traffic or
-  generating revenue for a website", without a written agreement.
-- Whether a free site by Shevato LLC is within either licence is a legal
-  question the code cannot answer. The new analysis is derived from the IMDb
-  ratings the pages already showed; it adds no new source.
-- The TMDB notice now uses the terms' current wording. TMDB's logo and
-  JustWatch's credit were already in the footer (`render-footer.js`).
+**Licensing: full provenance audit (2026-11-28; owner decisions open, see below).**
+
+Where the data comes from, and where it is published:
+
+| Source | What | Where it goes |
+| --- | --- | --- |
+| IMDb non-commercial datasets (`datasets.imdbws.com`, `refresh-rising-shows.yml`) | titles, years, genres, `isAdult`, episode/season numbers, every rating and vote count | `data.json` on the PUBLIC repo's `rising-shows-data` release (anyone can download it); `data-index.json` (35.8 MB), `shows-index.json` (17.2 MB), `data/kometa-index.json` (10.5 MB), `data/detail/*.json` served on the site; the 2,000 show pages, hubs and A-Z pages; the derived season analysis |
+| TMDB API (`enrich-tmdb.js`, `enrich-providers.js`) | overviews, poster paths, cast, episode titles, season overviews, TMDB ids | the same release and site JSON; show pages and the app; images hotlinked from `image.tmdb.org`, never stored |
+| TMDB season overviews (`fetch-season-overviews.js`, no workflow since 2026-07-04) | per-season overview text | `apps/rising-shows/data/season-overviews.json`, 4.6 MB, TRACKED IN GIT since 2026-05-22 (045dfebf), served at `/apps/rising-shows/data/season-overviews.json`, and kept forever in git history |
+| JustWatch via TMDB watch providers | US streaming providers | show pages and the app |
+
+What the terms say, verbatim (official pages read 2026-11-28), and what follows:
+- **IMDb** (help article "Can I use IMDb data in my software?", data.imdb.com, imdb.com/conditions).
+  - The data is for "personal and non-commercial use" and "must not be altered/republished/resold/repurposed to create any kind of online/offline database of movie information" (except "individual personal" use).
+  - The Conditions of Use bar exploiting content "for any commercial purpose without express written consent", and say the compilation is "the exclusive property of IMDb".
+  - FACT from the text: Rising Shows publishes an online database of 35,641 series' ratings, as site JSON, a public download and 2,000 pages. That is what the clause names, whatever the site's commercial status.
+  - The derived numbers (season averages, analysis) are altered or repurposed IMDb data, which the same clause names.
+  - No written IMDb permission is recorded anywhere in the repo. The footer's "Information courtesy of IMDb (https://www.imdb.com). Used with permission." is IMDb's prescribed attribution for licensed use. "Used with permission" is accurate only if such permission exists.
+  - Commercial licensing exists ("IMDb Ratings", "IMDb Essential Metadata", via AWS Data Exchange, "Contact Us", imdb-licensing-support@imdb.com). No price is published.
+- **TMDB** (API terms of 2023-10-20, developer FAQ).
+  - Free use is non-commercial only. Commercial use includes use "for driving traffic or generating revenue for a website", and the FAQ calls a project commercial "if the primary purpose is to create revenue for the benefit of the owner".
+  - Content may not be cached "for longer than 6 months". The terms also bar making "derivatives of the TMDB APIs or TMDB Content".
+  - FACT from the code: `enrich-tmdb.js` never re-fetches a complete cache entry, and the workflow restores the cache run to run, so entries age without limit. `season-overviews.json` is a snapshot over 6 months old (2026-05-22) that is still served and still in git.
+  - Whether a free app on Shevato LLC's company site, now built to attract search traffic, is "commercial" is a legal judgement.
+  - Commercial terms: the "API for business" contact form or sales@themoviedb.org. No price is published, and the agreement "may be subject to ... payment of fees".
+- **JustWatch:** TMDB requires "you must attribute the source of the data as JustWatch". It is attributed in the footer. Its own API is sold by enquiry only.
+- **Attribution as shipped:** the TMDB logo and notice (updated to the terms' current wording on 2026-11-28), JustWatch, and the IMDb line above.
+
+**Needs a lawyer, not the code:** whether the site is "commercial" under either licence; whether the IMDb clause can be satisfied without a licence at all; and what the git history and public release mean once permission is in doubt.
+
+**Alternatives checked (official pages).**
+- TVmaze: CC BY-SA, commercial use allowed with a credit link; its page documents no episode ratings.
+- TheTVDB: commercial licences by enquiry; ratings not documented.
+- OMDb: CC BY-NC, and it forbids businesses and indexes.
+- Trakt: terms unreadable by the fetcher.
+- Wikidata: CC0, no episode ratings found.
+- No checked source offers IMDb-scale per-episode ratings under terms that allow this product, other than an IMDb commercial licence.
 
 ## Legacy sitemap: the old URLs of live shows, and renamed shows' 301s (2026-11-28, TEMPORARY)
 
@@ -217,10 +242,11 @@ covers what Rising Shows does about its own URLs.
 - Every show URL with an impression is an OLD one:
   `/apps/rising-seasons/shows/<slug>/`, 6,939 on the apex and 6,944 on
   `www`, 10,809 distinct slugs. Data runs 2026-05-14..2026-11-27, and no
-  `/apps/rising-shows/shows/` URL has ever had one. The 2,107 whose series had
-  a page on 2026-11-28 (1,022 apex, 1,085 `www`) are
-  `scripts/legacy-show-urls.json`; the rest could never reach the sitemap, so
-  they are not kept (the first commit kept all 13,883 lines).
+  `/apps/rising-shows/shows/` URL has ever had one. All 13,883 are kept,
+  gzipped (`scripts/legacy-show-urls.json.gz`, 176 KB): Search Console drops
+  data after 16 months, and a show that joins the curated set later, or a
+  renamed one, must still be found. A round of this PR kept only the 2,107
+  curated that day, which would have lost both (owner review, 2026-11-28).
 - No sampled show URL has been crawled since 2026-09-19, so none since the
   410 shipped on 2026-10-06. In the fixed 139-URL show sample
   (`SEO-RECOVERY-SAMPLES.md`), 10 were crawled between 07-18 and 09-19 and the
@@ -341,7 +367,7 @@ Security issues.
   with no difference between G5 and G5c, or at T0 + 6 months, whichever comes
   first.
   - In Search Console: Sitemaps, `sitemap-legacy.xml`, Remove sitemap.
-  - In a PR: delete `render-legacy-sitemap.js`, `legacy-show-urls.json`, the
+  - In a PR: delete `render-legacy-sitemap.js`, `legacy-show-urls.json.gz`, the
     build block, their tests, the `.gitignore` line and
     `SEO-RECOVERY-SAMPLES.md`.
   - Keep the renamed-show 301s: they are permanent, and Google's site-move

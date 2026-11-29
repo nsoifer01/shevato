@@ -30,7 +30,11 @@ const {
 const {
   legacySitemapEntries, renderLegacySitemap, renameRulesFrom, FILE: LEGACY_SITEMAP_FILE,
 } = require('./render-legacy-sitemap.js');
-const LEGACY_SHOW_URLS = require('./legacy-show-urls.json');
+// Every old show URL Search Console showed (6,939 apex, 6,944 www), gzipped:
+// a historical record that never changes and that Search Console drops after
+// 16 months. Kept whole so a show that joins the curated set later still gets
+// its old URL listed, and a renamed one still trips the warning below.
+const LEGACY_SHOW_URLS = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, 'legacy-show-urls.json.gz'))));
 const { analyseShow, firstToLastChange } = require('./season-analysis.js');
 // The site's own redirect rules: a renamed show's old URL is only "moved" if
 // one of them sends it to the page (render-legacy-sitemap.js).

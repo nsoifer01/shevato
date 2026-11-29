@@ -2,7 +2,7 @@
 
 // TEMPORARY legacy sitemap: the old /apps/rising-seasons/shows/ URLs that
 // Google demonstrably held (each earned a Search Console impression,
-// legacy-show-urls.json) and whose show still has a page. Every one answers
+// legacy-show-urls.json.gz) and whose show still has a page. Every one answers
 // a 301 to that page. Written by build-show-pages.js as sitemap-legacy.xml in
 // the app root, never named by /sitemap.xml or robots.txt; the owner submits
 // it by hand in Search Console (domain property) and removes it on the rules in
@@ -49,7 +49,7 @@ const idOf = (slug) => (slug.match(/-(tt\d+)$/) || [])[1];
 
 /**
  * `curated`: slugs with a page in this build. `historical`: {apex, www} old
- * slugs (legacy-show-urls.json). `renameRules`: Map old slug -> new slug of the
+ * slugs (legacy-show-urls.json.gz). `renameRules`: Map old slug -> new slug of the
  * netlify.toml 301s. Returns the sitemap entries, the held-out control URLs
  * and the renamed old slugs no rule covers yet.
  */
