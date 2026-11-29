@@ -34,15 +34,11 @@ const { findMatches } = require('./match.js');
 // Provider brand normalization is shared with the static show pages (and the
 // browser app's mainstream list) so no surface can spell a service differently.
 const { normalizeProvider } = require('./providers-lib.js');
+const { isExpired, oldestFetchedAt } = require('./tmdb-freshness.js');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const OUT_FILE = path.join(__dirname, '..', 'data.json');
 const TMDB_CACHE = path.join(DATA_DIR, 'tmdb-cache.json');
-// Side-file produced by `fetch-season-overviews.js` — kept separate from
-// tmdb-cache.json so the season-overview backfill can run alongside the
-// main enrich script without racing on cache writes.
-const SEASON_OVERVIEWS_FILE = path.join(DATA_DIR, 'season-overviews.json');
-
 // Default 3 (was 4) so short-season formats like BBC Sherlock (3 eps/season)
 // are included. Most shape detectors require >= 4 episodes internally, so
 // short seasons will be emitted as shape-less rows under the parent show
@@ -219,16 +215,6 @@ function loadTmdbCache() {
   }
 }
 
-function loadSeasonOverviews() {
-  if (!fs.existsSync(SEASON_OVERVIEWS_FILE)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(SEASON_OVERVIEWS_FILE, 'utf8'));
-  } catch (err) {
-    console.warn(`Could not parse ${SEASON_OVERVIEWS_FILE}: ${err.message}`);
-    return null;
-  }
-}
-
 (async () => {
   const t0 = Date.now();
 
@@ -292,9 +278,20 @@ function loadSeasonOverviews() {
   }
 
   // Optional TMDB enrichment.
+  // Never publish TMDB data past its expiry (tmdb-freshness.js: TMDB allows 6
+  // months of caching). enrich-tmdb.js purges such entries; this is the second
+  // guard, for a cache that was not refreshed.
   const tmdb = loadTmdbCache();
+  let tmdbOldestFetchedAt = null;
   if (tmdb) {
     let enriched = 0;
+    let expired = 0;
+    const nowMs = Date.now();
+    for (const id of Object.keys(tmdb)) {
+      if (isExpired(tmdb[id], nowMs)) { delete tmdb[id]; expired++; }
+    }
+    if (expired) console.log(`Left out ${expired.toLocaleString()} TMDB entries past their expiry`);
+    tmdbOldestFetchedAt = oldestFetchedAt(tmdb, [...new Set(matches.map((m) => m.seriesId))]);
     for (const m of matches) {
       const t = tmdb[m.seriesId];
       if (t) {
@@ -329,33 +326,6 @@ function loadSeasonOverviews() {
     console.log(`Enriched ${enriched.toLocaleString()} of ${matches.length.toLocaleString()} matches with TMDB metadata`);
   } else {
     console.log('(No TMDB cache present — run `npm run enrich:rising-shows` to add posters/overviews.)');
-  }
-
-  // Per-season overviews from the parallel side-file. Runs as its own pass so
-  // it works whether or not the main TMDB cache exists.
-  //
-  // GAP FILLER ONLY. data/season-overviews.json is a one-off snapshot written
-  // by the orphaned fetch-season-overviews.js (in no workflow since 2026-07-04)
-  // while enrich-tmdb.js fills in seasonOverviews inside tmdb-cache.json on
-  // every run (seasons it has no text for yet). The side-file used to be applied last, on the theory that it was the
-  // fresher of the two, so a July snapshot overwrote today's text for ~12k
-  // seasons and its ''/null entries counted for nothing. Now the cache wins and
-  // the side-file only supplies seasons the cache has no text for - and never
-  // an empty string.
-  const sideOverviews = loadSeasonOverviews();
-  if (sideOverviews) {
-    let filled = 0;
-    let skipped = 0;
-    for (const m of matches) {
-      const ovMap = sideOverviews[m.seriesId];
-      if (!ovMap) continue;
-      const so = ovMap[String(m.season)];
-      if (typeof so !== 'string' || so.length === 0) continue;
-      if (typeof m.seasonOverview === 'string' && m.seasonOverview.length > 0) { skipped++; continue; }
-      m.seasonOverview = so;
-      filled++;
-    }
-    console.log(`Filled ${filled.toLocaleString()} per-season overview gaps from season-overviews.json (${skipped.toLocaleString()} already covered by the TMDB cache)`);
   }
 
   // Sort by minimum vote count desc — most-watched matches first.
@@ -455,6 +425,10 @@ function loadSeasonOverviews() {
   // enrichment does. The refresh workflow's "unchanged" gates compare it
   // instead of diffing whole files, which builtAt made impossible.
   const content = {
+    // The oldest TMDB fetch this data holds (tmdb-freshness.js). Hashed with the
+    // rest, so a refresh that moves it publishes again; fetch-data.js and the
+    // weekly production check read it from the release pin.
+    tmdbOldestFetchedAt,
     minEpisodes: MIN_EPISODES,
     minVotes: MIN_VOTES,
     count: matches.length,

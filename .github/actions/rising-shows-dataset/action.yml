@@ -17,9 +17,9 @@ description: >
 # publishes new data. Measured 2026-09-14 (PR #542): a hit restores in 2-4 s, a
 # miss costs 8-13 s (download, split, save).
 #
-# Explicit files, never the data/ directory: data/ also holds a TRACKED file
-# (season-overviews.json), and restoring the directory overwrote the pull
-# request's copy with whatever the cache had saved.
+# Explicit files, never the data/ directory: data/ held a TRACKED file
+# (season-overviews.json, removed 2026-11-28), and restoring the directory
+# overwrote the pull request's copy with whatever the cache had saved.
 #
 # Pinned by tests/static/ci-rising-shows-dataset.test.mjs, which runs the real
 # Prepare script below against canned trees.
@@ -57,7 +57,8 @@ runs:
           echo "cache held the raw dataset but not the split output; splitting"
           npm run build:rising-shows:split
         else
-          npm run fetch:rising-shows-data
+          # Tests only read the data; the TMDB age check is for deploys (fetch-data.js).
+          npm run fetch:rising-shows-data -- --not-for-publication
           npm run build:rising-shows:split
         fi
 

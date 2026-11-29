@@ -43,6 +43,7 @@ const { SHOW_PAGE_LIMIT } = require('../apps/rising-shows/scripts/show-pages.js'
 const { HUB_SLUGS } = require('../apps/rising-shows/scripts/render-shape-hub.js');
 const { PER_PAGE } = require('../apps/rising-shows/scripts/render-shows-index.js');
 const { collectMuscleTaxonomy } = require('../apps/gym-tracker/scripts/build-exercise-pages.cjs');
+const { tmdbAgeProblem } = require('../apps/rising-shows/scripts/fetch-data.js');
 
 // The legacy migration sitemap (PR #694): separate on purpose, hand-submitted,
 // never in sitemap.xml or robots.txt. Its URLs are old ones that must 301.
@@ -309,7 +310,7 @@ export function checkDist(distDir, ctx, { netlifyToml, today = new Date().toISOS
  * actually serves them, for one page of every category plus known redirects.
  * `fetchImpl` is injectable for tests.
  */
-export async function checkLive(origin, { fetchImpl = fetch, sample = {} } = {}) {
+export async function checkLive(origin, { fetchImpl = fetch, sample = {}, nowMs = Date.now } = {}) {
   const errors = [];
   const get = async (path, opts = {}) => {
     const res = await fetchImpl(new URL(path, origin), { redirect: 'manual', ...opts });
@@ -354,6 +355,17 @@ export async function checkLive(origin, { fetchImpl = fetch, sample = {} } = {})
       const x = await get(new URL(loc).pathname);
       if (x.status !== 301) errors.push(`legacy ${loc}: ${x.status}, expected 301`);
     }
+  }
+  // TMDB allows 6 months of caching: the published pin must show the data is
+  // inside it (apps/rising-shows/scripts/tmdb-freshness.js, the same rule
+  // fetch-data.js applies to a deploy).
+  const pin = await get('/apps/rising-shows/data-release.json');
+  let pinned = null;
+  try { pinned = pin.status === 200 ? JSON.parse(pin.body) : null; } catch { pinned = null; }
+  if (!pinned) errors.push(`/apps/rising-shows/data-release.json: ${pin.status}, or not JSON`);
+  else {
+    const problem = tmdbAgeProblem(pinned, nowMs());
+    if (problem) errors.push(`TMDB data age: ${problem}`);
   }
   return { errors, checked: indexables.length };
 }

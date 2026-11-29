@@ -71,6 +71,8 @@ const TARGETS = [
 // pause covers a transient CDN blip without turning a real outage into a
 // twenty-minute wait.
 const REQUEST_TIMEOUT_MS = 120000;
+const { isPastExpiry, EXPIRE_AFTER_DAYS } = require('./tmdb-freshness.js');
+
 const MAX_ATTEMPTS = 3;
 const RETRY_BASE_MS = 2000;
 
@@ -154,9 +156,30 @@ async function fetchAsset({ asset, releaseId, expected }) {
   );
 }
 
+// TMDB allows 6 months of caching (tmdb-freshness.js). A pin records the oldest
+// TMDB fetch its data holds; a deploy of data past EXPIRE_AFTER_DAYS, or of a
+// pin from before the date was recorded (every one of those carries the
+// 2026-05-22 season-overviews.json text), is refused. `--not-for-publication`
+// (the CI dataset step, which only tests against the data) skips the check.
+function tmdbAgeProblem(manifest, nowMs) {
+  if (!manifest) return null;
+  if (!('tmdbOldestFetchedAt' in manifest)) {
+    return `release ${manifest.releaseId} predates TMDB age tracking, so its TMDB data cannot be shown to be `
+      + 'inside the 6-month caching limit. Run the "Refresh Rising Shows data" workflow to publish a new pin.';
+  }
+  if (isPastExpiry(manifest.tmdbOldestFetchedAt, nowMs)) {
+    return `release ${manifest.releaseId} holds TMDB data fetched ${manifest.tmdbOldestFetchedAt}, `
+      + `${EXPIRE_AFTER_DAYS}+ days ago (TMDB allows 6 months). The refresh workflow is not refreshing it.`;
+  }
+  return null;
+}
+
 async function main() {
   const force = process.argv.includes('--force');
   const manifest = readManifest();
+  const ageProblem = tmdbAgeProblem(manifest, Date.now());
+  if (ageProblem && !process.argv.includes('--not-for-publication')) throw new Error(ageProblem);
+  if (ageProblem) console.log(`[fetch-data] not for publication, so proceeding: ${ageProblem}`);
 
   if (manifest) {
     console.log(`[fetch-data] release ${manifest.releaseId} (pinned by data-release.json)`);
@@ -209,4 +232,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { immutableName, readManifest, MANIFEST_PATH, TARGETS, RELEASE_BASE };
+module.exports = { immutableName, readManifest, tmdbAgeProblem, MANIFEST_PATH, TARGETS, RELEASE_BASE };

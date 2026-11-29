@@ -33,7 +33,7 @@ const execFileAsync = promisify(execFile);
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'fetch-data.js');
 const APP_DIR = path.join(__dirname, '..');
-const { immutableName } = require(SCRIPT);
+const { immutableName, tmdbAgeProblem } = require(SCRIPT);
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
@@ -73,6 +73,7 @@ async function withFakeRelease(t, { assets, manifest, seed = {} }) {
   );
   assert.ok(src.includes(base), 'the release base was repointed');
   fs.writeFileSync(path.join(dir, 'scripts', 'fetch-data.js'), src);
+  fs.copyFileSync(path.join(APP_DIR, 'scripts', 'tmdb-freshness.js'), path.join(dir, 'scripts', 'tmdb-freshness.js'));
   if (manifest) {
     fs.writeFileSync(path.join(dir, 'data-release.json'), JSON.stringify(manifest, null, 2));
   }
@@ -121,6 +122,8 @@ function releaseWithPin(overrides = {}) {
     manifest: {
       releaseId: id,
       builtAt: '2026-09-07T12:00:00Z',
+      // Fetched at test time: inside TMDB's 6-month limit whatever the date.
+      tmdbOldestFetchedAt: new Date().toISOString(),
       assets: {
         'data.json.gz': { sha256: sha256(dataGz), bytes: dataGz.length },
         'show-modal-extras.json.gz': { sha256: sha256(extrasGz), bytes: extrasGz.length },
@@ -258,4 +261,29 @@ test('F13: the committed manifest, when present, has the shape the script expect
     assert.match(m.assets[asset].sha256, /^[0-9a-f]{64}$/, asset);
     assert.ok(Number.isInteger(m.assets[asset].bytes) && m.assets[asset].bytes > 0, asset);
   }
+});
+
+// TMDB's API terms: no caching "for longer than 6 months" (tmdb-freshness.js).
+test('a deploy of TMDB data past its expiry, or of unknown age, is refused', () => {
+  const now = Date.parse('2027-03-15T00:00:00Z');
+  const pin = (extra) => ({ releaseId: 'r1', assets: {}, ...extra });
+  // 2026-10-01 + 165 days = 2027-03-15.
+  assert.equal(tmdbAgeProblem(pin({ tmdbOldestFetchedAt: '2026-10-01T00:00:01Z' }), now), null);
+  assert.match(tmdbAgeProblem(pin({ tmdbOldestFetchedAt: '2026-10-01T00:00:00Z' }), now), /165\+ days ago/);
+  assert.match(tmdbAgeProblem(pin({}), now), /predates TMDB age tracking/);
+  assert.equal(tmdbAgeProblem(pin({ tmdbOldestFetchedAt: null }), now), null, 'no TMDB data');
+  assert.equal(tmdbAgeProblem(null, now), null, 'no pin: the rolling fallback, which says so itself');
+});
+
+test('the script stops before downloading an expired pin, unless told it is not for publication', async (t) => {
+  const rel = releaseWithPin({ manifest: { tmdbOldestFetchedAt: '2000-01-01T00:00:00Z' } });
+  const h = await withFakeRelease(t, { assets: rel.assets, manifest: rel.manifest });
+  const r = await h.run();
+  assert.equal(r.ok, false);
+  assert.match(r.out, /FAILED: release .* holds TMDB data fetched 2000-01-01/);
+  assert.deepEqual(h.requests, [], 'nothing was downloaded');
+  const tests = await h.run(['--not-for-publication']);
+  assert.ok(tests.ok, tests.out);
+  assert.match(tests.out, /not for publication, so proceeding/);
+  assert.equal(h.read('data.json'), DATA);
 });

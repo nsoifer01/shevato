@@ -368,12 +368,23 @@ jobs:
             "/tmp/rs-new/data-${RELEASE_ID}.json.gz" \
             "/tmp/rs-new/show-modal-extras-${RELEASE_ID}.json.gz"
 
+          # tmdbOldestFetchedAt: the oldest TMDB fetch in this data (build-data.js
+          # writes it among data.json's first keys). fetch-data.js refuses to
+          # deploy past TMDB's caching limit, and the weekly production check
+          # reads it from the published pin (apps/rising-shows/scripts/tmdb-freshness.js).
           node -e '
             const fs = require("fs");
             const [releaseId, dataSha, dataBytes, extrasSha, extrasBytes] = process.argv.slice(1);
+            const fd = fs.openSync("apps/rising-shows/data.json", "r");
+            const head = Buffer.alloc(512);
+            fs.readSync(fd, head, 0, 512, 0);
+            fs.closeSync(fd);
+            const m = head.toString("utf8").match(/"tmdbOldestFetchedAt":("[^"]*"|null)/);
             fs.writeFileSync("apps/rising-shows/data-release.json", JSON.stringify({
               releaseId,
               builtAt: new Date().toISOString(),
+              // Absent (undefined drops the key) when data.json does not say: a deploy then refuses it as unknown.
+              tmdbOldestFetchedAt: m ? JSON.parse(m[1]) : undefined,
               assets: {
                 "data.json.gz": { sha256: dataSha, bytes: Number(dataBytes) },
                 "show-modal-extras.json.gz": { sha256: extrasSha, bytes: Number(extrasBytes) },
