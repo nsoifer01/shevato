@@ -73,3 +73,13 @@ test('a hub row gets a decorative sparkline and its first-to-last words', () => 
   assert.equal(renderSparkline([{ season: 1, avg: 8 }]), '');
   assert.equal(trajectoryText(null), null);
 });
+
+test('tied best seasons are named together in the sentence', () => {
+  const html = renderAnalysisSection(analyseShow([
+    season(1, [9.26, 9.26, 9.26, 9.26], { avgRating: 9.26 }),
+    season(2, [8.0, 8.0, 8.0, 8.0], { avgRating: 8.0 }),
+    season(3, [9.31, 9.31, 9.31, 9.31], { avgRating: 9.31 }),
+  ]));
+  assert.match(html, /Best seasons:<\/strong> S1 and S3 \(9\.3\)\. <strong>Weakest:<\/strong> S2 \(8\.0\)/);
+});
+

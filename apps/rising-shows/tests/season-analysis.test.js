@@ -22,8 +22,8 @@ const RISING = [
 test('a rising three-season show: ranking, best and worst, turning point, first to last', () => {
   const a = analyseShow(RISING);
   assert.deepEqual(a.ranking.map((s) => s.season), [3, 2, 1]);
-  assert.deepEqual(a.best, { season: 3, avg: 8.4 });
-  assert.deepEqual(a.worst, { season: 1, avg: 7.5 });
+  assert.deepEqual(a.best, { seasons: [3], avg: 8.4 });
+  assert.deepEqual(a.worst, { seasons: [1], avg: 7.5 });
   assert.equal(a.range, 0.9); // 8.4 - 7.5
   // S1->S2 is +0.3, S2->S3 is +0.6: the larger one is the turning point.
   assert.deepEqual(a.turningPoint, { from: 2, to: 3, change: 0.6 });
@@ -104,3 +104,23 @@ test('thin data is left out or flagged, never reported as a finding', () => {
   assert.equal(few.lowVotes, true); // median 40 votes < 100
   assert.equal(analyseShow([season(1, [8, 8, 8, 8], { avgRating: 8 })]).lowVotes, false);
 });
+
+test('seasons that print the same average are tied and named together', () => {
+  // S1 9.26 and S3 9.31 both print 9.3: "best season S3" alone would mislead.
+  const a = analyseShow([
+    season(1, [9.26, 9.26, 9.26, 9.26], { avgRating: 9.26 }),
+    season(2, [8.0, 8.0, 8.0, 8.0], { avgRating: 8.0 }),
+    season(3, [9.31, 9.31, 9.31, 9.31], { avgRating: 9.31 }),
+  ]);
+  assert.deepEqual(a.best, { seasons: [1, 3], avg: 9.31 });
+  assert.deepEqual(a.worst, { seasons: [2], avg: 8 });
+});
+
+test('no finale claim when the season\'s last listed episode has no rating', () => {
+  // 10 of 12 listed episodes rated: E10 is the last RATED, not the finale.
+  const a = analyseShow([season(1, [8, 8, 8, 8, 8, 8, 8, 8, 8, 9], { avgRating: 8.1, listedEpisodes: 12 })]);
+  assert.equal(a.finale, null);
+  assert.ok(a.arc, 'the early/late arc of the rated episodes still stands');
+  assert.deepEqual(analyseShow([season(1, [8, 8, 8, 9], { avgRating: 8.25, listedEpisodes: 4 })]).finale, { episode: 4, rating: 9, diff: 0.8 });
+});
+

@@ -50,6 +50,7 @@ function seasonStats(seasons) {
         n: eps.length,
         sd: sd(ratings),
         inProgress: s.inProgress === true,
+        listedEpisodes: s.listedEpisodes,
         medianVotes: median(eps.map((e) => e.votes || 0)),
         eps,
       };
@@ -84,10 +85,15 @@ function arc(st) {
   return { early: round1(early), late: round1(late), delta: round1(raw), direction: raw >= BIG_CHANGE ? 'builds' : raw <= -BIG_CHANGE ? 'fades' : 'steady' };
 }
 
-/** The last episode against its season's average; null until it has aired. */
+/**
+ * The last episode against its season's average; null until it has aired,
+ * and null when the season's last LISTED episode has no rating, since the
+ * last rated one is then not the finale.
+ */
 function finale(st) {
   if (st.inProgress) return null;
   const last = st.eps[st.eps.length - 1];
+  if (Number.isFinite(st.listedEpisodes) && st.listedEpisodes > last.episode) return null;
   return { episode: last.episode, rating: last.rating, diff: round1(last.rating - st.avg) };
 }
 
@@ -110,8 +116,13 @@ function analyseShow(seasons, corpusChanges = null) {
     const best = ranked[0];
     const worst = ranked[ranked.length - 1];
     result.range = round1(best.avg - worst.avg);
-    result.best = best.avg - worst.avg >= SAME_WITHIN ? { season: best.season, avg: best.avg } : null;
-    result.worst = best.avg - worst.avg >= SAME_WITHIN ? { season: worst.season, avg: worst.avg } : null;
+    // Seasons that print the same average (one decimal) are tied and named
+    // together: "best season S4" was misleading when S6 also showed 9.3
+    // (241 of 1,089 pages, 2026-11-28).
+    const tied = (ref) => ranked.filter((x) => x.avg.toFixed(1) === ref.avg.toFixed(1)).map((x) => x.season).sort((p, q) => p - q);
+    const spread = best.avg - worst.avg >= SAME_WITHIN;
+    result.best = spread ? { seasons: tied(best), avg: best.avg } : null;
+    result.worst = spread ? { seasons: tied(worst), avg: worst.avg } : null;
     result.ranking = ranked.map((s) => ({ season: s.season, avg: s.avg }));
     let turn = null;
     for (let i = 1; i < finished.length; i++) {

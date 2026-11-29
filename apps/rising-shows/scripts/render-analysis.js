@@ -82,7 +82,11 @@ function renderAnalysisSection(a) {
   if (!a) return '';
   const items = [];
   if (a.ranking) {
-    if (a.best && a.worst) items.push(`<li><strong>Best season:</strong> S${a.best.season} (${f1(a.best.avg)}). <strong>Weakest:</strong> S${a.worst.season} (${f1(a.worst.avg)}).</li>`);
+    if (a.best && a.worst) {
+      const names = (x) => { const s = x.seasons.map((n) => `S${n}`); return s.length > 1 ? `${s.slice(0, -1).join(', ')} and ${s[s.length - 1]}` : s[0]; };
+      const label = (x, one, many) => (x.seasons.length > 1 ? many : one);
+      items.push(`<li><strong>${label(a.best, 'Best season', 'Best seasons')}:</strong> ${names(a.best)} (${f1(a.best.avg)}). <strong>Weakest:</strong> ${names(a.worst)} (${f1(a.worst.avg)}).</li>`);
+    }
     else items.push(`<li><strong>Every season rates about the same:</strong> the averages are within ${f1(a.range)} of each other.</li>`);
     if (a.turningPoint) items.push(`<li><strong>Biggest change:</strong> S${a.turningPoint.from} to S${a.turningPoint.to}, ${signed(a.turningPoint.change)}.</li>`);
     const t = a.firstToLast;

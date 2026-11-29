@@ -158,6 +158,17 @@ already shows (`scripts/season-analysis.js`, rendered by
 - A standout needs +0.7 AND two standard deviations, so a volatile season
   (American Horror Story) is not a list of standouts.
 - A median under 100 votes per episode adds a caveat.
+- Seasons that print the same average are tied and named together ("Best
+  seasons: S1 and S3"). Before this fix, 241 of 1,089 pages named one best
+  season while the runner-up printed the same number.
+- No finale claim when the season's last LISTED episode is unrated; it was
+  wrong on 2 pages, which named the last RATED episode as the finale.
+- The thresholds: 0.2 for "about the same" (best/worst, the percentile) and
+  0.3 for a "change" (the turning point, builds/fades). IMDb rates to one
+  decimal. Measured on 2026-11-28 over 5,344 consecutive-season gaps of
+  curated shows: median 0.16, 58% under 0.2 and 26% at 0.3 or more. So 0.2
+  separates a real difference from the typical wobble, and 0.3 marks the
+  biggest quarter.
 - Coverage on 2026-11-28: 1,342 pages get the multi-season analysis, 625 the
   single-season one, and 33 have no season that qualifies.
 
