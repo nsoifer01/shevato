@@ -2,7 +2,7 @@
 // it is an old URL whose show still has a page, reached by 301.
 //
 // The oracle is netlify.toml itself, read with Netlify's documented routing
-// rules and nothing from the generator: rules are tried in file order, the
+// rules (scripts/seo-rules.mjs `route`) and nothing from the generator: rules are tried in file order, the
 // first whose `from` matches wins, and an UNFORCED rule is skipped when a file
 // exists at the path (shadowing). www.shevato.com answers a 301 to the apex
 // (the domain alias), which is how the old www URLs reach these rules. The
@@ -17,29 +17,13 @@ import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { parseRedirects, route as routeUrl } from '../../scripts/seo-rules.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const require = createRequire(import.meta.url);
 const { main } = require('../../apps/rising-shows/scripts/build-show-pages.js');
 
-// Rules in file order (the same minimal reading as netlify-redirects.test.mjs,
-// which owns the inventory; only from/to/status/force matter for routing).
-const RULES = readFileSync(join(ROOT, 'netlify.toml'), 'utf8').split(/^(?=\[)/m)
-  .filter((s) => s.startsWith('[[redirects]]'))
-  .map((s) => {
-    const f = (k) => { const m = s.match(new RegExp(`^\\s*${k}\\s*=\\s*("([^"]*)"|\\S+)`, 'm')); return m ? (m[2] ?? m[1]) : undefined; };
-    return { from: f('from'), to: f('to'), status: Number(f('status') ?? 301), force: f('force') === 'true' };
-  });
-
-function match(from, path) {
-  const names = [];
-  const re = new RegExp('^' + from.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-    .replace(/:([A-Za-z_]+)/g, (_, n) => { names.push(n); return '([^/]+)'; })
-    .replace(/\*/g, () => { names.push('splat'); return '(.*)'; }) + '$');
-  const m = path.match(re);
-  if (!m) return null;
-  return Object.fromEntries(names.map((n, i) => [n, m[i + 1]]));
-}
+const RULES = parseRedirects(readFileSync(join(ROOT, 'netlify.toml'), 'utf8'));
 
 // The fixture app root stands in for /apps/rising-shows/; nothing is served
 // under /apps/rising-seasons/ at all.
@@ -50,22 +34,7 @@ function fileExists(appRoot, path) {
   return existsSync(join(appRoot, rel));
 }
 
-function route(appRoot, url) {
-  const hops = [];
-  let u = new URL(url);
-  for (let i = 0; i < 10; i++) {
-    if (u.hostname === 'www.shevato.com') { u = new URL(u.pathname, 'https://shevato.com'); hops.push(301); continue; }
-    const exists = fileExists(appRoot, u.pathname);
-    const rule = RULES.find((r) => match(r.from, u.pathname) && (r.force || !exists));
-    if (!rule) return { status: exists ? 200 : 404, path: u.pathname, hops };
-    if (rule.status !== 301) return { status: rule.status, path: u.pathname, hops };
-    const params = match(rule.from, u.pathname);
-    const to = rule.to.replace(/:([A-Za-z_]+)/g, (_, n) => params[n]);
-    u = new URL(to, 'https://shevato.com');
-    hops.push(301);
-  }
-  throw new Error(`redirect loop from ${url}`);
-}
+const route = (appRoot, url) => routeUrl(url, { rules: RULES, fileExists: (path) => fileExists(appRoot, path) });
 
 const season = (seriesId, title, votes) => ({
   seriesId, title, year: 2015, seasonYear: 2015, type: 'tvSeries', genres: ['Drama'], season: 1,

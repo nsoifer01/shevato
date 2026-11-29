@@ -42,74 +42,15 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { join, dirname, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseRobots, isDisallowed } from '../../scripts/seo-rules.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 // -- robots.txt parsing -------------------------------------------------------
-
-/**
- * The Allow/Disallow rules of one user-agent group.
- *
- * Grouping follows the spec: consecutive `User-agent` lines share the rules
- * that follow them, and a group ends at the next User-agent line after at
- * least one rule. Blank lines and `#` comments are ignored. Only the agents
- * asked for are returned, so a `Sitemap:` line outside any group is skipped.
- */
-export function parseRobots(text, agent = '*') {
-  const rules = [];
-  let agents = [];
-  let collecting = false;
-  let seenRule = false;
-
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.replace(/#.*$/, '').trim();
-    if (!line) continue;
-    const idx = line.indexOf(':');
-    if (idx === -1) continue;
-    const field = line.slice(0, idx).trim().toLowerCase();
-    const value = line.slice(idx + 1).trim();
-
-    if (field === 'user-agent') {
-      if (seenRule) { agents = []; seenRule = false; }
-      agents.push(value.toLowerCase());
-      collecting = agents.includes(agent.toLowerCase());
-      continue;
-    }
-    if (field !== 'allow' && field !== 'disallow') continue;
-    seenRule = true;
-    if (collecting && value) rules.push({ type: field, pattern: value });
-  }
-  return rules;
-}
-
-/**
- * True when `path` is blocked for a group, by Google's documented matching:
- * `*` matches any run of characters, a trailing `$` anchors the end, the
- * LONGEST matching pattern wins, and Allow beats Disallow on an exact tie.
- * An empty Disallow value means "nothing is disallowed" and never matches.
- */
-export function isDisallowed(path, rules) {
-  let best = null;
-  for (const rule of rules) {
-    if (!patternMatches(rule.pattern, path)) continue;
-    const weight = rule.pattern.replace(/\*/g, '').length;
-    if (best === null || weight > best.weight ||
-        (weight === best.weight && rule.type === 'allow')) {
-      best = { weight, type: rule.type };
-    }
-  }
-  return best !== null && best.type === 'disallow';
-}
-
-function patternMatches(pattern, path) {
-  const anchored = pattern.endsWith('$');
-  const body = anchored ? pattern.slice(0, -1) : pattern;
-  const source = body.split('*').map(escapeRegExp).join('[\\s\\S]*');
-  return new RegExp('^' + source + (anchored ? '$' : '')).test(path);
-}
-
-const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// parseRobots and isDisallowed live in scripts/seo-rules.mjs, shared with the
+// post-build SEO gate; re-exported here for any caller that imported them.
+export { parseRobots, isDisallowed };
 
 // -- Files under test ---------------------------------------------------------
 

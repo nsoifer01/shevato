@@ -34,6 +34,11 @@ name: scheduled
 #   future-clock ... the unit estate at future dates and at both ends of the
 #                    time zones, so a test tied to the real clock fails here
 #                    before it can hold a pull request.
+#   seo-live ....... the deployed site as Netlify serves it: robots.txt, the
+#                    sitemaps, status codes, redirects, X-Robots-Tag headers,
+#                    meta robots and canonicals for a page of every category
+#                    (scripts/seo-gate.mjs --live). The build-time gate sees
+#                    dist/, not Netlify's headers and routing; this sees them.
 #
 # Formerly three separate schedules (test.yml's coverage job on Wednesday,
 # arena-rules.yml on Tuesday, cross-browser.yml on Monday); one run means one
@@ -219,3 +224,14 @@ jobs:
           node --test --test-reporter=tap apps/fpl-planner/tests/player-identity.test.mjs \
             apps/fpl-planner/tests/train-dedupe.test.mjs | tee archive.tap
           grep -qx '# skipped 0' archive.tap || { echo "::error::an archive test skipped, so the download did not give it what it needs"; exit 1; }
+
+  seo-live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+      - name: SEO checks against production
+        run: node scripts/seo-gate.mjs --live https://shevato.com

@@ -43,12 +43,10 @@ const tracked = new Set(
     .toString('utf8').split('\0').filter(Boolean)
 );
 
-// Hubs that exist on production only after `npm run build:site` (same two
-// entries as tests/static/internal-links.test.mjs).
-const GENERATED_HUBS = new Set([
-  'apps/rising-shows/shows/index.html',
-  'apps/gym-tracker/exercises/index.html',
-]);
+// The two generated hubs (/apps/rising-shows/shows/, /apps/gym-tracker/exercises/)
+// are listed by their own generated sitemaps, not here: until 2026-11-28 they
+// were in both, with hand-frozen lastmods for pages rebuilt on every deploy.
+const GENERATED_HUBS = ['apps/rising-shows/shows/index.html', 'apps/gym-tracker/exercises/index.html'];
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -116,10 +114,7 @@ for (const loc of PAGE_LOCS) {
   test(`sitemap-pages.xml entry ${loc} names a real, indexable page whose canonical matches`, () => {
     assert.ok(loc.startsWith(ORIGIN), `loc must be absolute under ${ORIGIN}`);
     const file = pageFileForLoc(loc);
-    if (GENERATED_HUBS.has(file)) {
-      assert.ok(!tracked.has(file), `${file} is tracked now; drop it from GENERATED_HUBS`);
-      return; // generated at deploy, nothing on disk to cross-check
-    }
+    assert.ok(!GENERATED_HUBS.includes(file), `${file} is generated; its own sitemap lists it`);
     assert.ok(tracked.has(file), `${loc} maps to ${file}, which is not a git-tracked file`);
     const html = read(file);
     const canonical = (html.match(/<link\s+rel=["']canonical["']\s+href=["']([^"']+)["']/i) || [])[1];
