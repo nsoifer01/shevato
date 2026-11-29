@@ -98,7 +98,6 @@ function renderExerciseIndex(exercises, slugs, builtAt) {
       })
       .join('\n    ')}
 
-    <p class="index-footer">Last updated ${builtAt ? new Date(builtAt).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)}.</p>
   </main>
 
   ${renderMoreFooter()}

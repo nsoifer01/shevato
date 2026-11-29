@@ -64,6 +64,21 @@ test('renderExercisePage produces a valid HTML5 document', () => {
   assert.ok(!html.includes(LEGACY_SCROLL_TOP_TOKEN), 'no bespoke inline back-to-top markup or script must be emitted');
 });
 
+// The build date is not a content date: printing it as "Last updated" told
+// every visitor and crawler that all 515 pages changed on every deploy.
+test('no generated exercise page claims a "Last updated" build date', () => {
+  const builtAt = '2026-05-18T00:00:00.000Z';
+  const slugs = new Map(SAMPLE.map((e) => [e.id, `ex-${e.id}`]));
+  const pages = [
+    renderExercisePage({ exercise: SAMPLE[0], slug: 'archer-push-ups', related: [], builtAt }),
+    renderExerciseIndex(SAMPLE, slugs, builtAt),
+  ];
+  for (const html of pages) {
+    assert.doesNotMatch(html, /Last updated/i);
+    assert.ok(!html.includes('2026-05-18'), 'the build date is not printed anywhere');
+  }
+});
+
 test('renderExercisePage embeds canonical and ExerciseAction JSON-LD', () => {
   const html = renderExercisePage({ exercise: SAMPLE[0], slug: 'archer-push-ups', related: [], builtAt: '2026-05-18T00:00:00.000Z' });
   assert.ok(html.includes('<link rel="canonical" href="https://shevato.com/apps/gym-tracker/exercises/archer-push-ups/">'));

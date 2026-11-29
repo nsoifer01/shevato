@@ -135,7 +135,6 @@ ${jsonLd(buildExerciseSchema({ exercise, canonical, description }))}
 
     <section class="page-footer-meta">
       <p>Track this exercise (and 500+ others) in <a href="/apps/gym-tracker/">Gym Tracker</a>, a free installable app for logging workouts and tracking strength progress. No account needed.</p>
-      <p class="muted">Last updated ${builtAt ? new Date(builtAt).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)}.</p>
     </section>
   </main>
 

@@ -407,6 +407,15 @@
 # immediately. Not applied to /apps/gym-tracker/{js,css,data}/*, which pin
 # max-age=0 deliberately - see the block below, which is the reason this one
 # names /assets and /images explicitly rather than globbing the whole site.
+# The header and footer fragments main.js fetches. They answer 200 as HTML of
+# their own, so without this a crawler could index a 19-word "page". A
+# header, not a robots.txt Disallow: Google's renderer must still fetch them
+# (robots.txt, and tests/static/robots-references.test.mjs).
+[[headers]]
+  for = "/partials/*"
+  [headers.values]
+    X-Robots-Tag = "noindex"
+
 [[headers]]
   for = "/assets/*"
   [headers.values]
