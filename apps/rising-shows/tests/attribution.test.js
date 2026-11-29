@@ -34,3 +34,21 @@ test('pages that show streaming providers credit JustWatch', () => {
     assert.match(surfaces[name], /Streaming data powered by <a href="https:\/\/www\.justwatch\.com\/"/, name);
   }
 });
+
+// Owner decision 2026-11-29: describe the app accurately, and claim nothing
+// about ownership, liability or authorization. No ad, payment or affiliate
+// code exists in the app (checked when this line was written).
+test('every surface says what the app is: a free personal hobby project with no revenue', () => {
+  for (const [name, html] of Object.entries(surfaces)) {
+    const block = (html.match(/<div class="data-attribution">[\s\S]*?<\/div>/) || [''])[0];
+    assert.match(block, /<p class="hobby-note">Rising Shows is a free personal hobby project, with no advertising, subscriptions or direct revenue\.<\/p>/, name);
+  }
+});
+
+test('the app carries no advertising, payment or affiliate code that would make that line untrue', () => {
+  const files = ['js/app.js', 'js/kometa.js', 'index.html', 'kometa/index.html', 'scripts/render-show-page.js', 'scripts/render-footer.js'];
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(APP, f), 'utf8');
+    assert.doesNotMatch(src, /adsbygoogle|googlesyndication|doubleclick\.net|stripe\.com|paypal\.com|[?&](tag|ref|aff)=/i, f);
+  }
+});

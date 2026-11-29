@@ -303,6 +303,63 @@ Licensing status (2026-11-29): Rising Shows is a free hobby project and pays for
 no data (FINDINGS "Licensing"). Everything above meets TMDB's explicit caching
 term; it is not a licence.
 
+## Where the build data lives: the private release (from 2026-11-29)
+
+`data.json.gz` and `show-modal-extras.json.gz` are build-only: no page reads
+them, and the site never serves them (`scripts/build-publish-dir.mjs`
+`BUILD_ONLY_DATA`). They live on the `rising-shows-data` release of the PRIVATE
+repository `nsoifer01/rising-shows-data`, which has no workflows and GitHub
+Actions disabled. Read and write access uses one fine-grained token:
+
+| Where | Setting | Value |
+|---|---|---|
+| GitHub, nsoifer01/shevato, Actions secret | `RS_DATA_TOKEN` | fine-grained token: only `rising-shows-data`, Contents read and write |
+| GitHub, nsoifer01/shevato, Actions variable | `RS_DATA_REPO` | `nsoifer01/rising-shows-data` |
+| Netlify, project shevato, environment | `RS_DATA_TOKEN` | a fine-grained token: only `rising-shows-data`, Contents read-only |
+| Netlify, project shevato, environment | `RS_DATA_REPO` | `nsoifer01/rising-shows-data` |
+
+Without them, everything uses this repository's public release, as before.
+`fetch-data.js` reads a pin whose files are only on the public release from
+there, still digest-checked, until those assets are deleted. If a token expires
+or is revoked, the refresh run fails red and the Netlify build fails; production
+keeps serving its last good deploy, and nothing is charged.
+
+Private storage stops redistributing the dataset. It does NOT resolve IMDb's or
+TMDB's licensing restrictions on using or displaying the data (FINDINGS
+"Licensing").
+
+## Shutting Rising Shows down quickly
+
+If IMDb, TMDB or JustWatch changes its terms, withdraws permission or objects,
+do this in order. Steps 1 and 2 take effect within minutes and are reversible;
+steps 3 and 4 delete data and need the owner's decision.
+
+1. Stop fetching: `gh workflow disable refresh-rising-shows.yml` (no more IMDb
+   downloads or TMDB calls).
+2. Stop serving: put these forced rules at the TOP of `netlify.toml`'s
+   redirects, merge, and let the one production build (about a minute) deploy.
+   They are written for this purpose and have NOT been deployed: check them on a
+   DEV draft first.
+   ```toml
+   [[redirects]]
+     from = "/apps/rising-shows/*"
+     to = "/404.html"
+     status = 410
+     force = true
+   [[redirects]]
+     from = "/apps/rising-seasons/*"
+     to = "/404.html"
+     status = 410
+     force = true
+   ```
+   That covers the Finder, the data files, every show page and hub, and the
+   Kometa builder. The source code stays in the repository.
+3. Remove stored copies: delete the private and public release assets, and
+   any retained Netlify deploys that still serve the data (FINDINGS
+   "Licensing", the exposure inventory).
+4. Remove the app from the listing surfaces (the reverse of "Adding a new app"
+   in the root README), and update the SEO gate's policy in the same change.
+
 ## `changelog.json`
 
 A second build artifact, `apps/rising-shows/changelog.json`, holds a

@@ -85,6 +85,9 @@ jobs:
       # tests skip, and the coverage run read 16 skips to the unit job's 7.
       - name: Rising Shows dataset
         uses: ./.github/actions/rising-shows-dataset
+        with:
+          data-token: ${{ secrets.RS_DATA_TOKEN }}
+          data-repo: ${{ vars.RS_DATA_REPO }}
       - name: Coverage (share ${{ matrix.shard }})
         run: node tests/coverage/run.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }}
       # On a failure too: the verdict below reports which tests failed.
@@ -198,6 +201,9 @@ jobs:
           node-version-file: '.nvmrc'
       - name: Rising Shows dataset
         uses: ./.github/actions/rising-shows-dataset
+        with:
+          data-token: ${{ secrets.RS_DATA_TOKEN }}
+          data-repo: ${{ vars.RS_DATA_REPO }}
       - name: Unit estate at this date and zone
         env:
           TZ: ${{ matrix.tz }}
