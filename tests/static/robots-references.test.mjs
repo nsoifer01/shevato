@@ -49,8 +49,7 @@ const read = (rel) => readFileSync(join(REPO_ROOT, rel), 'utf8');
 
 // -- robots.txt parsing -------------------------------------------------------
 // parseRobots and isDisallowed live in scripts/seo-rules.mjs, shared with the
-// post-build SEO gate; re-exported here for any caller that imported them.
-export { parseRobots, isDisallowed };
+// post-build SEO gate.
 
 // -- Files under test ---------------------------------------------------------
 

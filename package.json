@@ -15,7 +15,6 @@
     "test:coverage": "node tests/coverage/run.mjs",
     "test:cross-browser": "node --test \"tests/cross-browser/**/*.test.*\"",
     "test:static": "node --test \"tests/static/**/*.test.*\"",
-    "seo:gate": "node scripts/seo-gate.mjs",
     "seo:live": "node scripts/seo-gate.mjs --live https://shevato.com",
     "test:all": "npm run lint && npm test && npm run test:browser",
     "test:trip-planner:e2e": "node --experimental-websocket tests/browser/run.mjs --only=trip-planner",
