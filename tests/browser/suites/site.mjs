@@ -106,6 +106,15 @@ export async function run({ base, cdpPort }) {
       };})()`);
   };
   for (const [path, clean] of rendered) {
+    // The show page is generated (CI builds it with --only=tt0903747). Missing
+    // locally, it is a precondition skip with the reason, which run.mjs turns
+    // into a failure on CI, not four misleading failures against the 404 page.
+    if (path.includes('/shows/') && (await fetch(`${base}${path}`)).status !== 200) {
+      for (const what of ['rendered robots is indexable', 'rendered canonical is the clean URL', 'mobile and desktop carry the same robots, canonical and h1', 'mobile DOM keeps the main content']) {
+        R.push({ name: `${clean}: ${what}`, pass: true, skipped: true, detail: 'show page not built: node apps/rising-shows/scripts/build-show-pages.js --only=tt0903747' });
+      }
+      continue;
+    }
     await setViewport(s, 1280, 900);
     const desk = await snapshot(path);
     await setViewport(s, 390, 844, true);
