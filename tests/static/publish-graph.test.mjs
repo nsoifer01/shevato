@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, resolve, relative, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isPublished, publishedFiles, ROOT_FILES } from '../../scripts/build-publish-dir.mjs';
+import { isPublished, publishedFiles, ROOT_FILES, BUILD_ONLY_DATA } from '../../scripts/build-publish-dir.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const published = new Set(await publishedFiles());
@@ -231,4 +231,30 @@ test('robots.txt still describes the tree that actually ships', () => {
   const robots = readFileSync(join(REPO_ROOT, 'robots.txt'), 'utf8');
   assert.equal(/Netlify publishes the whole tracked tree/.test(robots), false,
     'robots.txt must not claim the deploy publishes the whole tree any more');
+});
+
+// Rising Shows' build datasets hold the whole IMDb + TMDB dataset. Pages read
+// smaller purpose-built files, so the full ones stay build-only (2026-11-29).
+test('Rising Shows build-only data is never published, and no published page asks for it', () => {
+  for (const p of [...BUILD_ONLY_DATA, 'apps/rising-shows/data/title.ratings.tsv.gz', 'apps/rising-shows/data/title.episode.tsv']) {
+    assert.equal(isPublished(p), false, `${p} is build-only`);
+  }
+  for (const p of ['apps/rising-shows/shows-index.json', 'apps/rising-shows/data/detail/tt0903747.json', 'apps/rising-shows/data/kometa-index.json', 'apps/rising-shows/changelog.json', 'apps/rising-shows/tmdb-age.json']) {
+    assert.equal(isPublished(p), true, `${p} is what pages and the weekly check read`);
+  }
+  // A browser fetch of a build-only file would 404 in production.
+  const names = BUILD_ONLY_DATA.map((p) => p.split('/').pop());
+  const offenders = [];
+  for (const file of ['apps/rising-shows/js/app.js', 'apps/rising-shows/js/kometa.js', 'apps/rising-shows/index.html']) {
+    const src = readFileSync(join(REPO_ROOT, file), 'utf8');
+    for (const m of src.matchAll(/fetch\(\s*[`'"]([^`'"]+)[`'"]/g)) {
+      const name = m[1].split('?')[0].split('/').pop();
+      if (names.includes(name) && name !== 'show-modal-extras.json') offenders.push(`${file}: fetch('${m[1]}')`);
+    }
+  }
+  assert.deepEqual(offenders, []);
+  // The one exception is the modal-extras fallback for a build without merged
+  // extras; production's index sets extrasInDetail, so it is never reached.
+  const app = readFileSync(join(REPO_ROOT, 'apps/rising-shows/js/app.js'), 'utf8');
+  assert.match(app, /function loadExtrasOnce\(\) \{\s*if \(dataset && dataset\.extrasInDetail\) return;/);
 });

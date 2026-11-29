@@ -296,7 +296,7 @@ test('a cache with only the raw download splits it instead of re-downloading', (
 test('an empty tree downloads and splits', () => {
   const { calls } = runPrepare({});
   assert.equal(calls.length, 2, `expected fetch then split, got: ${calls.join(' | ')}`);
-  assert.match(calls[0], /fetch:rising-shows-data -- --not-for-publication/, 'tests are not a deploy: the TMDB age check is skipped explicitly');
+  assert.match(calls[0], /fetch:rising-shows-data/);
   assert.match(calls[1], /build:rising-shows:split/);
 });
 

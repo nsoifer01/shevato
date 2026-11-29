@@ -191,7 +191,7 @@ const seasonOf = (data, seriesId, season) => data.matches
 test('build-data: data.json carries the documented header plus one record per surviving season', () => {
   assert.deepEqual(
     Object.keys(BUILD.data).sort(),
-    ['builtAt', 'contentHash', 'count', 'genres', 'languages', 'matches', 'minEpisodes', 'minVotes', 'providers', 'shapeCounts', 'tmdbOldestFetchedAt'],
+    ['builtAt', 'contentHash', 'count', 'genres', 'languages', 'matches', 'minEpisodes', 'minVotes', 'providers', 'shapeCounts', 'tmdbFetchedAt', 'tmdbOldestFetchedAt'],
   );
   assert.ok(!Number.isNaN(Date.parse(BUILD.data.builtAt)), `builtAt should be ISO, got ${BUILD.data.builtAt}`);
   // README documents 3 and 5 as the defaults; they are also stamped into the
@@ -458,6 +458,8 @@ test('build-data: a TMDB entry past its expiry is never published, and the data 
   assert.doesNotMatch(JSON.stringify(built.extras) + JSON.stringify(built.data), /Stale overview|stale\.jpg|"Old"/);
   assert.match(built.stdout, /Left out 1 TMDB entries past their expiry/);
   assert.equal(built.data.tmdbOldestFetchedAt, TMDB_CACHE.tt100.fetchedAt, 'the expired entry does not count');
+  // Each published show's date, so every build can drop it when it expires.
+  assert.deepEqual(built.data.tmdbFetchedAt, { tt100: TMDB_CACHE.tt100.fetchedAt });
   assert.equal(runBuild().data.tmdbOldestFetchedAt, null, 'no TMDB cache, no TMDB data');
   // The refresh workflow reads it from data.json's first 512 bytes for the pin.
   assert.deepEqual(Object.keys(built.data).slice(0, 3), ['builtAt', 'contentHash', 'tmdbOldestFetchedAt']);

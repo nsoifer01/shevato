@@ -186,36 +186,17 @@ test('live mode reads status, headers and directives as served, and names each f
     '/home.html': [301, '', { location: '/home' }],
     '/': [301, '', { location: '/home' }],
     '/apps/rising-seasons/': [301, '', { location: '/apps/rising-shows/' }],
-    '/apps/rising-shows/data-release.json': [200, JSON.stringify({ releaseId: 'r1', tmdbOldestFetchedAt: '2026-11-01T00:00:00Z', assets: {} })],
   };
   for (const p of ['/home', '/apps', '/work', '/about', '/contact', '/privacy', '/moadon-alef', '/apps/arena/']) pages[p] = [200, page(p)];
   const fake = (served) => async (url) => {
     const [status, body, headers = {}] = served[new URL(url).pathname] || [404, ''];
     return { status, text: async () => body, headers: { get: (k) => headers[k.toLowerCase()] ?? null } };
   };
-  const NOW = () => Date.parse('2026-12-01T00:00:00Z');
-  assert.deepEqual((await checkLive(SITE, { fetchImpl: fake(pages), nowMs: NOW })).errors, []);
+  assert.deepEqual((await checkLive(SITE, { fetchImpl: fake(pages) })).errors, []);
   const broken = { ...pages, '/about': [200, page('/about', { robots: 'noindex' })], '/partials/header.html': [200, ''] };
-  const { errors } = await checkLive(SITE, { fetchImpl: fake(broken), nowMs: NOW });
+  const { errors } = await checkLive(SITE, { fetchImpl: fake(broken) });
   assert.ok(errors.some((e) => /^\/about: noindex/.test(e)), errors.join('\n'));
   assert.ok(errors.some((e) => /partials\/header\.html: expected 200 with X-Robots-Tag noindex/.test(e)), errors.join('\n'));
-});
-
-test('live mode fails when production serves TMDB data past its expiry, or cannot show its age', async () => {
-  // The same rule as a deploy (fetch-data.js): 165 days, 6 months at most.
-  const pin = (extra) => JSON.stringify({ releaseId: 'r1', assets: {}, ...extra });
-  const tmdbErrors = async (body, now) => (await checkLive(SITE, {
-    fetchImpl: async (url) => {
-      const ok = new URL(url).pathname === '/apps/rising-shows/data-release.json';
-      return { status: ok ? 200 : 404, text: async () => (ok ? body : ''), headers: { get: () => null } };
-    },
-    nowMs: () => Date.parse(now),
-  })).errors.filter((e) => /TMDB|data-release/.test(e));
-  assert.deepEqual(await tmdbErrors(pin({ tmdbOldestFetchedAt: '2026-10-01T00:00:00Z' }), '2027-03-14T23:00:00Z'), [], 'day 164 passes');
-  assert.match((await tmdbErrors(pin({ tmdbOldestFetchedAt: '2026-10-01T00:00:00Z' }), '2027-03-15T00:00:00Z')).join(), /TMDB data age: .*165\+ days/, 'day 165 fails');
-  assert.match((await tmdbErrors(pin({}), '2026-12-01T00:00:00Z')).join(), /predates TMDB age tracking/);
-  assert.match((await tmdbErrors('not json', '2026-12-01T00:00:00Z')).join(), /data-release\.json: 200, or not JSON/);
-  assert.deepEqual(await tmdbErrors(pin({ tmdbOldestFetchedAt: null }), '2026-12-01T00:00:00Z'), [], 'no TMDB data at all is nothing to expire');
 });
 
 test('the real netlify.toml keeps the /partials/* noindex header', () => {

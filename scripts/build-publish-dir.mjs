@@ -73,6 +73,14 @@ export const ROOT_FILES = [
 export const ROOT_DIRS = ['apps', 'assets', 'images', 'partials', 'sync-system'];
 
 // Paths (repo-relative, forward slashes) that never ship.
+export const BUILD_ONLY_DATA = [
+  'apps/rising-shows/data.json',
+  'apps/rising-shows/data-index.json',
+  'apps/rising-shows/data/show-modal-extras.json',
+  'apps/rising-shows/data/tmdb-cache.json',
+  'apps/rising-shows/data-release.json',
+];
+
 export const DENY = [
   /(^|\/)node_modules(\/|$)/,
   /(^|\/)\.git(\/|$)/,
@@ -98,6 +106,13 @@ export const DENY = [
   // existed. A manifest names dependencies, scripts and internal paths, and
   // no page fetches one.
   /(^|\/)package(-lock)?\.json$/,
+  // Rising Shows' build-only data (2026-11-29). No page reads them: the Finder
+  // boots on shows-index.json and opens data/detail/<id>.json per show, the
+  // Kometa builder reads data/kometa-index.json. Serving them published the
+  // whole IMDb + TMDB dataset for download (84 + 36 + 70 MB), and a local build
+  // would also have published the TMDB cache and IMDb's raw dumps.
+  ...BUILD_ONLY_DATA.map((p) => new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
+  /^apps\/rising-shows\/data\/[^/]+\.tsv(\.gz)?$/,
 ];
 
 // Exceptions to DENY, matched first. LITERAL PATHS rather than patterns, so

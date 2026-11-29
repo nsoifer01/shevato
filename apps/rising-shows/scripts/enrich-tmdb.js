@@ -24,12 +24,12 @@ const TOKEN = process.env.TMDB_TOKEN || process.env.TMDB_BEARER_TOKEN;
 // down to ~35ms (28/sec) stay comfortably below TMDB's limit.
 const REQUEST_INTERVAL_MS = parseInt(process.env.TMDB_INTERVAL_MS, 10) || 100;
 // Refreshes per run. Every entry in today's cache dates from the 2026-10-01
-// rebuild, so all ~35k reach REFRESH_AFTER_DAYS together; at 1,200 a run they
-// are done in 30 days, inside the 45-day window before EXPIRE_AFTER_DAYS: about
-// 6 requests a show (find, TVDB id, cast, ~1.9 seasons, providers), so ~7,000
-// requests and ~14 minutes a run at the 8.4 requests/s run 46158671873 logged.
-// Later refreshes fall on spread-out days.
-const REFRESH_BUDGET = /^\d+$/.test(process.env.TMDB_REFRESH_BUDGET || '') ? Number(process.env.TMDB_REFRESH_BUDGET) : 1200;
+// rebuild, so all ~35.7k reach REFRESH_AFTER_DAYS (120) together; at 1,500 a run
+// they are done in 24 days, inside the 37 before EXPIRE_AFTER_DAYS (157). About
+// 6 requests a show (find, TVDB id, cast, ~1.9 seasons, providers): ~9,000
+// requests, ~18 minutes a run at the 8.4 requests/s run 46158671873 logged, a
+// fifth of TMDB's ~40/s. Later refreshes fall on spread-out days.
+const REFRESH_BUDGET = /^\d+$/.test(process.env.TMDB_REFRESH_BUDGET || '') ? Number(process.env.TMDB_REFRESH_BUDGET) : 1500;
 const {
   REFRESH_AFTER_DAYS, EXPIRE_AFTER_DAYS, purgeExpired, refreshQueue,
 } = require('./tmdb-freshness.js');

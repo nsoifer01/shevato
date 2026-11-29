@@ -160,9 +160,9 @@ test('the refresh budget caps a run, oldest first', () => {
   assert.equal(cache.tt3.overview, 'old 3', 'the budget held the other back');
 });
 
-test('a row past 165 days is purged before anything else, then fetched again as new', () => {
+test('a row past 157 days is purged before anything else, then fetched again as new', () => {
   const now = '2026-11-28T00:00:00.000Z';
-  // 2026-06-01 is 180 days before `now`; tt9 is no longer in the data at all.
+  // 2026-06-01 is 180 days before `now`, past 157; tt9 is no longer in the data at all.
   const { cache } = runEnrich({
     cache: { tt5: complete(5, '2026-06-01T00:00:00.000Z'), tt9: complete(9, '2026-06-01T00:00:00.000Z') },
     seriesIds: ['tt5'], now, env: { TMDB_REFRESH_BUDGET: '0' },

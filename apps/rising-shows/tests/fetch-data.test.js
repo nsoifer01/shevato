@@ -33,7 +33,7 @@ const execFileAsync = promisify(execFile);
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'fetch-data.js');
 const APP_DIR = path.join(__dirname, '..');
-const { immutableName, tmdbAgeProblem } = require(SCRIPT);
+const { immutableName } = require(SCRIPT);
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
@@ -73,7 +73,6 @@ async function withFakeRelease(t, { assets, manifest, seed = {} }) {
   );
   assert.ok(src.includes(base), 'the release base was repointed');
   fs.writeFileSync(path.join(dir, 'scripts', 'fetch-data.js'), src);
-  fs.copyFileSync(path.join(APP_DIR, 'scripts', 'tmdb-freshness.js'), path.join(dir, 'scripts', 'tmdb-freshness.js'));
   if (manifest) {
     fs.writeFileSync(path.join(dir, 'data-release.json'), JSON.stringify(manifest, null, 2));
   }
@@ -122,8 +121,6 @@ function releaseWithPin(overrides = {}) {
     manifest: {
       releaseId: id,
       builtAt: '2026-09-07T12:00:00Z',
-      // Fetched at test time: inside TMDB's 6-month limit whatever the date.
-      tmdbOldestFetchedAt: new Date().toISOString(),
       assets: {
         'data.json.gz': { sha256: sha256(dataGz), bytes: dataGz.length },
         'show-modal-extras.json.gz': { sha256: sha256(extrasGz), bytes: extrasGz.length },
@@ -263,27 +260,100 @@ test('F13: the committed manifest, when present, has the shape the script expect
   }
 });
 
-// TMDB's API terms: no caching "for longer than 6 months" (tmdb-freshness.js).
-test('a deploy of TMDB data past its expiry, or of unknown age, is refused', () => {
-  const now = Date.parse('2027-03-15T00:00:00Z');
-  const pin = (extra) => ({ releaseId: 'r1', assets: {}, ...extra });
-  // 2026-10-01 + 165 days = 2027-03-15.
-  assert.equal(tmdbAgeProblem(pin({ tmdbOldestFetchedAt: '2026-10-01T00:00:01Z' }), now), null);
-  assert.match(tmdbAgeProblem(pin({ tmdbOldestFetchedAt: '2026-10-01T00:00:00Z' }), now), /165\+ days ago/);
-  assert.match(tmdbAgeProblem(pin({}), now), /predates TMDB age tracking/);
-  assert.equal(tmdbAgeProblem(pin({ tmdbOldestFetchedAt: null }), now), null, 'no TMDB data');
-  assert.equal(tmdbAgeProblem(null, now), null, 'no pin: the rolling fallback, which says so itself');
+// --- the private release (RS_DATA_TOKEN + RS_DATA_REPO), 2026-11-29 ----------
+//
+// The build data may live on a PRIVATE repository's release. Two local servers
+// stand in for api.github.com and the storage host it redirects asset
+// downloads to (a different origin, as on GitHub).
+async function withPrivateRelease(t, { assets, manifest, publicAssets = {} }) {
+  const http = require('node:http');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rs-fetch-private-'));
+  fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'data-release.json'), JSON.stringify(manifest));
+  const seen = { api: [], storage: [] };
+  const storage = http.createServer((req, res) => {
+    seen.storage.push({ url: req.url, auth: req.headers.authorization || null });
+    const pub = req.url.startsWith('/public/');
+    const name = decodeURIComponent(req.url.slice(pub ? 8 : 1));
+    const body = pub ? publicAssets[name] : assets[name];
+    if (!body) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200); res.end(body);
+  });
+  await new Promise((r) => storage.listen(0, '127.0.0.1', r));
+  const storageBase = `http://127.0.0.1:${storage.address().port}`;
+  // The public release, repointed at the stand-in storage host's /public/.
+  const src = fs.readFileSync(SCRIPT, 'utf8').replace(/const RELEASE_BASE =\n\s*'[^']*';/, `const RELEASE_BASE = ${JSON.stringify(`${storageBase}/public`)};`);
+  assert.ok(src.includes(`${storageBase}/public`));
+  fs.writeFileSync(path.join(dir, 'scripts', 'fetch-data.js'), src);
+  const api = http.createServer((req, res) => {
+    seen.api.push({ url: req.url, auth: req.headers.authorization || null, accept: req.headers.accept });
+    const base = `http://localhost:${api.address().port}`;
+    if (req.headers.authorization !== 'Bearer s3cret') { res.writeHead(404); res.end('{}'); return; }
+    if (req.url === '/repos/owner/private-data/releases/tags/rising-shows-data') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ assets: Object.keys(assets).map((name, i) => ({ name, url: `${base}/repos/owner/private-data/releases/assets/${i}` })) }));
+      return;
+    }
+    const m = req.url.match(/\/releases\/assets\/(\d+)$/);
+    if (m && req.headers.accept === 'application/octet-stream') {
+      res.writeHead(302, { location: `${storageBase}/${encodeURIComponent(Object.keys(assets)[Number(m[1])])}` });
+      res.end();
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((r) => api.listen(0, '127.0.0.1', r));
+  t.after(() => { api.close(); storage.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const run = async (env) => {
+    try {
+      const { stdout, stderr } = await execFileAsync(process.execPath, [path.join(dir, 'scripts', 'fetch-data.js')], {
+        encoding: 'utf8', env: { ...process.env, RS_DATA_API: `http://localhost:${api.address().port}`, ...env },
+      });
+      return { ok: true, out: stdout + stderr };
+    } catch (err) {
+      return { ok: false, out: String(err.stdout || '') + String(err.stderr || '') };
+    }
+  };
+  return { dir, run, seen, read: (rel) => fs.readFileSync(path.join(dir, rel), 'utf8') };
+}
+
+test('with RS_DATA_TOKEN the pinned pair comes from the private release, verified, and the token never reaches the storage host', async (t) => {
+  const rel = releaseWithPin();
+  const h = await withPrivateRelease(t, { assets: rel.assets, manifest: rel.manifest });
+  const r = await h.run({ RS_DATA_TOKEN: 's3cret', RS_DATA_REPO: 'owner/private-data' });
+  assert.ok(r.ok, r.out);
+  assert.equal(h.read('data.json'), DATA);
+  assert.equal(h.read('data/show-modal-extras.json'), EXTRAS);
+  assert.equal(h.seen.api.filter((x) => /releases\/tags/.test(x.url)).length, 1, 'the asset list is read once');
+  assert.ok(h.seen.api.every((x) => x.auth === 'Bearer s3cret'));
+  assert.deepEqual(h.seen.storage.map((x) => decodeURIComponent(x.url.slice(1))), [
+    immutableName('data.json.gz', rel.id), immutableName('show-modal-extras.json.gz', rel.id),
+  ]);
+  assert.ok(h.seen.storage.every((x) => x.auth === null), 'Authorization is dropped on the cross-origin redirect');
+  assert.match(r.out, /owner\/private-data \(private\)/);
 });
 
-test('the script stops before downloading an expired pin, unless told it is not for publication', async (t) => {
-  const rel = releaseWithPin({ manifest: { tmdbOldestFetchedAt: '2000-01-01T00:00:00Z' } });
-  const h = await withFakeRelease(t, { assets: rel.assets, manifest: rel.manifest });
-  const r = await h.run();
-  assert.equal(r.ok, false);
-  assert.match(r.out, /FAILED: release .* holds TMDB data fetched 2000-01-01/);
-  assert.deepEqual(h.requests, [], 'nothing was downloaded');
-  const tests = await h.run(['--not-for-publication']);
-  assert.ok(tests.ok, tests.out);
-  assert.match(tests.out, /not for publication, so proceeding/);
+test('the private release still refuses a digest mismatch, a token it rejects, and a token without a repo', async (t) => {
+  const rel = releaseWithPin();
+  rel.manifest.assets['data.json.gz'].sha256 = 'f'.repeat(64);
+  const h = await withPrivateRelease(t, { assets: rel.assets, manifest: rel.manifest });
+  const bad = await h.run({ RS_DATA_TOKEN: 's3cret', RS_DATA_REPO: 'owner/private-data' });
+  assert.equal(bad.ok, false);
+  assert.match(bad.out, /does not match the committed release manifest/);
+  const denied = await h.run({ RS_DATA_TOKEN: 'wrong', RS_DATA_REPO: 'owner/private-data' });
+  assert.equal(denied.ok, false);
+  assert.match(denied.out, /no rising-shows-data release on owner\/private-data \(or the token cannot read it\)/);
+  const norepo = await h.run({ RS_DATA_TOKEN: 's3cret', RS_DATA_REPO: '' });
+  assert.equal(norepo.ok, false);
+  assert.match(norepo.out, /RS_DATA_REPO \(owner\/name\) is not/);
+});
+
+test('a pin whose assets are only on the public release (before the move, or a rollback) still builds, verified', async (t) => {
+  const rel = releaseWithPin();
+  const h = await withPrivateRelease(t, { assets: {}, publicAssets: rel.assets, manifest: rel.manifest });
+  const r = await h.run({ RS_DATA_TOKEN: 's3cret', RS_DATA_REPO: 'owner/private-data' });
+  assert.ok(r.ok, r.out);
   assert.equal(h.read('data.json'), DATA);
+  assert.ok(h.seen.storage.every((x) => x.url.startsWith('/public/') && x.auth === null), 'the token is never sent to the public release');
 });

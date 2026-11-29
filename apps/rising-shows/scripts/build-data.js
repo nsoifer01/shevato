@@ -34,7 +34,7 @@ const { findMatches } = require('./match.js');
 // Provider brand normalization is shared with the static show pages (and the
 // browser app's mainstream list) so no surface can spell a service differently.
 const { normalizeProvider } = require('./providers-lib.js');
-const { isExpired, oldestFetchedAt } = require('./tmdb-freshness.js');
+const { isExpired, holdsContent, fetchedAtOf, oldestOf, languageAndProviderCounts } = require('./tmdb-freshness.js');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const OUT_FILE = path.join(__dirname, '..', 'data.json');
@@ -282,7 +282,9 @@ function loadTmdbCache() {
   // months of caching). enrich-tmdb.js purges such entries; this is the second
   // guard, for a cache that was not refreshed.
   const tmdb = loadTmdbCache();
-  let tmdbOldestFetchedAt = null;
+  // { seriesId: fetchedAt } for every show whose TMDB data is published, so a
+  // build can drop each one when it expires (enforce-tmdb-expiry.js).
+  const tmdbFetchedAt = {};
   if (tmdb) {
     let enriched = 0;
     let expired = 0;
@@ -291,7 +293,9 @@ function loadTmdbCache() {
       if (isExpired(tmdb[id], nowMs)) { delete tmdb[id]; expired++; }
     }
     if (expired) console.log(`Left out ${expired.toLocaleString()} TMDB entries past their expiry`);
-    tmdbOldestFetchedAt = oldestFetchedAt(tmdb, [...new Set(matches.map((m) => m.seriesId))]);
+    for (const m of matches) {
+      if (holdsContent(tmdb[m.seriesId])) tmdbFetchedAt[m.seriesId] = fetchedAtOf(tmdb[m.seriesId]);
+    }
     for (const m of matches) {
       const t = tmdb[m.seriesId];
       if (t) {
@@ -342,36 +346,10 @@ function loadTmdbCache() {
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({ name, count }));
 
-  // Same for languages — counted per unique series (not per season) so a
-  // long-running English show doesn't dominate the chip count by virtue of
-  // having more seasons than a foreign-language show.
-  const languageCounts = new Map();
-  const seenSeries = new Set();
-  for (const m of matches) {
-    if (seenSeries.has(m.seriesId)) continue;
-    seenSeries.add(m.seriesId);
-    if (!m.language) continue;
-    languageCounts.set(m.language, (languageCounts.get(m.language) || 0) + 1);
-  }
-  const languages = [...languageCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([code, count]) => ({ code, count }));
-
-  // Same: providers counted per unique series. A series streamed on Netflix +
-  // Hulu contributes one count to each. Skip series with no provider info.
-  const providerCounts = new Map();
-  const seenForProviders = new Set();
-  for (const m of matches) {
-    if (seenForProviders.has(m.seriesId)) continue;
-    seenForProviders.add(m.seriesId);
-    if (!m.providers) continue;
-    for (const p of m.providers) {
-      providerCounts.set(p, (providerCounts.get(p) || 0) + 1);
-    }
-  }
-  const providers = [...providerCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([name, count]) => ({ name, count }));
+  // Languages and providers, counted per unique series (not per season) so a
+  // long-running show doesn't dominate a chip by having more seasons. Shared
+  // with enforce-tmdb-expiry.js, which recounts after dropping expired shows.
+  const { languages, providers } = languageAndProviderCounts(matches);
 
   // Split modal-only enrichment out into a side-file so data.json stays under
   // GitHub's 100 MB file-size cap. The browser app fetches both files in
@@ -428,7 +406,7 @@ function loadTmdbCache() {
     // The oldest TMDB fetch this data holds (tmdb-freshness.js). Hashed with the
     // rest, so a refresh that moves it publishes again; fetch-data.js and the
     // weekly production check read it from the release pin.
-    tmdbOldestFetchedAt,
+    tmdbOldestFetchedAt: oldestOf(tmdbFetchedAt),
     minEpisodes: MIN_EPISODES,
     minVotes: MIN_VOTES,
     count: matches.length,
@@ -437,6 +415,7 @@ function loadTmdbCache() {
     languages,
     providers,
     matches,
+    tmdbFetchedAt,
   };
   const contentJson = JSON.stringify(content);
   const contentHash = crypto.createHash('sha256').update(contentJson).digest('hex').slice(0, 16);
