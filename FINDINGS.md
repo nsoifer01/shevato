@@ -34,9 +34,6 @@ find the same candidates:
   so are "unreferenced" by construction.
 - `scripts/indexnow-submit.mjs` and the `<32-hex>.txt` key beside it are
   deliberately hand-run and wired into no script.
-- `apps/rising-shows/data/season-overviews.json` (4.5 MB) is a tracked one-off
-  snapshot that `build-data.js` still consumes for seasons the daily TMDB cache
-  leaves empty.
 
 The accretion is entirely in the gitignored working tree, and it is fast.
 **78,881 screenshots over 3.0 GB in 52 round directories** going back to

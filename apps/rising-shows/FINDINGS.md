@@ -135,7 +135,7 @@ dashed bridges work from episode numbers and appear immediately).
 ## Season analysis, hub evidence and recommendations (2026-11-28)
 
 **Why.** A show page's main text was other sites' data: TMDB's overview (1,994
-of 2,000 pages), TMDB cast and episode titles, IMDb ratings and votes. The
+of 2,000 pages), TMDB cast, IMDb episode titles, ratings and votes. The
 original part was a trajectory label and one sentence. Google's helpful-content
 guide names "automatically generating pages from feeds" as "little to no
 effort". The fix is what a viewer actually asks, computed from ratings the page
@@ -217,9 +217,9 @@ Where the data comes from, and where it is published:
 
 | Source | What | Where it goes |
 | --- | --- | --- |
-| IMDb non-commercial datasets (`datasets.imdbws.com`, `refresh-rising-shows.yml`) | titles, years, genres, `isAdult`, episode/season numbers, every rating and vote count | `data.json` on the PUBLIC repo's `rising-shows-data` release (anyone can download it); `data-index.json` (35.8 MB), `shows-index.json` (17.2 MB), `data/kometa-index.json` (10.5 MB), `data/detail/*.json` served on the site; the 2,000 show pages, hubs and A-Z pages; the derived season analysis |
-| TMDB API (`enrich-tmdb.js`, `enrich-providers.js`) | overviews, poster paths, cast, episode titles, season overviews, TMDB ids | the same release and site JSON; show pages and the app; images hotlinked from `image.tmdb.org`, never stored |
-| TMDB season overviews (`fetch-season-overviews.js`, no workflow since 2026-07-04) | per-season overview text | `apps/rising-shows/data/season-overviews.json`, 4.6 MB, TRACKED IN GIT since 2026-05-22 (045dfebf), served at `/apps/rising-shows/data/season-overviews.json`, and kept forever in git history |
+| IMDb non-commercial datasets (`datasets.imdbws.com`, `refresh-rising-shows.yml`) | titles (series AND episode titles), years, genres, `isAdult`, episode runtimes, episode/season numbers, every rating and vote count | `data.json` on the PUBLIC repo's `rising-shows-data` release (anyone can download it); `data-index.json` (35.8 MB), `shows-index.json` (17.2 MB), `data/kometa-index.json` (10.5 MB), `data/detail/*.json` served on the site; the 2,000 show pages, hubs and A-Z pages; the derived season analysis |
+| TMDB API (`enrich-tmdb.js`, `enrich-providers.js`) | overviews, poster paths, cast, season overviews, original language, TMDB and TVDB ids (episode titles are IMDb's, from `title.basics`) | the same release and site JSON; show pages and the app; images hotlinked from `image.tmdb.org`, never stored |
+| TMDB season overviews (retired `fetch-season-overviews.js`) | per-season overview text | `data/season-overviews.json`, a 2026-05-22 snapshot (045dfebf), served until PR #694 removed it from the tree and the build on 2026-11-28; still in git history and in every earlier release asset and Netlify deploy |
 | JustWatch via TMDB watch providers | US streaming providers | show pages and the app |
 
 What the terms say, verbatim (official pages read 2026-11-28), and what follows:
@@ -229,25 +229,72 @@ What the terms say, verbatim (official pages read 2026-11-28), and what follows:
   - FACT from the text: Rising Shows publishes an online database of 35,641 series' ratings, as site JSON, a public download and 2,000 pages. That is what the clause names, whatever the site's commercial status.
   - The derived numbers (season averages, analysis) are altered or repurposed IMDb data, which the same clause names.
   - No written IMDb permission is recorded anywhere in the repo. The footer's "Information courtesy of IMDb (https://www.imdb.com). Used with permission." is IMDb's prescribed attribution for licensed use. "Used with permission" is accurate only if such permission exists.
-  - Commercial licensing exists ("IMDb Ratings", "IMDb Essential Metadata", via AWS Data Exchange, "Contact Us", imdb-licensing-support@imdb.com). No price is published.
+  - Commercial licensing is sold through AWS Data Exchange on 12-month contracts, each "Final price subject to specific licensed use case":
+    - IMDb Ratings for Movies/TV/OTT (bulk), $50,000. Its listing mentions TV titles and vote counts but not episodes, and its standard licence requires IMDb branding linked to title pages.
+    - Essential Metadata (bulk), $150,000.
+    - The API, $400,000.
+    - Entertainment Data & Insights (API, pilot beta), custom pricing: "Title Episodes" in its base plan, ratings as an add-on.
+  - Whether any of them covers episode ratings, public display or redistribution is not stated anywhere public. The EULAs are only visible to subscribers.
+  - Contacts: https://help.imdb.com/contact/developer/ and imdb-licensing-support@imdb.com. No small-developer or non-revenue programme was found.
+  - Permission status, checked 2026-11-28 in the repo, git history and the owner's Gmail: none found. The footer line was added on 2026-06-05 (ebbb525c), with a comment calling it "required by ... IMDb's non-commercial dataset license". It is that licence's prescribed acknowledgement, copied as a condition of use, not a record of a grant. Its "Used with permission" therefore rests only on the revocable non-commercial permission, which this use falls outside.
 - **TMDB** (API terms of 2023-10-20, developer FAQ).
   - Free use is non-commercial only. Commercial use includes use "for driving traffic or generating revenue for a website", and the FAQ calls a project commercial "if the primary purpose is to create revenue for the benefit of the owner".
   - Content may not be cached "for longer than 6 months". The terms also bar making "derivatives of the TMDB APIs or TMDB Content".
-  - FACT from the code: `enrich-tmdb.js` never re-fetches a complete cache entry, and the workflow restores the cache run to run, so entries age without limit. `season-overviews.json` is a snapshot over 6 months old (2026-05-22) that is still served and still in git.
+  - FIXED 2026-11-28 (PR #694): `enrich-tmdb.js` never re-fetched a complete cache entry, so entries aged without limit, and the 2026-05-22 `season-overviews.json` passed 6 months on 2026-11-22 while still served. Now rows refresh from 120 days, are purged and never published at 165, and a deploy or the weekly live check refuses a pin past 165 days or of unknown age (DATA_README "TMDB data"). The cache itself was rebuilt from empty on 2026-10-01 (run 36928708099), so nothing in it was past the limit.
+  - NOT fixed, needs the owner: the same expired text remains in git history, in every earlier immutable `data-<id>.json.gz`/`show-modal-extras-<id>.json.gz` on the public `rising-shows-data` release, and in earlier Netlify deploy permalinks. Removing any of them is destructive and was not done.
   - Whether a free app on Shevato LLC's company site, now built to attract search traffic, is "commercial" is a legal judgement.
-  - Commercial terms: the "API for business" contact form or sales@themoviedb.org. No price is published, and the agreement "may be subject to ... payment of fees".
+  - Commercial terms: sales@themoviedb.org (the FAQ asks for your country) or https://www.themoviedb.org/api-for-business. No price is published, and the agreement "may be subject to ... payment of fees". TMDB "reserves the right to, in its sole discretion, determine whether Your use is commercial."
+  - Permission status: the owner's Gmail holds a TMDB staff reply (2023-07-09) to an "API Key Request" forum thread that now returns 404, and a 2024-07-10 private message notification. Neither could be read, so the owner should check both while signed in, along with the key's application description. No written commercial agreement was found.
 - **JustWatch:** TMDB requires "you must attribute the source of the data as JustWatch". It is attributed in the footer. Its own API is sold by enquiry only.
 - **Attribution as shipped:** the TMDB logo and notice (updated to the terms' current wording on 2026-11-28), JustWatch, and the IMDb line above.
 
+**What the browser needs vs what is public (measured on production 2026-11-28).**
+
+| File | Size | Read by | Needed in public? |
+| --- | --- | --- | --- |
+| `shows-index.json` | 17.2 MB | the Finder at boot (one row per show, season averages) | yes, as built |
+| `data/detail/<id>.json` | ~12 KB each | a show modal (per-episode ratings, votes, cast, overviews) | yes |
+| `data/kometa-index.json` | 10.5 MB | the Kometa builder | yes |
+| `changelog.json` | 0.2 MB | the Finder | yes |
+| `data.json` | 84.0 MB | nothing in a browser; `build-show-pages.js` and `split-data.js` at build time | no |
+| `data-index.json` | 35.9 MB | nothing in a browser since the shows-index boot (`perf.mjs` asserts it is never fetched) | no |
+| `data/show-modal-extras.json` | 70.4 MB | only a build without `extrasInDetail`, which production never is | no |
+| `data/season-overviews.json` | 4.6 MB | removed 2026-11-28 | no |
+| release `rising-shows-data` | 30 assets, 623 MB, 14 dated pairs since 2026-11-15 | `fetch-data.js` at build time | only to the build |
+
+About 190 MB of the served JSON is never read by a page. Withholding it (a DENY
+line in `build-publish-dir.mjs`) and moving the release to storage only the
+build can read would end bulk download of the full dataset; it does not change
+the licence question for what pages and the Finder still display (per-episode
+ratings, votes and season averages for every show). Not done: it needs the
+owner's approval.
+
+**TMDB episode ratings as a replacement for IMDb's (measured 2026-11-28).** 40
+shows, 10 from each vote quartile of the 2,000 most-voted, every season (173
+seasons, 2,780 episodes), TMDB `/tv/{id}/season/{n}` against IMDb's dump:
+
+| Quartile | IMDb median votes / episode | TMDB median votes / episode | TMDB episodes with 10+ votes | season-average correlation with IMDb |
+| --- | --- | --- | --- | --- |
+| 1 (most voted) | 2,035 | 16 | 82% | 0.67 |
+| 2 | 658 | 3 | 14% | 0.58 |
+| 3 | 382 | 3 | 17% | -0.11 |
+| 4 | 367 | 2 | 3% | 0.27 |
+
+About 113 times fewer votes (median of the per-season ratios). Below the top
+500, TMDB's averages rest on two or three votes and do not track IMDb's, so a
+trend shape built on them would be noise. REJECTED as a replacement.
+
 **Needs a lawyer, not the code:** whether the site is "commercial" under either licence; whether the IMDb clause can be satisfied without a licence at all; and what the git history and public release mean once permission is in doubt.
 
-**Alternatives checked (official pages).**
-- TVmaze: CC BY-SA, commercial use allowed with a credit link; its page documents no episode ratings.
+**Alternatives checked (official pages, 2026-11-28).**
+- TMDB's own episode ratings: measured above, about 113 times fewer votes. REJECTED.
+- TVmaze: CC BY-SA, commercial use allowed. Its episode `rating.average` has no vote count (live API), so reliability cannot be judged.
+- Trakt: per-episode rating and vote count in the API; 1,000 GETs per 5 minutes. Site terms are "personal, non-commercial"; API commercial terms not found. Vote volume not measured.
+- Simkl: free below $150 a month of revenue; per-episode ratings with votes not verified.
 - TheTVDB: commercial licences by enquiry; ratings not documented.
-- OMDb: CC BY-NC, and it forbids businesses and indexes.
-- Trakt: terms unreadable by the fetcher.
-- Wikidata: CC0, no episode ratings found.
-- No checked source offers IMDb-scale per-episode ratings under terms that allow this product, other than an IMDb commercial licence.
+- OMDb: CC BY-NC.
+- Wikidata: CC0, no episode ratings.
+- No checked source offers IMDb-scale per-episode votes under terms known to allow this product. Only an IMDb licence preserves the app as it is.
 
 ## Legacy sitemap: the old URLs of live shows, and renamed shows' 301s (2026-11-28, TEMPORARY)
 

@@ -173,7 +173,7 @@ test('the cache key is the committed data pin, never the run', () => {
 });
 
 test('no cached path is, or contains, a tracked file', () => {
-  // apps/rising-shows/data/ holds a tracked season-overviews.json. Caching the
+  // apps/rising-shows/data/ held a tracked season-overviews.json (removed 2026-11-28). Caching the
   // directory restored a stale copy OVER the pull request's version.
   const paths = cachePaths('Restore the Rising Shows dataset');
   const tracked = execFileSync('git', ['ls-files', '--', ...paths], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();

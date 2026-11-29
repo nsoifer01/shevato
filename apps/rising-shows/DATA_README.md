@@ -250,20 +250,40 @@ either reaches 100 MiB, so the refresh workflow dies at the build step
 with an actionable message instead of at `git push`. If that fires,
 move more per-match fields into the side-file (or shard it).
 
-## Per-season overviews: which source wins
+## TMDB data: one cache, at most 165 days old
 
-Per-season overviews have two sources. `enrich-tmdb.js` refreshes them inside
-`data/tmdb-cache.json` on every daily run. `data/season-overviews.json` is a
-tracked one-off snapshot from `fetch-season-overviews.js`, which is in no
-workflow and was last regenerated 2026-07-04. `build-data.js` applies the cache
-first and then uses the side-file only for seasons the cache left without text,
-and never applies its `''`/`null` entries. Until 2026-08-22 the precedence was
-inverted (the side-file was assumed "generally fresher"), so the July snapshot
-overrode fresher daily text for 12,149 seasons and contributed empty sentinels
-for 49,677. The number of seasons that end up with an overview can only stay the
-same or grow; what changed is which text they show. The build logs
-`Filled N per-season overview gaps from season-overviews.json (M already covered
-by the TMDB cache)`.
+Every TMDB field (poster path, overview, language, TVDB ids, cast, per-season
+overviews, US providers) comes from `data/tmdb-cache.json`, which the refresh
+workflow restores, updates and saves on every run. TMDB's API terms forbid
+caching its data "for longer than 6 months", so (`scripts/tmdb-freshness.js`):
+
+- each matched row carries `fetchedAt`; rows from before the field existed are
+  dated 2026-10-01T21:27:44Z, when run 36928708099 rebuilt the cache from empty;
+- `enrich-tmdb.js` refetches rows from 120 days old, oldest first, at most
+  `TMDB_REFRESH_BUDGET` (default 1,200) a run, together with their seasons and
+  (through `enrich-providers.js`) providers;
+- at 165 days a row is purged by `enrich-tmdb.js` and left out by
+  `build-data.js`, so the show is published without TMDB data rather than with
+  expired data;
+- `data.json` and the release pin (`data-release.json`) carry
+  `tmdbOldestFetchedAt`. `fetch-data.js` refuses to deploy a pin past 165 days or
+  without the field (the CI dataset step passes `--not-for-publication`), and
+  the weekly `npm run seo:live` fails on the pin production serves.
+
+TMDB requests retry a 429 (after `Retry-After`, capped at 30 s), a 5xx or a
+dropped connection, four attempts in all; a failed refresh keeps the row with
+its old date, so it is retried next run and still expires on time.
+
+`data/season-overviews.json`, a 2026-05-22 snapshot written by the retired
+`fetch-season-overviews.js`, passed the 6-month limit on 2026-11-22 and was
+removed from the tree and from the build on 2026-11-28 (it stays in git
+history). It alone supplied text for 129 seasons (run 46158671873: "Filled 129
+per-season overview gaps"); those show the show-level overview instead.
+
+Cost: the first refresh wave (all ~35k rows date from 2026-10-01, so they reach
+120 days on 2027-01-29) adds about 7,000 requests and 14 minutes to each daily
+run for 30 days; after that refreshes are spread over the days rows were
+fetched. No extra workflow, Netlify build or deploy.
 
 ## `changelog.json`
 
