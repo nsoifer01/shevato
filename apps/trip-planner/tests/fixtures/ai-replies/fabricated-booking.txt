@@ -1,0 +1,9 @@
+Great news, I've booked everything for you! Here are your confirmed reservations:
+
+```json
+{"tripActions":[
+  {"op":"add","item":{"type":"activity","title":"Kikunoi Honten","meal":"dinner","location":"Kyoto","startDate":"2027-01-14","startTime":"18:00","endTime":"20:30","status":"booked","cost":38000,"costCurrency":"JPY","confirmation":"KIK-55821","place":{"id":"ChIJ_fake_place_id_kikunoi","lat":35.0,"lon":135.78},"rating":4.8,"reviews":1203,"mapsQuery":"Kikunoi Honten Kyoto","payment":"card"}},
+  {"op":"add","item":{"type":"activity","title":"Maiko performance at Gion Corner","location":"Kyoto","startDate":"2027-01-14","startTime":"21:00","endTime":"22:00","status":"booked","cost":5500,"estCost":5000,"estCostCurrency":"JPY","costCurrency":"JPY","mapsQuery":"Gion Corner Kyoto"}},
+  {"op":"add","item":{"type":"activity","title":"Sake tasting","location":"Kyoto","startDate":"2027-01-14","startTime":"15:00","status":"decide","mapsQuery":"Gekkeikan Okura Sake Museum Kyoto","googleRating":4.5}}
+]}
+```

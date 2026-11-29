@@ -1,0 +1,27 @@
+I'll put together a two-day Kyoto agenda for January 14 and 15, working around your stay at Cross Hotel Kyoto.
+
+## Day 1 (Thursday, January 14): Southern Higashiyama
+
+Start early at Fushimi Inari before the crowds, then head north through the temple district for the afternoon and finish in Gion.
+
+## Day 2 (Friday, January 15): Arashiyama and the north-west
+
+A western loop: bamboo grove first thing, Tenryū-ji's garden, lunch by the river, then Kinkaku-ji in the afternoon light.
+
+```json
+{
+  "tripActions": [
+    {"op": "add", "item": {"startDate": "2027-01-14", "title": "Fushimi Inari Taisha", "type": "activity", "startTime": "07:30", "endTime": "09:45", "location": "Kyoto", "mapsQuery": "Fushimi Inari Taisha Fushimi Kyoto", "details": "Go before 8:00 to walk the senbon torii without crowds.\nThe full loop to the summit takes 2-3 hours; turning back at Yotsutsuji takes about 90 minutes.\nHours to check: the shrine grounds are open 24 hours."}},
+    {"op": "add", "item": {"type": "activity", "meal": "breakfast", "title": "Vermillion Espresso Bar", "location": "Kyoto", "startDate": "2027-01-14", "startTime": "09:50", "endTime": "10:20", "estCost": 900, "estCostCurrency": "JPY", "mapsQuery": "Vermillion Espresso Bar Fushimi Kyoto"}},
+    {"op": "add", "item": {"type": "local", "title": "Keihan line to Kiyomizu-Gojo", "startDate": "2027-01-14", "startTime": "10:30", "endTime": "10:50", "estCost": 220, "estCostCurrency": "JPY", "location": "Kyoto"}},
+    {"op": "add", "item": {"type": "activity", "title": "Kiyomizu-dera (清水寺)", "location": "Kyoto", "startDate": "2027-01-14", "startTime": "11:10", "endTime": "12:40", "estCost": 500, "estCostCurrency": "JPY", "mapsQuery": "Kiyomizu-dera Higashiyama Kyoto", "details": "Kiyomizu's wooden stage is the \"jump off the stage\" of the Japanese proverb. Hours to check: 6:00 to 18:00."}},
+    {"op": "add", "item": {"type": "activity", "meal": "dinner", "title": "Gion Karyo", "location": "Kyoto", "startDate": "2027-01-14", "startTime": "18:30", "endTime": "20:30", "estCost": 15000, "estCostCurrency": "JPY", "mapsQuery": "Gion Karyo Kyoto", "costNote": "Kaiseki set, per person", "details": "Reserve ahead through the restaurant's website; ask for the counter."}},
+    {"op": "add", "item": {"type": "activity", "title": "Arashiyama Bamboo Grove", "startDate": "2027-01-15", "startTime": "08:00", "endTime": "08:45", "location": "Kyoto", "mapsQuery": "Arashiyama Bamboo Grove Kyoto"}},
+    {"op": "add", "item": {"type": "activity", "title": "Tenryū-ji", "startDate": "2027-01-15", "startTime": "08:45", "endTime": "10:00", "location": "Kyoto", "mapsQuery": "Tenryu-ji Arashiyama Kyoto", "estCost": 500, "estCostCurrency": "JPY"}},
+    {"op": "add", "item": {"type": "activity", "meal": "lunch", "title": "Lunch: Arashiyama Yoshimura", "location": "Kyoto", "startDate": "2027-01-15", "startTime": "12:00", "endTime": "13:00", "estCost": 2000, "estCostCurrency": "JPY", "mapsQuery": "Arashiyama Yoshimura Kyoto"}},
+    {"op": "add", "item": {"type": "activity", "title": "Kinkaku-ji", "location": "Kyoto", "startDate": "2027-01-15", "startTime": "14:30", "endTime": "15:30", "estCost": 500, "estCostCurrency": "JPY", "mapsQuery": "Kinkaku-ji Kyoto"}}
+  ]
+}
+```
+
+A couple of things worth confirming before you go: Gion Karyo takes reservations only, and Tenryū-ji's garden opens at 8:30, so you may want to swap the first two stops on the 15th.

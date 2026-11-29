@@ -1,0 +1,68 @@
+Here’s a complete 2-day Kyoto itinerary for **January 14–15, 2027** 🗾✨
+
+| Day | Morning | Afternoon | Evening |
+|---|---|---|---|
+| Jan 14 | Nishiki Market | Nijō Castle | Pontocho |
+| Jan 15 | Ginkaku-ji | Philosopher’s Path | Ramen |
+
+### Day 1: Central Kyoto
+
+```json
+[
+  {
+    "type": "activity",
+    "title": "Nishiki Market",
+    "startDate": "2027-01-14",
+    "startTime": "09:30",
+    "endTime": "11:00",
+    "location": "Kyoto",
+    "mapsQuery": "Nishiki Market Nakagyo Kyoto",
+    "details": "Try the tamagoyaki at Yamasan and the soy-milk doughnuts. Many stalls close on Wednesdays."
+  },
+  {
+    "type": "activity",
+    "title": "Nijō Castle",
+    "startDate": "2027-01-14",
+    "startTime": "13:00",
+    "endTime": "15:00",
+    "location": "Kyoto",
+    "mapsQuery": "Nijo Castle Kyoto",
+    "estCost": 1300,
+    "estCostCurrency": "JPY",
+    "details": "Listen for the \"nightingale floors\" in Ninomaru Palace. Closed Tuesdays in January, so check before going."
+  },
+  {
+    "type": "activity",
+    "meal": "dinner",
+    "title": "Pontocho Robin",
+    "startDate": "2027-01-14",
+    "startTime": "19:00",
+    "endTime": "20:30",
+    "location": "Kyoto",
+    "mapsQuery": "Pontocho Robin Kyoto",
+    "estCost": 6000,
+    "estCostCurrency": "JPY"
+  },
+  {
+    "type": "local",
+    "title": "Return to hotel",
+    "startDate": "2027-01-14",
+    "startTime": "20:45",
+    "location": "Kyoto",
+    "mapsQuery": "Cross Hotel Kyoto"
+  }
+]
+```
+
+### Day 2: Northern Higashiyama
+
+```json
+[
+  {"type": "activity", "title": "Ginkaku-ji (Silver Pavilion)", "startDate": "2027-01-15", "startTime": "09:00", "endTime": "10:15", "location": "Kyoto", "mapsQuery": "Ginkaku-ji Kyoto", "estCost": 500, "estCostCurrency": "JPY"},
+  {"type": "activity", "title": "Philosopher’s Path", "startDate": "2027-01-15", "startTime": "10:15", "endTime": "11:30", "location": "Kyoto", "mapsQuery": "Philosopher's Path Kyoto"},
+  {"type": "activity", "meal": "lunch", "title": "Omen Ginkakuji", "startDate": "2027-01-15", "startTime": "12:00", "endTime": "13:00", "location": "Kyoto", "mapsQuery": "Omen Ginkakuji Kyoto", "estCost": 1500, "estCostCurrency": "JPY"},
+  {"type": "activity", "meal": "dinner", "title": "Ramen Sen no Kaze", "startDate": "2027-01-15", "startTime": "18:30", "location": "Kyoto", "mapsQuery": "Ramen Sen no Kaze Kyoto"}
+]
+```
+
+Want me to add a backup option for rainy weather? 😊

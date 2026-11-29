@@ -2687,6 +2687,14 @@
     accent-color: var(--accent);
   }
   .af-summary details summary { cursor: pointer; color: var(--text-dim); }
+  .af-summary .afs-kind, .af-summary .afs-unchecked { color: var(--text-dim); }
+  .af-summary .afs-result { font-weight: 600; }
+  .af-summary .afs-block { display: flex; flex-direction: column; gap: 4px; }
+  .af-summary .afs-sub { font-weight: 600; color: var(--text); }
+  .af-summary .afs-warn, .af-summary .afs-warnlist { color: var(--amber); }
+  .af-summary .afs-held { max-height: 180px; overflow: auto; color: var(--text-dim); }
+  .af-summary .afs-ok { color: var(--green); }
+  .trip-planner-app .af-summary .afs-approve { font-weight: 600; color: var(--amber); }
   .af-summary details ul { margin-top: 4px; max-height: 180px; overflow: auto; color: var(--text-dim); }
   .assist-quick-links { display: flex; flex-wrap: wrap; gap: 7px; }
   .assist-quick-links a {

@@ -172,3 +172,107 @@ test('"Review one by one" keeps the card flow: the same reply becomes cards and 
   assert.equal(storage.get(LS_KEY), before);
   assert.ok(app.proposalCards('#assistMessages').length > 0, 'the reply rendered as review cards');
 });
+
+// ---- round 2: approval, provenance, failed imports leave no trace ----------
+
+async function tick(app, id, checked = true) {
+  const box = target({});
+  box.id = id;
+  box.checked = checked;
+  await Promise.all(app.$('#assistTierBody').dispatch('change', { target: box }));
+}
+const MIXED = JSON.stringify([
+  { type: 'activity', title: 'Philosopher\'s Path', location: 'Kyoto', startDate: '2027-01-14', startTime: '10:00' },
+  { type: 'stay', title: 'Second Kyoto hotel', location: 'Kyoto', startDate: '2027-01-14', endDate: '2027-01-15' },
+  { type: 'activity', title: 'Far later', startDate: '2027-03-01' },
+]);
+
+test('a partial import is refused until the traveller approves exactly that outcome, and the refusal leaves no write and no undo step', async () => {
+  const storage = seeded();
+  const app = bootApp({ storage });
+  const before = storage.get(LS_KEY);
+  const writes = app.writes.length;
+  app.$('#assistPasteBox').value = MIXED;
+  await Promise.all(app.$('#assistTierBody').dispatch('input', { target: app.$('#assistPasteBox') }));
+  await pasteAndAdd(app, MIXED);
+  assert.equal(storage.get(LS_KEY), before);
+  assert.equal(app.writes.slice(writes).filter(k => k === LS_KEY).length, 0, 'not one write of the trip');
+  assert.equal(app.$('#undoBtn').disabled, true, 'no undo step was filed');
+  assert.equal(app.toasts().length, 0, 'no toast over the button');
+  // the summary said so, and named both
+  const html = String(app.$('#assistPasteSummary').innerHTML);
+  assert.match(html, /Second Kyoto hotel/);
+  assert.match(html, /Far later/);
+  assert.match(html, /the trip goes from 60 items to 61 items/);
+  await tick(app, 'agendaApprove');
+  await pasteAndAdd(app, MIXED);
+  const items = stored(storage).items;
+  assert.equal(items.length, 61, 'exactly what the summary predicted');
+  assert.ok(items.some(i => i.title === 'Philosopher\'s Path'));
+  assert.ok(!items.some(i => i.title === 'Second Kyoto hotel' || i.title === 'Far later'));
+});
+
+test('an approval does not carry over to a different outcome', async () => {
+  const storage = seeded();
+  const app = bootApp({ storage });
+  app.$('#assistPasteBox').value = MIXED;
+  await tick(app, 'agendaApprove');
+  // ticking "add outside items" changes what would be left out: approval resets
+  await tick(app, 'agendaIncludeOutside');
+  const before = storage.get(LS_KEY);
+  await pasteAndAdd(app, MIXED);
+  assert.equal(storage.get(LS_KEY), before);
+});
+
+test('an AI agenda claiming a booking lands as To book with its price as an estimate; a trusted export restore keeps them', async () => {
+  const reply = readFileSync(fileURLToPath(new URL('./fixtures/ai-replies/fabricated-booking.txt', import.meta.url)), 'utf8');
+  const storage = seeded();
+  const app = bootApp({ storage });
+  const confirmedBefore = stored(storage).items.filter(i => i.status === 'booked').length;
+  await pasteAndAdd(app, reply);
+  const items = stored(storage).items;
+  const kik = items.find(i => i.title === 'Kikunoi Honten');
+  assert.equal(kik.status, 'to-book');
+  assert.equal(kik.cost, null);
+  assert.equal(kik.estCost, 38000);
+  assert.equal(kik.confirmation, '');
+  assert.equal(kik.place, undefined);
+  assert.equal(items.filter(i => i.status === 'booked').length, confirmedBefore, 'no new confirmed booking');
+
+  const data = structuredClone(EXPORT);
+  const hotel = data.trip.items.find(i => i.confirmation);
+  data.trip.items = [{ ...hotel, title: 'Restored booking', startDate: '2027-02-01', endDate: '2027-02-02' }];
+  const text = JSON.stringify(data);
+  const storage2 = makeStorage({ [LS_KEY]: { version: 1, activeTripId: 'e', trips: [{ id: 'e', name: 'Empty', currency: 'USD', items: [] }] }, 'trip-planner:assist:tier': 'copy' });
+  const app2 = bootApp({ storage: storage2 });
+  app2.$('#assistPasteBox').value = text;
+  await tick(app2, 'agendaTrusted');
+  await pasteAndAdd(app2, text);
+  const restored = stored(storage2).items[0];
+  assert.equal(restored.status, 'booked');
+  assert.equal(restored.cost, hotel.cost);
+  assert.equal(restored.confirmation, hotel.confirmation);
+});
+
+test('the summary lists the warnings the import would add and says plainly what was not checked', async () => {
+  const storage = seeded();
+  const app = bootApp({ storage });
+  const text = JSON.stringify([{ type: 'activity', title: 'Lunch near Kansai airport', location: 'Osaka', startDate: '2027-01-16', startTime: '12:00', endTime: '13:00' }]);
+  app.$('#assistPasteBox').value = text;
+  await tick(app, 'agendaTrusted', false);
+  const html = String(app.$('#assistPasteSummary').innerHTML);
+  assert.match(html, /Checked by the app/);
+  assert.match(html, /is scheduled while &quot;Osaka \(KIX\) to Bangkok \(BKK\)&quot; is under way/);
+  assert.match(html, /Not checked: opening hours for 1 timed place .* and travel time between stops/);
+});
+
+test('details far past the old 500 limit survive the import, a reload and the stored export', async () => {
+  const long = 'Reserve on the official website. '.repeat(100).trim();
+  assert.ok(long.length > 3000 && long.length < 5000);
+  const storage = seeded();
+  const app = bootApp({ storage });
+  await pasteAndAdd(app, JSON.stringify([{ type: 'activity', title: 'Long notes', location: 'Kyoto', startDate: '2027-01-14', details: long }]));
+  assert.equal(stored(storage).items.find(i => i.title === 'Long notes').details, long);
+  bootApp({ storage });
+  assert.equal(stored(storage).items.find(i => i.title === 'Long notes').details, long, 'repair on load keeps it');
+});

@@ -134,6 +134,7 @@
     byokErrorMessage, FORECAST_DAYS, forecastEligible, climateEndYear, forecastKey, forecastFresh, freshForecasts, summarizeForecast, forecastLine, forecastChipParts,
     extractTripActions, validateTripAction, buildAssistPackage, buildAssistSystemPrompt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
+    agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -401,7 +402,7 @@
   // whole db on the first boot after a deploy, and a repair write landing
   // during a remote apply is the one thing the sync model asks us not to make
   // more common.
-  const ITEM_TEXT_CAPS = [['location', 80], ['costNote', 80], ['confirmation', 40], ['details', 500]];
+  const ITEM_TEXT_CAPS = [['location', 80], ['costNote', 80], ['confirmation', 40], ['details', DETAILS_MAX]];
   const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
   function repairItemFields(it) {
     it.title = typeof it.title === 'string' ? it.title.slice(0, 120) : String(it.title == null ? '' : it.title).slice(0, 120);
@@ -5853,7 +5854,7 @@
       // a booking deadline that is not a real date is dropped rather than
       // imported as a warning nobody can act on
       bookBy: isDateInRange(raw.bookBy) ? raw.bookBy : '',
-      details: String(raw.details || '').slice(0, 500),
+      details: String(raw.details || '').slice(0, DETAILS_MAX),
       createdAt: new Date().toISOString(),
     };
     // the food & drink kind round-trips (export, share link), validated by the
@@ -10312,7 +10313,7 @@
           <span class="pl-sum-txt">${esc(planSummaryText(trip, p))}</span>
           <button type="button" class="pl-expand" data-plan-expand aria-expanded="${planPreviewOpen}" aria-controls="planPreview">${planPreviewOpen ? 'Hide' : 'Expand'}</button>
         </div>
-        <div class="pl-preview" id="planPreview"${planPreviewOpen ? '' : ' hidden'}>${esc(buildPlanRequest(p, trip))}</div>
+        <div class="pl-preview" id="planPreview"${planPreviewOpen ? '' : ' hidden'}>${esc(buildPlanRequest(p, trip, { agenda: assistTier === 'copy' }))}</div>
         <button type="button" class="btn primary pl-go" data-plan-send ${planUsable(p) ? '' : 'disabled'}>${copyTier ? 'Copy for any AI' : 'Send to the assistant'}</button>
       </div>`;
   }
@@ -10348,7 +10349,7 @@
     if (e.target.id !== 'planNote' || !planPrefs) return;
     planPrefs.note = e.target.value;
     $('#planNoteCount').textContent = planPrefs.note.length + '/300';
-    if (planHasSlot(planPrefs)) $('#planPreview').textContent = buildPlanRequest(planPrefs, activeTrip());
+    if (planHasSlot(planPrefs)) $('#planPreview').textContent = buildPlanRequest(planPrefs, activeTrip(), { agenda: assistTier === 'copy' });
   }
 
   function onPlannerChange(e) {
@@ -10385,7 +10386,8 @@
   // purpose. Nothing is staged into a box for a second press.
   function runPlanRequest() {
     if (!planPrefs || !planUsable(planPrefs) || assistSending) return;
-    const text = buildPlanRequest(planPrefs, activeTrip());
+    // the copy/paste tier asks for one importable agenda, not options per slot
+    const text = buildPlanRequest(planPrefs, activeTrip(), { agenda: assistTier === 'copy' });
     // The ONE path that carries the guided contract: the picker composed this
     // request, so its bounded slot counts are what the traveller chose. The
     // same contract now travels as DATA beside the prose, which is what lets
@@ -10405,7 +10407,7 @@
     // is the only place that request survives on this side.
     assistLastRequest = request;
     const pkg = buildAssistPackage({
-      trip, focusDate: assistFocusDate, request, mode: 'plan', origin: assistOriginContext(),
+      trip, focusDate: assistFocusDate, request, mode: 'agenda', origin: assistOriginContext(),
     });
     try { await navigator.clipboard.writeText(pkg); toast('Request copied. Paste it into any AI.'); }
     catch { window.prompt('Copy the assistant package:', pkg); }
@@ -10417,8 +10419,13 @@
   // step, whatever its length or how many days it covers. Its own dates decide
   // where every item goes; the day the assistant was opened on plays no part.
   // A reply that asks for choices or edits keeps the review cards it always had.
-  let agendaMode = 'add';
-  let agendaIncludeOutside = false;
+  //
+  // What the summary promises is exactly what lands. Nothing is ever imported
+  // in part without the traveller ticking the approval box for THAT outcome
+  // (agendaApprovalKey): exact duplicates are the only entries skipped without
+  // asking. Every choice below starts unticked for each new paste.
+  const agendaOpts = () => ({ mode: 'add', includeOutside: false, includePossible: false, trusted: false, approvedKey: '' });
+  let agendaState = agendaOpts();
   let agendaPreviewTimer = null;
 
   function readPastedAgenda(raw) {
@@ -10439,56 +10446,119 @@
     }
     const combined = combineAgendaPayloads(found.payloads);
     if (!combined.ok) return { kind: 'error', error: combined.error };
+    // Restoring the traveller's own data is offered only for the app's own
+    // export shapes, and only ever as an explicit choice.
+    const native = found.payloads.every(p => p.shape === 'export' || p.shape === 'backup');
+    const trusted = native && agendaState.trusted;
     const trip = activeTrip();
-    const plan = planAgendaImport(trip, combined.entries, { mode: agendaMode, includeOutside: agendaIncludeOutside });
-    return { kind: 'import', plan, blocks: combined.blocks };
+    let plan = planAgendaImport(trip, combined.entries, {
+      mode: agendaState.mode, includeOutside: agendaState.includeOutside,
+      includePossible: agendaState.includePossible, trusted,
+    });
+    const key = agendaApprovalKey(plan);
+    if (plan.ok && plan.approvalRequired.length && agendaState.approvedKey && agendaState.approvedKey === key) {
+      plan = { ...plan, ready: true };
+    }
+    return { kind: 'import', plan, blocks: combined.blocks, native, approvalKey: key, check: plan.ok ? agendaScheduleCheck(trip, plan) : null };
+  }
+
+  // The same trip with the import applied, as it would be stored, for the
+  // checks below. Built through sanitizeItem exactly as the import builds it.
+  function agendaTrialItems(trip, plan) {
+    const gone = new Set(plan.removeIds);
+    const built = plan.add.map(c => ({ ...sanitizeItem(c.raw, [], trip.travelers), __new: true }));
+    return { built, items: (trip.items || []).filter(it => !gone.has(it.id)).concat(built) };
+  }
+
+  // What the app's own rules say about the trip AFTER this import, against
+  // what they say now: only warnings the import introduces are listed. Plus
+  // the span overlaps the warnings panel does not check, and opening hours
+  // for the venues whose hours this session ALREADY holds (no lookup is made).
+  function agendaScheduleCheck(trip, plan) {
+    const out = { warnings: [], clashes: [], hoursVerified: [], hoursOk: 0, hoursUnchecked: 0 };
+    if (!trip || !plan.add.length) return out;
+    const { built, items } = agendaTrialItems(trip, plan);
+    try {
+      const before = new Set(computeIssues(trip).filter(x => x.level !== 'info').map(x => x.text));
+      out.warnings = computeIssues({ ...trip, items }).filter(x => x.level !== 'info' && !before.has(x.text)).map(x => x.text);
+    } catch (e) { out.warnings = []; console.error('trip-planner: import warning check failed', e && e.message); }
+    out.clashes = agendaScheduleClashes(trip.items || [], built, plan.removeIds).map(c => c.text);
+    for (const it of built) {
+      if (!isPlaceType(it) || !/^\d{2}:\d{2}$/.test(it.startTime || '')) continue;
+      const lookup = placeFor(it, trip);
+      const entry = lookup && placesCache.get(lookup.key);
+      if (!entry || !entry.hours) { out.hoursUnchecked++; continue; }
+      const v = hoursVerdict(entry.hours, it.startDate, it.startTime, 0);
+      if (v.status === 'closed' || v.status === 'beforeOpen') {
+        const day = hoursIntervalsForDate(entry.hours, it.startDate);
+        out.hoursVerified.push(`"${it.title}" on ${fmtDate(it.startDate)} at ${fmtTime(it.startTime)}: ${v.status === 'closed' ? 'closed' : 'not open yet'} (Google Maps hours that day: ${hoursLineText(day, fmtTime)})`);
+      } else if (v.status === 'open' || v.status === 'closingSoon') out.hoursOk++;
+      else out.hoursUnchecked++;
+    }
+    return out;
   }
 
   const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : (many || one + 's')}`;
+  const listHtml = (rows, cls, max = 50) => `<ul${cls ? ` class="${cls}"` : ''}>${rows.slice(0, max).map(r => `<li>${esc(r)}</li>`).join('')}${rows.length > max ? `<li>${esc(`+${rows.length - max} more`)}</li>` : ''}</ul>`;
 
   function agendaSummaryHtml(read) {
     if (read.kind === 'error') return `<p class="afs-error">${esc(read.error)}</p>`;
     if (read.kind === 'cards') return '<p class="afs-head">This reply offers choices or changes to existing items, so it opens as cards to review one by one.</p>';
     const p = read.plan;
+    const trip = activeTrip();
     const range = p.start ? (p.start === p.end ? fmtDate(p.start) : `${fmtDate(p.start)} to ${fmtDate(p.end)}`) : '';
     const lines = [];
     lines.push(`<p class="afs-head"><strong>${esc(plural(p.detected, 'item'))}</strong> in the JSON${p.days ? `, across ${esc(plural(p.days, 'day'))}` : ''}${range ? ` (${esc(range)})` : ''}${read.blocks > 1 ? `, from ${read.blocks} JSON blocks` : ''}.</p>`);
+    if (read.native) {
+      lines.push(`<label class="afs-trust"><input type="checkbox" id="agendaTrusted" ${agendaState.trusted ? 'checked' : ''}> This is my own Trip Planner export: keep its booked status, confirmed costs, confirmation codes and Google places</label>`);
+    }
+    lines.push(`<p class="afs-kind">${p.trusted ? 'Read as your own Trip Planner data: every field is kept as exported.' : 'Read as an AI agenda: nothing in it can mark a booking, count a cost as spent, or set a confirmation code or a Google place.'}</p>`);
     if (!p.ok) {
       lines.push(`<p class="afs-error">${esc(p.error)}</p>`);
-      if (p.invalid.length) {
-        lines.push('<ul class="afs-problems">' + p.invalid.slice(0, 8).map(x => `<li>${esc(`${x.label}: ${x.field} ${x.message}`)}</li>`).join('')
-          + (p.invalid.length > 8 ? `<li>${esc(`+${p.invalid.length - 8} more`)}</li>` : '') + '</ul>');
-      }
+      if (p.invalid.length) lines.push(listHtml(p.invalid.map(x => `${x.label}: ${x.field} ${x.message}`), 'afs-problems', 8));
       return lines.join('');
     }
     const counts = [`${plural(p.add.length, 'new item')} to add`];
-    if (p.mode === 'replace') counts.push(`${plural(p.removeIds.length, 'unbooked plan')} on those dates replaced`);
-    counts.push(`${plural(p.duplicates.length, 'duplicate')} skipped`);
+    if (p.mode === 'replace') counts.push(`${plural(p.removeIds.length, 'unbooked plan')} removed and replaced`);
+    counts.push(`${plural(p.duplicates.length, 'exact duplicate')} skipped`);
+    counts.push(`${plural(p.possible.length, 'possible duplicate')} held for your decision`);
     counts.push(`${plural(p.conflicts.length, 'conflict')} with booked or protected items, not added`);
     if (p.outside.length) counts.push(`${plural(p.outside.length, 'item')} outside the trip's dates, not added`);
     counts.push('0 invalid');
     lines.push('<ul class="afs-counts">' + counts.map(c => `<li>${esc(c)}</li>`).join('') + '</ul>');
+    const now = (trip && trip.items ? trip.items.length : 0);
+    lines.push(`<p class="afs-result">Result: the trip goes from ${esc(plural(now, 'item'))} to ${esc(plural(p.finalCount, 'item'))}.</p>`);
     lines.push(`<div class="afs-modes" role="radiogroup" aria-label="How to add it">
       <label><input type="radio" name="agendaMode" value="add" ${p.mode === 'add' ? 'checked' : ''}> Add only: keep everything already planned</label>
-      <label><input type="radio" name="agendaMode" value="replace" ${p.mode === 'replace' ? 'checked' : ''}> Replace unbooked agenda on these dates (bookings, stays, flights and transport are never touched)</label>
+      <label><input type="radio" name="agendaMode" value="replace" ${p.mode === 'replace' ? 'checked' : ''}> Replace unbooked agenda on the dates this import fills (bookings, stays, flights and transport are never touched)</label>
     </div>`);
-    if (p.outside.length || agendaIncludeOutside) {
+    const held = [...p.conflicts.map(x => `${x.label} ${x.reason}`), ...p.possible.map(x => `${x.label} ${x.reason}`), ...p.outside.map(x => `${x.label} ${x.reason}`)];
+    if (held.length) lines.push(`<div class="afs-block"><p class="afs-sub">Not added</p>${listHtml(held, 'afs-held')}</div>`);
+    if (p.possible.length || agendaState.includePossible) {
+      lines.push(`<label class="afs-opt"><input type="checkbox" id="agendaIncludePossible" ${agendaState.includePossible ? 'checked' : ''}> Add the possible duplicates as new items anyway</label>`);
+    }
+    if (p.outside.length || agendaState.includeOutside) {
       const r = p.range ? `${fmtDate(p.range.start)} to ${fmtDate(p.range.end)}` : '';
-      lines.push(`<label class="afs-outside"><input type="checkbox" id="agendaIncludeOutside" ${agendaIncludeOutside ? 'checked' : ''}> Also add the items outside the trip's dates${r ? ` (${esc(r)})` : ''}, which extends the trip</label>`);
+      lines.push(`<label class="afs-opt"><input type="checkbox" id="agendaIncludeOutside" ${agendaState.includeOutside ? 'checked' : ''}> Also add the items outside the trip's dates${r ? ` (${esc(r)})` : ''}, which extends the trip</label>`);
     }
-    const notes = [...p.conflicts, ...p.outside, ...p.duplicates].map(x => `${x.label} ${x.reason}`);
-    if (notes.length) {
-      lines.push('<details class="afs-details"><summary>What is not added, and why</summary><ul>'
-        + notes.slice(0, 50).map(n => `<li>${esc(n)}</li>`).join('')
-        + (notes.length > 50 ? `<li>${esc(`+${notes.length - 50} more`)}</li>` : '') + '</ul></details>');
+    if (p.shortened.length) {
+      lines.push(`<div class="afs-block"><p class="afs-sub afs-warn">Too long to store in full</p>${listHtml(p.shortened.map(x => `${x.label}: ${x.field} is ${x.length.toLocaleString('en-US')} characters, over the ${x.cap.toLocaleString('en-US')} the app stores, so this ending would be lost: "${x.lost.length > 200 ? x.lost.slice(0, 200) + '...' : x.lost}"`), 'afs-held')}</div>`);
     }
+    if (p.adjusted.length) {
+      lines.push(`<details class="afs-details"><summary>${esc(plural(p.adjusted.length, 'change'))} for safety</summary>${listHtml(p.adjusted)}</details>`);
+    }
+    const c = read.check;
+    if (c && p.add.length) {
+      const verified = [...c.warnings, ...c.clashes, ...c.hoursVerified];
+      lines.push(`<div class="afs-block"><p class="afs-sub">Checked by the app</p>${verified.length ? listHtml(verified, 'afs-warnlist', 20) : '<p class="afs-ok">No new warnings, overlaps or closed venues found by the app\'s own rules.</p>'}`
+        + `<p class="afs-unchecked">Not checked: opening hours for ${esc(plural(c.hoursUnchecked, 'timed place'))} (no Google data loaded for ${c.hoursUnchecked === 1 ? 'it' : 'them'}; use Review one by one, or Check rating after adding), and travel time between stops.${c.hoursOk ? ` Open at the planned time per Google data already loaded: ${esc(plural(c.hoursOk, 'place'))}.` : ''}</p></div>`);
+    }
+    const notes = [...p.notes, ...p.duplicates.map(x => `${x.label} ${x.reason}`)];
     const ignored = p.ignored.map(([k, n]) => `${k} (${n})`);
-    const warn = [...p.warnings];
-    if (ignored.length) warn.push(`Fields the app does not store, so they are left out: ${ignored.join(', ')}`);
-    if (warn.length) {
-      lines.push('<details class="afs-details"><summary>' + esc(plural(warn.length, 'note')) + '</summary><ul>'
-        + warn.slice(0, 50).map(n => `<li>${esc(n)}</li>`).join('')
-        + (warn.length > 50 ? `<li>${esc(`+${warn.length - 50} more`)}</li>` : '') + '</ul></details>');
+    if (ignored.length) notes.push(`Fields the app does not store, so they are left out: ${ignored.join(', ')}`);
+    if (notes.length) lines.push(`<details class="afs-details"><summary>${esc(plural(notes.length, 'note'))}</summary>${listHtml(notes)}</details>`);
+    if (p.approvalRequired.length) {
+      lines.push(`<label class="afs-approve"><input type="checkbox" id="agendaApprove" ${p.ready ? 'checked' : ''}> Add the rest anyway: ${esc(p.approvalRequired.join('; '))}</label>`);
     }
     return lines.join('');
   }
@@ -10507,6 +10577,27 @@
   function scheduleAgendaPreview() {
     clearTimeout(agendaPreviewTimer);
     agendaPreviewTimer = setTimeout(renderAgendaPreview, 200);
+  }
+  // A new paste starts from the safe defaults: no approval, no restore, no
+  // replace carries over from the text that was there before.
+  function onAgendaPasteInput() {
+    agendaState = agendaOpts();
+    scheduleAgendaPreview();
+  }
+  function onAgendaOptionChange(target) {
+    const approving = target.id === 'agendaApprove';
+    if (target.name === 'agendaMode') agendaState.mode = target.value === 'replace' ? 'replace' : 'add';
+    else if (target.id === 'agendaIncludeOutside') agendaState.includeOutside = !!target.checked;
+    else if (target.id === 'agendaIncludePossible') agendaState.includePossible = !!target.checked;
+    else if (target.id === 'agendaTrusted') agendaState.trusted = !!target.checked;
+    else if (!approving) return;
+    if (approving) {
+      // the approval is for THIS outcome: what is left out and what is cut
+      const boxEl = $('#assistPasteBox');
+      const read = target.checked && boxEl ? readPastedAgenda(boxEl.value || '') : null;
+      agendaState.approvedKey = read && read.kind === 'import' ? read.approvalKey : '';
+    } else agendaState.approvedKey = '';
+    renderAgendaPreview();
   }
 
   // The import itself: every item is built through sanitizeItem, the same
@@ -10536,9 +10627,9 @@
     const days = new Set(built.map(it => it.startDate)).size;
     const parts = [`Added ${plural(built.length, 'item')} across ${plural(days, 'day')}`];
     if (plan.removeIds.length) parts.push(`replaced ${plural(plan.removeIds.length, 'unbooked plan')}`);
-    if (plan.duplicates.length) parts.push(`skipped ${plural(plan.duplicates.length, 'duplicate')}`);
-    if (plan.conflicts.length) parts.push(`${plural(plan.conflicts.length, 'conflict')} not added`);
-    if (plan.outside.length) parts.push(`${plural(plan.outside.length, 'item')} outside the trip's dates not added`);
+    if (plan.duplicates.length) parts.push(`skipped ${plural(plan.duplicates.length, 'exact duplicate')}`);
+    const left = plan.conflicts.length + plan.possible.length + plan.outside.length;
+    if (left) parts.push(`left out ${plural(left, 'item')} as approved`);
     const msg = parts.join(', ') + (notes.length ? `. ${notes[0]}` : '');
     toast(msg, () => { if (lastSaved === snapshot) undo(); });
     return msg;
@@ -10562,14 +10653,33 @@
       if (!p.ok) { renderAgendaPreview(); toastError(p.error); return; }
       if (!p.add.length && !p.removeIds.length) {
         renderAgendaPreview();
-        toast(`Nothing new to add: ${plural(p.duplicates.length + p.conflicts.length + p.outside.length, 'item')} ${p.duplicates.length + p.conflicts.length + p.outside.length === 1 ? 'is' : 'are'} already in the trip, in conflict or outside its dates.`);
+        const n = p.duplicates.length + p.possible.length + p.conflicts.length + p.outside.length;
+        toast(`Nothing new to add: ${plural(n, 'item')} ${n === 1 ? 'is' : 'are'} already in the trip, held for your decision, in conflict or outside its dates.`);
+        return;
+      }
+      if (!p.ready) {
+        // Said inside the summary, beside the box that answers it, and NOT as
+        // a toast: a toast sits over this very button at desktop widths, so
+        // the traveller's next press landed on the toast instead (found by
+        // the browser suite's coordinate click).
+        renderAgendaPreview();
+        const box = $('#assistPasteSummary');
+        const approve = $('#agendaApprove');
+        if (box && approve) {
+          const note = document.createElement('p');
+          note.className = 'afs-error';
+          note.id = 'agendaRefused';
+          note.textContent = `Nothing was added: ${p.approvalRequired.join('; ')}. Tick "Add the rest anyway" to go ahead.`;
+          const label = approve.closest && approve.closest('label');
+          if (label) label.before(note); else box.appendChild(note);
+          approve.focus();
+        }
         return;
       }
       const msg = applyAgendaImport(p);
       if (!msg) return;
       if (boxEl) boxEl.value = '';
-      agendaMode = 'add';
-      agendaIncludeOutside = false;
+      agendaState = agendaOpts();
       const box = $('#assistPasteSummary');
       if (box) { box.hidden = false; box.innerHTML = `<p class="afs-done">${esc(msg)}.</p>`; }
       return;
@@ -12421,7 +12531,7 @@
       startTime: f.startTime || '', endTime: f.endTime || '',
       status: p.status, costNote: f.costNote || '',
       cost: (p.transcribed && f.cost != null) ? f.cost : null,
-      details: String(f.details || '').slice(0, 500),
+      details: String(f.details || '').slice(0, DETAILS_MAX),
       createdAt: new Date().toISOString(),
     };
     if (f.mapsQuery) item.mapsQuery = f.mapsQuery;
@@ -12464,7 +12574,7 @@
     } else if (f.costCurrency !== undefined && it.estCost != null) {
       it.estCostCurrency = f.costCurrency;
     }
-    if (f.details !== undefined) it.details = String(f.details).slice(0, 500);
+    if (f.details !== undefined) it.details = String(f.details).slice(0, DETAILS_MAX);
     if (f.mapsQuery) it.mapsQuery = f.mapsQuery;
     if (f.meal && (f.type || it.type) === 'activity') it.meal = f.meal;
     // An update that moves the venue or the city re-resolves; one that only
@@ -13214,11 +13324,10 @@
   $('#assistTierBody').addEventListener('change', e => {
     if (e.target.id === 'assistProviderSelect') setAssistProvider(e.target.value);
     else if (e.target.id === 'assistModelSelect') setAssistModel(e.target.value);
-    else if (e.target.name === 'agendaMode') { agendaMode = e.target.value === 'replace' ? 'replace' : 'add'; renderAgendaPreview(); }
-    else if (e.target.id === 'agendaIncludeOutside') { agendaIncludeOutside = !!e.target.checked; renderAgendaPreview(); }
+    else onAgendaOptionChange(e.target);
   });
   $('#assistTierBody').addEventListener('input', e => {
-    if (e.target.id === 'assistPasteBox') scheduleAgendaPreview();
+    if (e.target.id === 'assistPasteBox') onAgendaPasteInput();
   });
   $('#assistSend').addEventListener('click', sendChat);
   $('#assistClearChat').addEventListener('click', clearChat);
