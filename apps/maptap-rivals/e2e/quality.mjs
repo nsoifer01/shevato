@@ -880,8 +880,13 @@ export async function run({ base, cdpPort }) {
             if (/maptap\.gg/.test(url)) return 'fail';
             return null;
           });
-          await rp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const R=Date;
-            class D extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+(window.__off||0));} static now(){return R.now()+(window.__off||0);}} window.Date=D;})()` });
+          // The page clock starts at NOON of T, as the moved-clock checks above do,
+          // so moving it 6 minutes cannot cross midnight. On the real clock it did:
+          // at 23:58 the move landed on the next day, Today shifted, and tab 5 was
+          // no longer T1 (CI, 2026-11-28 23:58 UTC).
+          const [ty, tm, td] = T.split('-').map(Number);
+          await rp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const R=Date;const base=new R(${ty},${tm - 1},${td},12).getTime()-R.now();
+            class D extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+base+(window.__off||0));} static now(){return R.now()+base+(window.__off||0);}} window.Date=D;})()` });
           await setViewport(rp, 1280, 900);
           await seed(rp, '#dashboard');
           await waitForExpr(rp, "document.querySelectorAll('#todays-card .pred-day-tab').length===7 && !document.querySelector('#todays-card .pred-day-tab.is-loading')");

@@ -45,6 +45,7 @@ WhatsApp Chat *.txt:Zone.Identifier
 # to keep git history clean.
 apps/rising-shows/shows/
 apps/rising-shows/sitemap-shows.xml
+apps/rising-shows/sitemap-legacy*.xml
 
 # Rising Shows datasets — published to the rolling "rising-shows-data"
 # GitHub release by the refresh workflow and downloaded at build time

@@ -250,20 +250,115 @@ either reaches 100 MiB, so the refresh workflow dies at the build step
 with an actionable message instead of at `git push`. If that fires,
 move more per-match fields into the side-file (or shard it).
 
-## Per-season overviews: which source wins
+## TMDB data: never served past 164 days
 
-Per-season overviews have two sources. `enrich-tmdb.js` refreshes them inside
-`data/tmdb-cache.json` on every daily run. `data/season-overviews.json` is a
-tracked one-off snapshot from `fetch-season-overviews.js`, which is in no
-workflow and was last regenerated 2026-07-04. `build-data.js` applies the cache
-first and then uses the side-file only for seasons the cache left without text,
-and never applies its `''`/`null` entries. Until 2026-08-22 the precedence was
-inverted (the side-file was assumed "generally fresher"), so the July snapshot
-overrode fresher daily text for 12,149 seasons and contributed empty sentinels
-for 49,677. The number of seasons that end up with an overview can only stay the
-same or grow; what changed is which text they show. The build logs
-`Filled N per-season overview gaps from season-overviews.json (M already covered
-by the TMDB cache)`.
+Every TMDB field (poster path, overview, language, TVDB ids, cast, per-season
+overviews, US providers) comes from `data/tmdb-cache.json`, which the refresh
+workflow restores, updates and saves on every run. TMDB's API terms forbid
+caching its data "for longer than 6 months" (at least 181 days), so
+(`scripts/tmdb-freshness.js`, `EXPIRE_AFTER_DAYS` = 157):
+
+- each matched row carries `fetchedAt`; rows from before the field existed are
+  dated 2026-10-01T21:27:44Z, when run 36928708099 rebuilt the cache from empty;
+- `enrich-tmdb.js` refetches rows from 120 days old, oldest first, at most
+  `TMDB_REFRESH_BUDGET` (default 1,500) a run, together with their seasons and
+  (through `enrich-providers.js`) providers;
+- at 157 days a row is purged by `enrich-tmdb.js` and left out by
+  `build-data.js`, which writes each published show's date as
+  `data.json` `tmdbFetchedAt` ({ seriesId: date }) plus `tmdbOldestFetchedAt`;
+- EVERY build runs `enforce-tmdb-expiry.js` right after `fetch-data.js`. It
+  drops each show's TMDB data once that show reaches 157 days (from `data.json`
+  and `show-modal-extras.json`, recounting the language and provider chips), so
+  a build never fails over expired data and never publishes it, and every other
+  app builds as normal. Data from before the dates existed keeps its TMDB data
+  (dated at the rebuild) but loses every season overview, because some came from
+  the expired snapshot below; older undated data loses all of it. The step
+  writes the served `tmdb-age.json`;
+- weekly, `scheduled.yml` job `tmdb-age` (`check-live-tmdb-age.js`) reads
+  production's `tmdb-age.json`. If the oldest served data has reached 157 days
+  (nothing deployed for a while, or the refresh is failing), it POSTs the
+  Netlify build hook in `NETLIFY_TMDB_REBUILD_HOOK` and fails the run. The
+  rebuild drops the data, so nothing is served past 164 days.
+
+TMDB requests retry a 429 (after `Retry-After`, capped at 30 s), a 5xx or a
+dropped connection, four attempts in all; a failed refresh keeps the row with
+its old date, so it is retried next run and still expires on time.
+
+`data/season-overviews.json`, a 2026-05-22 snapshot written by the retired
+`fetch-season-overviews.js`, passed the 6-month limit on 2026-11-22 and was
+removed from the tree and from the build on 2026-11-28 (it stays in git
+history). It alone supplied text for 129 seasons (run 46158671873: "Filled 129
+per-season overview gaps"); those show the show-level overview instead.
+
+Cost: the first refresh wave (all ~35.7k rows date from 2026-10-01, so they
+reach 120 days on 2027-01-29) adds about 9,000 requests and 18 minutes to each
+daily run for 24 days (1,500 shows a run, about 6 requests each, at the 8.4
+requests/s run 46158671873 logged; TMDB allows about 40/s), finishing about
+2027-02-22, 13 days before those rows would expire on 2027-03-07. After that,
+refreshes are spread over the days rows were fetched. A rebuild through the hook
+costs one production build (about 1 minute) and fires only when data would
+otherwise expire in production.
+
+Licensing status (2026-11-29): Rising Shows is a free hobby project and pays for
+no data (FINDINGS "Licensing"). Everything above meets TMDB's explicit caching
+term; it is not a licence.
+
+## Where the build data lives: the private release (from 2026-11-29)
+
+`data.json.gz` and `show-modal-extras.json.gz` are build-only: no page reads
+them, and the site never serves them (`scripts/build-publish-dir.mjs`
+`BUILD_ONLY_DATA`). They live on the `rising-shows-data` release of the PRIVATE
+repository `nsoifer01/rising-shows-data`, which has no workflows and GitHub
+Actions disabled. Read and write access uses one fine-grained token:
+
+| Where | Setting | Value |
+|---|---|---|
+| GitHub, nsoifer01/shevato, Actions secret | `RS_DATA_TOKEN` | fine-grained token: only `rising-shows-data`, Contents read and write |
+| GitHub, nsoifer01/shevato, Actions variable | `RS_DATA_REPO` | `nsoifer01/rising-shows-data` |
+| Netlify, project shevato, environment | `RS_DATA_TOKEN` | a fine-grained token: only `rising-shows-data`, Contents read-only |
+| Netlify, project shevato, environment | `RS_DATA_REPO` | `nsoifer01/rising-shows-data` |
+
+Without them, everything uses this repository's public release, as before.
+`fetch-data.js` reads a pin whose files are only on the public release from
+there, still digest-checked, until those assets are deleted. If a token expires
+or is revoked, the refresh run fails red and the Netlify build fails; production
+keeps serving its last good deploy, and nothing is charged.
+
+Private storage stops redistributing the dataset. It does NOT resolve IMDb's or
+TMDB's licensing restrictions on using or displaying the data (FINDINGS
+"Licensing").
+
+## Shutting Rising Shows down quickly
+
+If IMDb, TMDB or JustWatch changes its terms, withdraws permission or objects,
+do this in order. Steps 1 and 2 take effect within minutes and are reversible;
+steps 3 and 4 delete data and need the owner's decision.
+
+1. Stop fetching: `gh workflow disable refresh-rising-shows.yml` (no more IMDb
+   downloads or TMDB calls).
+2. Stop serving: put these forced rules at the TOP of `netlify.toml`'s
+   redirects, merge, and let the one production build (about a minute) deploy.
+   They are written for this purpose and have NOT been deployed: check them on a
+   DEV draft first.
+   ```toml
+   [[redirects]]
+     from = "/apps/rising-shows/*"
+     to = "/404.html"
+     status = 410
+     force = true
+   [[redirects]]
+     from = "/apps/rising-seasons/*"
+     to = "/404.html"
+     status = 410
+     force = true
+   ```
+   That covers the Finder, the data files, every show page and hub, and the
+   Kometa builder. The source code stays in the repository.
+3. Remove stored copies: delete the private and public release assets, and
+   any retained Netlify deploys that still serve the data (FINDINGS
+   "Licensing", the exposure inventory).
+4. Remove the app from the listing surfaces (the reverse of "Adding a new app"
+   in the root README), and update the SEO gate's policy in the same change.
 
 ## `changelog.json`
 

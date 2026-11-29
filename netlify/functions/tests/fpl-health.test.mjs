@@ -548,6 +548,22 @@ test('a run near Netlify\'s 30-second kill fails while it can still say so', asy
 // The plan's wall and CPU time (probe.mjs timePlan), stored for the next slow
 // run (2026-11-22: 22.7 s of plan at 06:41, 13.0 s at 07:41, identical work,
 // and nothing to say whether the process waited or worked). Diagnostic only.
+// The run is timed on the monotonic clock, like the plan inside it. On the
+// wall clock a time-sync step during the run stored a run shorter than its
+// own plan (reproduced 4 in 50 locally, and under coverage on 2026-11-28).
+// Here the wall clock steps back a minute after the run's first read of it:
+// the stored duration must not move.
+test('a wall-clock step during the run does not change the run time it stores', async (t) => {
+  const realNow = Date.now;
+  let reads = 0;
+  t.mock.method(Date, 'now', () => realNow() - (reads++ > 0 ? 60_000 : 0));
+  const store = memoryStore();
+  await runScheduledProbe({ store, fetchImpl: production(), now: () => NOW });
+  const latest = store.map.get('latest');
+  assert.ok(Number.isInteger(latest.durationMs) && latest.durationMs >= 0, String(latest.durationMs));
+  assert.ok(latest.plan.wallMs <= latest.durationMs, `plan ${latest.plan.wallMs} inside run ${latest.durationMs}`);
+});
+
 test('a run stores the plan\'s wall and CPU time in its result and its history, and an older history is kept as it was', async () => {
   const store = memoryStore();
   const older = { at: '2026-11-21T18:41:06.831Z', slot: '2026-11-21T18', ok: true, failed: [], durationMs: 15813, transient: 0, waived: 0 };

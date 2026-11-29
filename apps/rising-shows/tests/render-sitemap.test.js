@@ -216,6 +216,11 @@ test('a letter longer than PER_PAGE splits into linked pages', () => {
   assert.ok(!first.includes('rel="prev"'));
   assert.ok(second.includes(`<link rel="prev" href="https://shevato.com${pages[0].path}">`));
   assert.ok(!second.includes('rel="next"'));
+  // Every page of the letter is linked from every page, the current one marked,
+  // so no page sits more than one click from another.
+  assert.ok(second.includes(`<a href="${pages[0].path}" aria-label="Page 1">1</a>`));
+  assert.ok(second.includes('<span aria-current="page">2</span>'));
+  assert.ok(first.includes(`<a href="${pages[1].path}" aria-label="Page 2">2</a>`));
 });
 
 test('non-letter titles get a URL-safe "other" slug rather than a bare #', () => {

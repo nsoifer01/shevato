@@ -8,3 +8,4 @@
 config.yml
 movies_collections.yml
 tv_shows_collections.yml
+tmdb-age.json
