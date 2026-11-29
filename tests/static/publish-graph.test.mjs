@@ -236,7 +236,7 @@ test('robots.txt still describes the tree that actually ships', () => {
 // Rising Shows' build datasets hold the whole IMDb + TMDB dataset. Pages read
 // smaller purpose-built files, so the full ones stay build-only (2026-11-29).
 test('Rising Shows build-only data is never published, and no published page asks for it', () => {
-  for (const p of [...BUILD_ONLY_DATA, 'apps/rising-shows/data/title.ratings.tsv.gz', 'apps/rising-shows/data/title.episode.tsv']) {
+  for (const p of [...BUILD_ONLY_DATA, 'apps/rising-shows/data/title.ratings.tsv.gz', 'apps/rising-shows/data/title.episode.tsv', 'apps/rising-shows/exports/kometa/rising.yml', 'apps/rising-shows/exports/ids/rising.txt']) {
     assert.equal(isPublished(p), false, `${p} is build-only`);
   }
   for (const p of ['apps/rising-shows/shows-index.json', 'apps/rising-shows/data/detail/tt0903747.json', 'apps/rising-shows/data/kometa-index.json', 'apps/rising-shows/changelog.json', 'apps/rising-shows/tmdb-age.json']) {

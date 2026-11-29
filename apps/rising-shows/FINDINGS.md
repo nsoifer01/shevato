@@ -230,12 +230,29 @@ terms. The current plan, with the evidence, is
   - Unsettled: whether weighted ratings are protectable "estimates" (*CCC*, *CDN*); whether the browsewrap terms bind (actual knowledge now); contract preemption (*ProCD* against *ML Genius* and *X v. Bright Data*); and Washington law and arbitration.
 - **Comparable tools (no permission implied):** SeriesHeat states "Data comes from IMDb Datasets"; mokronos/imdb-heatmap and amterp/imdb-ratings download the datasets daily; RatingGraph and TV Charts run ads. None claims an IMDb licence. The only documented IMDb cease-and-desist found was against a scraping library (`ariejan/imdb`).
 - **No free IMDb arrangement exists for public sites.** Paid products start at $50,000 a year.
+- **"Used with permission" (investigated 2026-11-29):**
+  - Explicit condition: anyone using the datasets under IMDb's conditions "must acknowledge the source of the data by including the following statement: Information courtesy of IMDb (https://www.imdb.com). Used with permission."
+  - Unresolved: whether our use meets those conditions ("personal", no "online/offline database"). If it does, the "permission" the sentence refers to is IMDb's published, conditional, revocable permission, and the sentence is accurate. If it does not, the use lacks permission whatever the footer says.
+  - Legal conclusion: none possible here; it needs IMDb or a lawyer. The prescribed sentence is shown verbatim because the conditions we rely on require it. Nothing else is claimed: no "licensed", "partner" or "authorized".
+- **Hobby-project line** on all three surfaces: "Rising Shows is a free personal hobby project, with no advertising, subscriptions or direct revenue." It states what the code shows (tests pin the absence of ad, payment and affiliate code) and nothing about ownership, liability or authorization. The existing "© Shevato LLC" and author meta are unchanged.
+- **Private build-data storage, implemented 2026-11-29** (DATA_README "Where the build data lives"):
+  - The private repository's release has Actions disabled.
+  - GitHub's docs say: "There is no limit on the total size of a release, nor bandwidth usage"; standard runners are free "In public repositories"; on Free without a payment method usage "is blocked"; user-level budgets "always enforce a hard stop". No metered product is used.
+  - The account's own billing page could not be read with this token's scopes, so the owner checks it.
+  - DEV was built from the private release and every feature verified.
+  - Cutover (the owner's tokens) and the removal of the public copies: `.reports/rising-shows-post-merge-cleanup-2026-11-29.md`.
+- **Safeguards:**
+  - `tests/static/data-source-safeguards.test.mjs`: no request to any IMDb host but `datasets.imdbws.com`, and exactly three dataset files. Shown failing on an injected scraper line.
+  - `publish-graph.test.mjs`: build-only data and the site copy of `exports/` are never published.
+  - TMDB retention: per-build strip plus the weekly rebuild hook.
+  - No paid service: `CLAUDE.md` "Third-party data and services".
+  - A quick shutdown procedure: DATA_README "Shutting Rising Shows down quickly".
 
 Measured or verified on 2026-11-29:
 - **TVmaze** (CC BY-SA, keyless) is REJECTED. Its episode ratings carry no vote count. On the same 40-show sample, 41-86% of episodes are rated, and the season-average correlation with IMDb by vote quartile is 0.57 / 0.65 / 0.34 / -0.14.
 - **Simkl** has no per-episode ratings (api.simkl.org ratings docs).
 - **Trakt's** API Use Policy (updated 2026-10-20) allows free commercial use and the public display of "ratings, vote counts". It forbids "bulk harvesting, or mirroring Trakt data to build a reusable copy of its ... ratings", which a catalogue-wide classifier needs. Vote volume is unmeasured: that needs a free Trakt app on the owner's account.
-- **Historical exposure:** 62 early refresh PRs (#85-#284, 2026-05-18 to 07-20) still serve their committed `data.json` through GitHub's PR refs, although master's history no longer holds it. For example, raw.githubusercontent.com at f405f457, `apps/rising-seasons/data.json`, returns 30 MB. Removing those copies takes a GitHub Support request. The full inventory, H1-H11, is in the plan.
+- **Historical exposure:** 49 early refresh PRs (#85 to #257; checked one by one 2026-11-29, out of the 62 refresh PRs before 2026-07-21) still serve their committed `data.json` through GitHub's PR refs, although master's history no longer holds it. For example, raw.githubusercontent.com at f405f457, `apps/rising-seasons/data.json`, returns 30 MB. Removing those copies takes a GitHub Support request. The full inventory, H1-H11, is in the plan.
 - **Withheld from deploys:** `data.json`, `data-index.json`, `show-modal-extras.json`, the TMDB cache, `data-release.json` and the IMDb TSVs (`build-publish-dir.mjs` `BUILD_ONLY_DATA`). Production serves 194.9 MB of them today; DEV serves 0. A browser run on DEV recorded what the pages read: the Finder fetches `shows-index.json`, one `data/detail/<id>.json` per opened show and `changelog.json`; the Kometa builder fetches `data/kometa-index.json`; generated pages fetch no JSON.
 - **The private-storage experiment** (a private data repository read with a token) worked: the real GitHub redirect stripped the token and the digests verified. It was REVERTED (commit f0e09fbf has it) after the owner ruled out private storage as a workaround. It does not make anything permitted, but it would stop the public GitHub release from republishing the dataset daily, so it is proposed again, for the owner to decide. The repository `nsoifer01/rising-shows-data` still exists, holding one dataset pair.
 

@@ -113,6 +113,10 @@ export const DENY = [
   // would also have published the TMDB cache and IMDb's raw dumps.
   ...BUILD_ONLY_DATA.map((p) => new RegExp(`^${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)),
   /^apps\/rising-shows\/data\/[^/]+\.tsv(\.gz)?$/,
+  // The Kometa/MDBList exports are consumed from the repository
+  // (raw.githubusercontent.com URLs in INTEGRATIONS.md and the Kometa
+  // builder); no page or document points at a copy on this site.
+  /^apps\/rising-shows\/exports\//,
 ];
 
 // Exceptions to DENY, matched first. LITERAL PATHS rather than patterns, so
