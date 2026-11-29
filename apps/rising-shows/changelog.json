@@ -1,6 +1,33 @@
 {
   "updates": [
     {
+      "builtAt": "2026-11-29T20:33:34.946Z",
+      "totals": {
+        "seasons": 68128,
+        "delta": 0
+      },
+      "shapeCounts": {
+        "rebound": 9848,
+        "big-finale": 11931,
+        "u-shaped": 2682,
+        "rollercoaster": 13572,
+        "mid-peak": 4382,
+        "consistent": 2568,
+        "bad-finale": 4389,
+        "front-loaded": 3095,
+        "slow-burn": 4015,
+        "declining": 1654,
+        "saved-best-for-last": 1379,
+        "shape-drift": 1409,
+        "rising": 2377
+      },
+      "shapeDeltas": {},
+      "added": [],
+      "removed": [],
+      "ratingSwings": [],
+      "modifiedCounts": {}
+    },
+    {
       "builtAt": "2026-11-29T15:41:02.722Z",
       "totals": {
         "seasons": 68128,
@@ -7259,266 +7286,6 @@
         "seriesRating": 275,
         "shapes": 211,
         "episodeCount": 109
-      }
-    },
-    {
-      "builtAt": "2026-10-31T12:13:28.349Z",
-      "totals": {
-        "seasons": 67659,
-        "delta": 22
-      },
-      "shapeCounts": {
-        "rebound": 9761,
-        "big-finale": 11849,
-        "u-shaped": 2644,
-        "rollercoaster": 13508,
-        "mid-peak": 4372,
-        "consistent": 2539,
-        "bad-finale": 4361,
-        "front-loaded": 3080,
-        "slow-burn": 3989,
-        "declining": 1664,
-        "saved-best-for-last": 1388,
-        "shape-drift": 1395,
-        "rising": 2366
-      },
-      "shapeDeltas": {
-        "rebound": -2,
-        "big-finale": 5,
-        "rollercoaster": 4,
-        "mid-peak": 4,
-        "consistent": -2,
-        "bad-finale": 8,
-        "front-loaded": 4,
-        "slow-burn": -4,
-        "declining": -3,
-        "saved-best-for-last": 4,
-        "shape-drift": -2,
-        "rising": 4
-      },
-      "added": [
-        {
-          "seriesId": "tt7235466",
-          "title": "9-1-1",
-          "season": 10,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt33550053",
-          "title": "9-1-1: Nashville",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0413573",
-          "title": "Grey's Anatomy",
-          "season": 23,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt36458668",
-          "title": "Dead-End Job",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt38946984",
-          "title": "Still Flipping Out",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt5327970",
-          "title": "The Real Housewives of Potomac",
-          "season": 11,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0112009",
-          "title": "Hudson Street",
-          "season": 1,
-          "seasonYear": 1995
-        },
-        {
-          "seriesId": "tt6509998",
-          "title": "AIB Video Podcast",
-          "season": 1,
-          "seasonYear": 2017
-        },
-        {
-          "seriesId": "tt36252374",
-          "title": "Wifey",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt38337376",
-          "title": "Did Someone Happen to Mention Me?",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt48841911",
-          "title": "Migali",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt4832020",
-          "title": "Hell's Kitchen Italia",
-          "season": 1,
-          "seasonYear": 2014
-        },
-        {
-          "seriesId": "tt8842880",
-          "title": "Murder in the Family",
-          "season": 1,
-          "seasonYear": 2018
-        },
-        {
-          "seriesId": "tt9296592",
-          "title": "#SenyaFedya",
-          "season": 3,
-          "seasonYear": 2019
-        },
-        {
-          "seriesId": "tt1463151",
-          "title": "At the Mercy of the Sky",
-          "season": 1,
-          "seasonYear": 2009
-        },
-        {
-          "seriesId": "tt32502749",
-          "title": "Nachtstreife",
-          "season": 3,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt32502749",
-          "title": "Nachtstreife",
-          "season": 5,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt32502749",
-          "title": "Nachtstreife",
-          "season": 7,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt33641446",
-          "title": "Nikosh Chhaya",
-          "season": 2,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt36507686",
-          "title": "Ayyana Mane",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt48434821",
-          "title": "Talae Nazil",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt39390769",
-          "title": "Dark Machine the Animation",
-          "season": 1,
-          "seasonYear": 2026
-        }
-      ],
-      "removed": [],
-      "ratingSwings": [
-        {
-          "seriesId": "tt0115278",
-          "title": "Mr. Rhodes",
-          "season": 1,
-          "from": 7.2,
-          "to": 8.71,
-          "delta": 1.51
-        },
-        {
-          "seriesId": "tt0773264",
-          "title": "House of Payne",
-          "season": 8,
-          "from": 5.88,
-          "to": 6.7,
-          "delta": 0.82
-        },
-        {
-          "seriesId": "tt0773264",
-          "title": "House of Payne",
-          "season": 12,
-          "from": 8.16,
-          "to": 8.9,
-          "delta": 0.74
-        },
-        {
-          "seriesId": "tt0773264",
-          "title": "House of Payne",
-          "season": 14,
-          "from": 8.28,
-          "to": 9.02,
-          "delta": 0.74
-        },
-        {
-          "seriesId": "tt0773264",
-          "title": "House of Payne",
-          "season": 10,
-          "from": 7.9,
-          "to": 8.6,
-          "delta": 0.7
-        },
-        {
-          "seriesId": "tt0773264",
-          "title": "House of Payne",
-          "season": 13,
-          "from": 8.39,
-          "to": 9.07,
-          "delta": 0.68
-        },
-        {
-          "seriesId": "tt0773264",
-          "title": "House of Payne",
-          "season": 11,
-          "from": 7.37,
-          "to": 8.05,
-          "delta": 0.68
-        },
-        {
-          "seriesId": "tt44632465",
-          "title": "Anne Yarisi",
-          "season": 1,
-          "from": 8.74,
-          "to": 9.4,
-          "delta": 0.66
-        },
-        {
-          "seriesId": "tt34063491",
-          "title": "Uzak Şehir",
-          "season": 3,
-          "from": 7.14,
-          "to": 6.56,
-          "delta": -0.58
-        },
-        {
-          "seriesId": "tt5620534",
-          "title": "The Real Story of...",
-          "season": 2,
-          "from": 7.3,
-          "to": 6.74,
-          "delta": -0.56
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 19554,
-        "avgRating": 1103,
-        "shapes": 201,
-        "seriesRating": 251,
-        "episodeCount": 80
       }
     }
   ]
