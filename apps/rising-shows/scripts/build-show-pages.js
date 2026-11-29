@@ -330,12 +330,13 @@ function buildShapeIndex(series) {
   return index;
 }
 
-// Return up to `limit` other shows that share the dominant shape: those sharing
-// a genre first, then the closest in IMDb votes (so a show is recommended
-// alongside shows of similar standing, and every page is recommended by its
-// neighbours instead of the most-voted shows taking every link; until
-// 2026-11-28 the top-voted four won every time and 1,281 of 2,000 pages had
-// one inbound link). Pages only: the cards are page-to-page links.
+// Return up to `limit` other shows that share the dominant shape, ranked by
+// how alike they are (below), the closest in IMDb votes breaking ties, so a
+// show is recommended alongside shows of its kind and standing, and every
+// page is recommended by its neighbours instead of the most-voted shows
+// taking every link (until 2026-11-28 the top-voted four won every time and
+// 1,281 of 2,000 pages had one inbound link). Shows sharing no genre are
+// never offered. Pages only: the cards are page-to-page links.
 // A show with no dominant shape (about half the pages, most of them one-season
 // shows) has no shape to match, so it is matched on genre alone among the
 // shows with a page (`allShows`): those sharing the most genres, then the
@@ -345,14 +346,30 @@ function computeRelatedShows(show, dominantShape, shapeIndex, limit, allShows = 
   const logVotes = (s) => Math.log10((s.seriesVotes || 0) + 1);
   const mine = logVotes(show);
   const pool = dominantShape ? (shapeIndex.get(dominantShape) || []) : allShows;
+  // The same original language first (a reader of an English sitcom is not
+  // well served by a Turkish one with the same genre tags), then the closest
+  // genre SET (Jaccard overlap: one shared "Drama" is weak, the same three
+  // genres strong), then the same kind of title (series or mini-series), then
+  // the closest in votes.
+  // Until the 2026-11-28 review a single shared genre was enough, and Friends
+  // was recommended a Hindi web series and a farming reality show.
   const candidates = pool
     .filter((s) => s.seriesId !== show.seriesId && s.hasPage !== false)
     .map((s) => {
-      const sharedCount = (s.genres || []).filter((g) => genres.has(g)).length;
-      return { s, shared: dominantShape ? (sharedCount ? 0 : 1) : -sharedCount, distance: Math.abs(logVotes(s) - mine) };
+      const theirs = s.genres || [];
+      const shared = theirs.filter((g) => genres.has(g)).length;
+      const union = new Set([...genres, ...theirs]).size;
+      return {
+        s,
+        overlap: union ? shared / union : 0,
+        otherLanguage: (s.language || null) !== (show.language || null) ? 1 : 0,
+        otherType: (s.type || null) !== (show.type || null) ? 1 : 0,
+        distance: Math.abs(logVotes(s) - mine),
+      };
     })
-    .filter((x) => dominantShape || x.shared < 0)
-    .sort((a, b) => a.shared - b.shared || a.distance - b.distance || a.s.title.localeCompare(b.s.title) || (a.s.seriesId < b.s.seriesId ? -1 : 1))
+    .filter((x) => x.overlap > 0)
+    .sort((a, b) => a.otherLanguage - b.otherLanguage || b.overlap - a.overlap || a.otherType - b.otherType
+      || a.distance - b.distance || a.s.title.localeCompare(b.s.title) || (a.s.seriesId < b.s.seriesId ? -1 : 1))
     .map((x) => x.s);
   const result = [];
   for (const s of candidates) {

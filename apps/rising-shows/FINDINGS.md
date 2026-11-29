@@ -197,12 +197,18 @@ and votes; an audit claim that they showed "title and year only" was wrong.
 **Recommendations and links.**
 - "Shows like this" used to take the four most-voted shows of the shape, so
   one page got 372 inbound links and 1,281 got one (an A-Z page).
-- It now picks the same shape, a shared genre first, then the closest in
-  votes. A show with no dominant shape (1,055 pages, most of them one-season)
-  is matched on shared genres.
+- It now picks the same shape (or, with no dominant shape, any show), then
+  the same original language, the closest genre SET (Jaccard overlap), the
+  same kind of title (series or mini-series), and the closest in votes. A show
+  sharing no genre is never offered.
+- The first version of this round matched on one shared genre and popularity,
+  and the review of the rendered pages caught it: Friends got a Hindi web
+  series and a farming reality show. With the full rule, Friends gets Love,
+  Victor, Doc Martin, Blackadder II and Letterkenny, and Breaking Bad gets The
+  Wire, Ozark, Sons of Anarchy and The Fall.
 - A-Z pages link every page of their letter instead of only Previous and Next.
-- Built from 2026-11-28 data: pages with one inbound link 1,281 -> 184, median
-  inbound 1 -> 4, most-linked page 372 -> 74, deepest show page from /home
+- Built from 2026-11-28 data: pages with one inbound link 1,281 -> 154, median
+  inbound 1 -> 4, most-linked page 372 -> 77, deepest show page from /home
   10 -> 5 clicks.
 
 **Licensing: full provenance audit (2026-11-28; owner decisions open, see below).**

@@ -918,7 +918,7 @@ is known.
     overviews, cast and episode titles: third-party data in a template;
   - median random-pair overlap of phrases is 19%;
   - 1,281 of the 2,000 had exactly one internal inbound link, from a
-    paginated A-Z page, and the deepest sat 10 clicks from /home (184 and 5
+    paginated A-Z page, and the deepest sat 10 clicks from /home (154 and 5
     after #694, `apps/rising-shows/FINDINGS.md`, "Season analysis").
 
 **Sample-based (not a measurement of the whole):**

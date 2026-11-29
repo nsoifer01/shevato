@@ -190,7 +190,23 @@ test('related shows prefer a shared genre, then the closest popularity, not the 
   assert.deepEqual(ids, ['tt-near', 'tt-mid', 'tt-huge']);
   assert.ok(!ids.includes('tt-nopage') && !ids.includes('tt1'));
   const four = computeRelatedShows(me, 'rising', new Map([['rising', pool]]), 4).map((s) => s.seriesId);
-  assert.equal(four[3], 'tt-other-genre', 'no shared genre ranks after every shared-genre show');
+  assert.deepEqual(four, ['tt-near', 'tt-mid', 'tt-huge'], 'a show sharing no genre is never offered');
+});
+
+test('related shows rank the same language first, then the closest genre set, the same type, then votes', () => {
+  const { computeRelatedShows } = require('../scripts/build-show-pages.js');
+  const mk = (id, votes, genres, language = 'en', type = 'tvSeries') => ({ seriesId: id, title: id, seriesVotes: votes, genres, language, type, hasPage: true, seasons: [] });
+  const me = mk('tt1', 100000, ['Comedy', 'Romance']);
+  const pool = [
+    mk('tt-comedy-near', 100000, ['Comedy']), // Jaccard 1/2, closest votes
+    mk('tt-both-far', 5000, ['Comedy', 'Romance']), // Jaccard 1, far in votes: still first
+    mk('tt-both-hindi', 100000, ['Comedy', 'Romance'], 'hi'), // Jaccard 1, other language
+    mk('tt-both-mini', 100000, ['Comedy', 'Romance'], 'en', 'tvMiniSeries'), // Jaccard 1, other type
+    mk('tt-drama', 100000, ['Drama']), // no shared genre
+    me,
+  ];
+  const ids = computeRelatedShows(me, 'rising', new Map([['rising', pool]]), 5).map((s) => s.seriesId);
+  assert.deepEqual(ids, ['tt-both-far', 'tt-both-mini', 'tt-comedy-near', 'tt-both-hindi']);
 });
 
 // A show with no dominant shape (most one-season shows) is matched on genre
