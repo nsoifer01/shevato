@@ -33,6 +33,105 @@ then running `node apps/trip-planner/scripts/update-asset-pins.mjs` in the same
 change.
 
 
+## A whole agenda in one paste (2026-11-29)
+
+**What production did.** "Add the AI's reply" (`handleAssistPaste`) ran
+`extractTripActions`, which recognises ONE shape, `{"tripActions":[...]}`
+(fenced or bare). Everything else - a Trip Planner export, a bare item list,
+`{"items":[...]}` - produced zero actions and was appended to the thread as a
+prose bubble (a 41 KB export became one chat message). A recognised reply
+became one proposal card per action, each accepted separately, so a two-day
+agenda of 19 items took 19 presses, and with the picker's plan context set it
+first went through Places verification, which can drop unverifiable venues.
+Measured on `master` with the new suites: one press on the Kyoto reply stored
+0 of 19 items.
+
+**What it does now.** `findAgendaPayloads` (whole text, then fences of any
+tag, then balanced JSON in prose) -> `combineAgendaPayloads` ->
+`agendaNeedsReview` decides the route: a reply with a `group` or an
+`update`/`remove` keeps the card flow exactly as before; a plain agenda goes
+to `planAgendaImport` and is committed by `applyAgendaImport` in ONE `save()`
+(one undo step; a failed write restores the previous `items` array, so nothing
+is half-applied). Items are built by the file import's own `sanitizeItem`.
+The summary is recomputed on input (200 ms debounce) and again at the press,
+never trusted from the preview.
+
+Decisions, each with its reason:
+
+- **Strict, all-or-nothing validation.** `sanitizeItem` coerces (an unknown
+  type becomes a note, a bad date is cleared). An import must not quietly hand
+  back a different agenda, so `validateAgendaItem` refuses instead, naming item
+  number, title and field, and nothing is added while any item is invalid.
+  Over-cap text is NOT invalid (the caps are the app's own, and `repairItemFields`
+  would cut it anyway); it is shortened with a visible note.
+- **Duplicates are content, not ids.** Fresh ids are always issued, because AI
+  ids ("1", "2") would collide across two unrelated imports. `sameAgendaEntry`:
+  same type and startDate, same name after the meal prefix and punctuation are
+  removed, same startTime when both have one, same location when both have
+  one, same nights for a stay. A pasted id matching an existing item with
+  different content is a conflict, not an edit (Add only never modifies).
+- **Protected = never replaceable**: stays, flights, transport, anything Booked,
+  Cancelled (kept as refund reminders) or with a confirmation code. Replace
+  removes only to-book/decide activities, local legs and notes on the dates the
+  import covers, and keeps an existing plan the import repeats, so a second
+  replace is a no-op.
+- **Conflicts with bookings are detected, not trusted to the prompt**: a new
+  stay overlapping an existing stay's nights, and a flight/transport on a day
+  and time (or untimed) where one exists. AI agendas routinely restate the
+  traveller's flight under a different title, which a name match cannot see.
+- **The trip never silently grows.** The trip's dates are derived from its
+  items (`tripStats`), so an out-of-range item would extend it. Those are held
+  back unless the traveller ticks the box.
+- **Overnight**: an activity/local/note ending at an earlier clock with no end
+  date gets `endDate = startDate + 1` (reported). Flights and transport keep
+  what they were given, because a same-day earlier landing is a time zone.
+  Note the real export holds Zojo-ji 22:00-01:30 with NO end date, the shape
+  the old card path stored; the import does not rewrite existing items.
+- **Provenance is not knowable from a paste.** A pasted `status: booked`,
+  `cost` and `confirmation` are kept (a native export must round-trip), unlike
+  the card path, which refuses them from a model. The copy package
+  (`ASSIST_IMPORT_FORMAT`, copy tier only; the server prompt is unchanged) tells
+  the model to write estimates as `estCost` and leave status, confirmation,
+  bookBy, payment and place out. `sanitizeActionFields` now reads `estCost` too,
+  so the card path keeps the price when a model follows that instruction.
+- **No network on the bulk path.** No Places verification, so no billed calls
+  and no venue dropped; the opening-hours refusal that guards an ACCEPTED CARD
+  does not apply to an import (the Days view still flags a closed venue).
+- **Ambiguity is refused**: identical repeated blocks collapse, blocks on
+  disjoint dates join (one block per day), blocks sharing a date are refused,
+  and any unreadable JSON next to a readable block blocks the import (it may
+  hold the rest of the agenda). A backup with several trips is refused.
+- **Limits**: 3,000,000 characters and 2,000 items (`AGENDA_MAX_CHARS`,
+  `AGENDA_MAX_ITEMS`), far above a 40-day trip at 15 a day (600 items, about
+  300 KB pretty-printed). A truncated payload makes each opening bracket scan
+  to the end, so the bare scan stops after 50 such scans.
+
+**Found on the way.** `sanitizeItem` and `repairTrips` tested
+`TYPE_META[raw.type]` / `STATUS_META[raw.status]`, which are truthy for
+`"constructor"`, `"toString"` and `"__proto__"` (inherited keys), so an import
+or a stored item could keep `type: "constructor"`. Both now use own-property
+checks. The ignored-field tally uses a Map for the same reason (a plain object
+turned `"__proto__"` into a prototype write and `"constructor"` into
+`"function Object() {...}1"`, which the unit test caught).
+
+**Traps this round hit.** main.css hides every radio and checkbox
+(`appearance:none; opacity:0`) and paints `<strong>` #555, so the summary
+restores both under `.trip-planner-app .af-summary` (measured: 16x16 opacity 1,
+strong rgb(232,237,245)). The prompt guard in `trip-logic.test.js` bans
+"at most N" anywhere in the package (it reads as an option cap), so field
+limits are worded "120 characters or shorter". An e2e that pastes twice must
+clear the box and wait for the summary to hide first, or it reads the previous
+paste's summary through the debounce.
+
+Tests: `tests/agenda-import.test.js` (pure logic, 32), `tests/agenda-import-app.test.mjs`
+(real app.js: one press, byte-identical existing items, undo/redo, reload,
+replace, invalid), `e2e/agenda-import.mjs` (32 browser checks incl. 500 items
+over 100 KB and a hostile title). Fixtures: `tests/fixtures/japan-thailand-2027.json`
+is a sanitized real export (confirmation codes, home airport, booking
+channels and prices replaced; Google place data removed, one synthetic record
+kept) and `tests/fixtures/kyoto-2027-01-14-15-reply.txt` a two-day reply with
+10 items on Jan 14 and 9 on Jan 15.
+
 ## The page carries its own explanation now (`.app-about`)
 
 Measured on production before 2026-09-04, this page rendered almost nothing but
