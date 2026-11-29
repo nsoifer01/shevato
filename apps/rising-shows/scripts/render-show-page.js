@@ -17,6 +17,7 @@ const { detectShapes, shapeConfidence } = require('./match.js');
 // differently for the same show.
 const providersLib = require('./providers-lib.js');
 
+const { renderAnalysisSection } = require('./render-analysis.js');
 const SITE = 'https://shevato.com';
 const TMDB_POSTER = 'https://image.tmdb.org/t/p/w500';
 
@@ -182,7 +183,7 @@ function wrapSensitivePoster(imgHtml, id, compact) {
 // Build a single static HTML page for one TV series, given every season's
 // data (already grouped from data.json's flat `matches` array). Returns a
 // complete HTML string.
-function renderShowPage({ seriesId, title, year, type, genres, seriesRating, seriesVotes, poster, overview, language, providers, tmdbId, cast, seasons, builtAt, dominantShape, dominantShapeSlug, relatedShows, inSitemap = true, inGapHub = false }) {
+function renderShowPage({ seriesId, title, year, type, genres, seriesRating, seriesVotes, poster, overview, language, providers, tmdbId, cast, seasons, builtAt, dominantShape, dominantShapeSlug, relatedShows, inSitemap = true, inGapHub = false, analysis = null }) {
   const path = `/apps/rising-shows/shows/${showPath(title, seriesId)}/`;
   const canonical = `${SITE}${path}`;
   const numberOfSeasons = seasons.length;
@@ -336,6 +337,8 @@ ${seasonSchemas}
         ${renderFreshnessLine(builtAt, seasons.length)}
       </div>
     </section>
+
+    ${renderAnalysisSection(analysis)}
 
     ${renderSeasonNav(seasons)}
 
@@ -515,12 +518,12 @@ function renderFreshnessLine(builtAt, seasonCount) {
 const GAP_HUB_LINK = `<a href="/apps/rising-shows/shows/shape/${GAP_HUB_SLUG}/">See shows that outshine their reputation →</a>`;
 
 function renderRelatedShows(relatedShows, dominantShape, dominantShapeSlug, inGapHub = false) {
-  if (!relatedShows || relatedShows.length === 0 || !dominantShape) {
+  if (!relatedShows || relatedShows.length === 0) {
     // Shapeless shows get no recommendations block, but a gap-hub show still
     // links back to the one hub it appears on.
     return inGapHub ? `<p class="rec-see-all">${GAP_HUB_LINK}</p>` : '';
   }
-  const shapeLabel = SHAPE_LABELS[dominantShape] || dominantShape;
+  const shapeLabel = dominantShape ? (SHAPE_LABELS[dominantShape] || dominantShape) : null;
   const gapHubLink = inGapHub ? ` · ${GAP_HUB_LINK}` : '';
   const cards = relatedShows.map((s) => {
     let posterEl = s.poster
@@ -544,7 +547,9 @@ function renderRelatedShows(relatedShows, dominantShape, dominantShapeSlug, inGa
   return `<section class="related-shows" aria-labelledby="related-heading">
     <h2 id="related-heading">Shows like this</h2>
     <div class="rec-strip">${cards}</div>
-    <p class="rec-see-all"><a href="/apps/rising-shows/shows/shape/${escapeHtml(dominantShapeSlug)}/">See all ${escapeHtml(shapeLabel)} shows →</a>${gapHubLink}</p>
+    <p class="rec-see-all">${dominantShape
+      ? `<a href="/apps/rising-shows/shows/shape/${escapeHtml(dominantShapeSlug)}/">See all ${escapeHtml(shapeLabel)} shows →</a>${gapHubLink}`
+      : `<a href="/apps/rising-shows/shows/">Browse every show A to Z →</a>${gapHubLink}`}</p>
   </section>`;
 }
 

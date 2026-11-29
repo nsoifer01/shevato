@@ -23,20 +23,41 @@ const TOKEN = process.env.TMDB_TOKEN || process.env.TMDB_BEARER_TOKEN;
 // via TMDB_INTERVAL_MS env var when backfilling a large batch — values
 // down to ~35ms (28/sec) stay comfortably below TMDB's limit.
 const REQUEST_INTERVAL_MS = parseInt(process.env.TMDB_INTERVAL_MS, 10) || 100;
+// Refreshes per run. Every entry in today's cache dates from the 2026-10-01
+// rebuild, so all ~35.7k reach REFRESH_AFTER_DAYS (120) together; at 1,500 a run
+// they are done in 24 days, inside the 37 before EXPIRE_AFTER_DAYS (157). About
+// 6 requests a show (find, TVDB id, cast, ~1.9 seasons, providers): ~9,000
+// requests, ~18 minutes a run at the 8.4 requests/s run 46158671873 logged, a
+// fifth of TMDB's ~40/s. Later refreshes fall on spread-out days.
+const REFRESH_BUDGET = /^\d+$/.test(process.env.TMDB_REFRESH_BUDGET || '') ? Number(process.env.TMDB_REFRESH_BUDGET) : 1500;
+const {
+  REFRESH_AFTER_DAYS, EXPIRE_AFTER_DAYS, purgeExpired, refreshQueue,
+} = require('./tmdb-freshness.js');
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
-async function tmdbFetch(url) {
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${TOKEN}`,
-      Accept: 'application/json',
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`TMDB ${res.status} for ${url}: ${await res.text()}`);
+// One TMDB GET. A 429 (rate limit), a 5xx or a dropped connection is retried
+// up to `attempts` times, waiting Retry-After when TMDB sends it (capped at 30 s)
+// and 1, 2, 4 s otherwise; any other status fails at once. Shared with
+// enrich-providers.js. `fetchImpl` and `sleepImpl` are injectable for tests.
+async function tmdbFetch(url, { fetchImpl = fetch, sleepImpl = sleep, attempts = 4 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    let res;
+    try {
+      res = await fetchImpl(url, { headers: { Authorization: `Bearer ${TOKEN}`, Accept: 'application/json' } });
+    } catch (err) {
+      if (attempt >= attempts) throw new Error(`TMDB unreachable for ${url}: ${err.message}`);
+      await sleepImpl(1000 * 2 ** (attempt - 1));
+      continue;
+    }
+    if (res.ok) return res.json();
+    const retryable = res.status === 429 || res.status >= 500;
+    if (!retryable || attempt >= attempts) {
+      throw new Error(`TMDB ${res.status} for ${url}: ${await res.text()}`);
+    }
+    const after = Number(res.headers && res.headers.get && res.headers.get('retry-after'));
+    await sleepImpl(Number.isFinite(after) && after > 0 ? Math.min(after, 30) * 1000 : 1000 * 2 ** (attempt - 1));
   }
-  return res.json();
 }
 
 async function findByImdbId(imdbId) {
@@ -196,6 +217,14 @@ if (require.main === module) (async () => {
     console.log(`Resuming from cache (${Object.keys(cache).length.toLocaleString()} entries)`);
   }
 
+  // TMDB allows caching for at most 6 months (tmdb-freshness.js). Expired
+  // entries go first, so they are fetched again as new shows below or, if TMDB
+  // fails, published without TMDB data rather than kept.
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const purged = purgeExpired(cache, nowMs);
+  if (purged) console.log(`Purged ${purged.toLocaleString()} entries past ${EXPIRE_AFTER_DAYS} days`);
+
   // Retry anything posterless: notFound entries (no IMDb→TMDB link), and
   // also entries TMDB matched but where poster_path is null (often a
   // wrong-variant match like an IMDb id pointing to "Dragon Ball Recut"
@@ -217,6 +246,11 @@ if (require.main === module) (async () => {
   });
   const retrying = todo.filter((id) => id in cache).length;
   console.log(`${todo.length.toLocaleString()} need fetching (${retrying.toLocaleString()} are retries of prior misses)`);
+  // Entries past REFRESH_AFTER_DAYS, oldest first, at most REFRESH_BUDGET a run.
+  const pending = new Set(todo);
+  const refreshing = new Set(refreshQueue(uniqueSeries.filter((id) => !pending.has(id)), cache, nowMs, REFRESH_BUDGET));
+  if (refreshing.size) console.log(`${refreshing.size.toLocaleString()} refreshing (older than ${REFRESH_AFTER_DAYS} days, budget ${REFRESH_BUDGET.toLocaleString()})`);
+  todo.push(...refreshing);
 
   let done = 0;
   let failed = 0;
@@ -234,8 +268,16 @@ if (require.main === module) (async () => {
         result.tvdbId = await fetchTvdbId(result.id);
         await sleep(REQUEST_INTERVAL_MS);
         result.cast = await fetchCast(result.id);
+        result.fetchedAt = nowIso;
       }
       cache[imdbId] = mergeResolvedRow(cache[imdbId], result);
+      // A refreshed show fetches its seasons and providers again too: they are
+      // dated by the row's fetchedAt, which just moved.
+      if (refreshing.has(imdbId) && cache[imdbId] && cache[imdbId].fetchedAt === nowIso) {
+        delete cache[imdbId].seasonOverviews;
+        delete cache[imdbId].seasonTvdbIds;
+        delete cache[imdbId].providers;
+      }
       if (wasNotFound && result && !result.notFound) recoveredViaSearch++;
     } catch (err) {
       cache[imdbId] = mergeResolvedRow(cache[imdbId], null, err);
@@ -391,4 +433,4 @@ if (require.main === module) (async () => {
   console.log('Re-run `npm run build:rising-shows` to merge into data.json.');
 })();
 
-module.exports = { mergeResolvedRow };
+module.exports = { mergeResolvedRow, tmdbFetch };

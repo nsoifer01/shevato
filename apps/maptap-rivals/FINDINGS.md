@@ -3,6 +3,19 @@
 Living document: the current best understanding of how this app behaves and
 where it bites. Rewrite sections rather than appending to them.
 
+## A moved page clock starts at noon (2026-11-28)
+
+The e2e check "a pending future day is not refetched inside the recheck
+interval" moved the page clock 6 minutes forward from the REAL time to step past
+the 5-minute recheck. Run within 6 minutes of local midnight, the move crossed
+into the next day, Today shifted, and the tab it clicked was no longer the day it
+had published: it failed on CI at 23:58 UTC on 2026-11-28 with "Not yet
+verified" and no rows. It now anchors the page clock at noon of the test's day
+before moving it, as the month/year/leap-day checks beside it always did.
+Reproduced by starting the old check's page clock at 23:58 (same failure, same
+message); the fixed check passes. Any check that moves a page clock should
+anchor it first.
+
 ## Every MapTap profile link comes from one helper (2026-09-25)
 
 A rival's maptap.gg profile is linked from the rival page header ("↗ MapTap",

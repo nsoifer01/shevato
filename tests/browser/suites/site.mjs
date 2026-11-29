@@ -6,6 +6,7 @@ import {
   sleep, cleanErrors, firstPartyFailures, waitForExpr, hoverSel, interceptNetwork,
   pressKey, typeInto, setOffline,
 } from '../cdp.mjs';
+import { readFileSync } from 'node:fs';
 
 // Firebase Auth REST host. Failing it (via interceptNetwork) is how the auth
 // form checks below exercise the "service unreachable" path without a network
@@ -13,6 +14,8 @@ import {
 const IDENTITY_HOST = /identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com/i;
 
 const PAGES = ['home', 'work', 'apps', 'about', 'contact', 'privacy', '404', 'moadon-alef'];
+// Every app, from the canonical machine-readable list.
+const APP_SLUGS = JSON.parse(readFileSync(new URL('../../../assets/apps-manifest.json', import.meta.url), 'utf8')).apps.map((a) => a.slug);
 
 // Intended robots meta per page, read from the committed HTML. 404 is the one
 // deliberate noindex; the apex shell (index.html) deliberately carries NO
@@ -76,6 +79,56 @@ export async function run({ base, cdpPort }) {
       if (p !== '404') t(`${p}: nav links present`, d.navLinks >= 5, `${d.navLinks} links`);
     }
   }
+
+  // --- rendered SEO directives, desktop vs mobile ---------------------------
+  // What Google indexes is the RENDERED mobile page (mobile-first indexing),
+  // after main.js has injected the chrome. The build-time gate
+  // (scripts/seo-gate.mjs) reads dist/ bytes; this checks the same directives
+  // survive JavaScript, and that the 390 px page carries the same robots,
+  // canonical, heading and main content as the 1280 px one. The one built
+  // show page CI provides (build-show-pages.js --only=tt0903747) stands in
+  // for the generated pages.
+  const rendered = [
+    ...PAGES.filter((p) => p !== '404').map((p) => [`/${p}.html`, `/${p}`]),
+    ...APP_SLUGS.map((a) => [`/apps/${a}/index.html`, `/apps/${a}/`]),
+    ['/apps/rising-shows/shows/breaking-bad-tt0903747/index.html', '/apps/rising-shows/shows/breaking-bad-tt0903747/'],
+  ];
+  const snapshot = async (path) => {
+    await goto(s, `${base}${path}`, { settle: 1500 });
+    return evaluate(s, `(()=>{
+      const main = document.querySelector('main') || document.body;
+      return {
+        robots: (document.querySelector('meta[name=robots]')||{}).content || null,
+        canonical: (document.querySelector('link[rel=canonical]')||{}).href || null,
+        h1: ((document.querySelector('h1')||{}).textContent || '').trim().replace(/\\s+/g, ' '),
+        words: (main.textContent || '').split(/\\s+/).filter(Boolean).length,
+        links: main.querySelectorAll('a[href]').length,
+      };})()`);
+  };
+  for (const [path, clean] of rendered) {
+    // The show page is generated (CI builds it with --only=tt0903747). Missing
+    // locally, it is a precondition skip with the reason, which run.mjs turns
+    // into a failure on CI, not four misleading failures against the 404 page.
+    if (path.includes('/shows/') && (await fetch(`${base}${path}`)).status !== 200) {
+      for (const what of ['rendered robots is indexable', 'rendered canonical is the clean URL', 'mobile and desktop carry the same robots, canonical and h1', 'mobile DOM keeps the main content']) {
+        R.push({ name: `${clean}: ${what}`, pass: true, skipped: true, detail: 'show page not built: node apps/rising-shows/scripts/build-show-pages.js --only=tt0903747' });
+      }
+      continue;
+    }
+    await setViewport(s, 1280, 900);
+    const desk = await snapshot(path);
+    await setViewport(s, 390, 844, true);
+    const mob = await snapshot(path);
+    const name = clean;
+    t(`${name}: rendered robots is indexable`, !!desk.robots && !/noindex|none/i.test(desk.robots), String(desk.robots));
+    t(`${name}: rendered canonical is the clean URL`, desk.canonical === `https://shevato.com${clean}`, String(desk.canonical));
+    t(`${name}: mobile and desktop carry the same robots, canonical and h1`,
+      mob.robots === desk.robots && mob.canonical === desk.canonical && mob.h1 === desk.h1,
+      JSON.stringify({ desk: [desk.robots, desk.canonical, desk.h1], mob: [mob.robots, mob.canonical, mob.h1] }));
+    t(`${name}: mobile DOM keeps the main content (${mob.words} vs ${desk.words} words, ${mob.links} vs ${desk.links} links)`,
+      desk.words > 50 && mob.words >= desk.words * 0.95 && mob.links >= desk.links * 0.95);
+  }
+  await setViewport(s, 1280, 900);
 
   // --- hero CTAs + app grid ------------------------------------------------
   await goto(s, `${base}/home.html`, { settle: 2600 });

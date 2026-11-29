@@ -27,6 +27,18 @@ const {
 const {
   renderShowsSitemap, selectSitemapSeries, selectShowPageIds, SHOW_PAGE_LIMIT,
 } = require('./render-sitemap.js');
+const {
+  legacySitemapEntries, renderLegacySitemap, renameRulesFrom, FILE: LEGACY_SITEMAP_FILE,
+} = require('./render-legacy-sitemap.js');
+// Every old show URL Search Console showed (6,939 apex, 6,944 www), gzipped:
+// a historical record that never changes and that Search Console drops after
+// 16 months. Kept whole so a show that joins the curated set later still gets
+// its old URL listed, and a renamed one still trips the warning below.
+const LEGACY_SHOW_URLS = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, 'legacy-show-urls.json.gz'))));
+const { analyseShow, firstToLastChange } = require('./season-analysis.js');
+// The site's own redirect rules: a renamed show's old URL is only "moved" if
+// one of them sends it to the page (render-legacy-sitemap.js).
+const NETLIFY_TOML = path.join(__dirname, '..', '..', '..', 'netlify.toml');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -47,7 +59,7 @@ const pathsFor = (root) => ({
 // no index, hubs or sitemap. CI uses it for the single built page the Rising
 // Shows browser suite visits, which the full ~34k-page build would otherwise
 // have to produce on every browser shard.
-function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT } = {}) {
+function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT, legacyShowUrls = LEGACY_SHOW_URLS } = {}) {
   const { DATA_FILE, EXTRAS_FILE, SHOWS_DIR, SITEMAP_FILE } = pathsFor(root);
   if (!fs.existsSync(DATA_FILE)) {
     throw new Error(`data.json not found at ${DATA_FILE}. Run \`npm run build:rising-shows\` first.`);
@@ -96,11 +108,19 @@ function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT } = {}
   const gapHubShows = selectGapHubShows(series);
   const gapHubIds = new Set(gapHubShows.map((s) => s.seriesId));
 
+  // The comparison set for "a bigger rise than N% of the shows here": every
+  // show with a page and two or more finished, analysable seasons. Computed
+  // before --only, so a one-page build stays byte-identical to the full one.
+  const corpusChanges = series.filter((s) => s.hasPage).map((s) => firstToLastChange(s.seasons))
+    .filter((c) => c != null).sort((a, b) => a - b);
+
+  const pagedSeries = series.filter((x) => x.hasPage);
+
   const writeShowPage = (s) => {
     const dir = path.join(SHOWS_DIR, showPath(s.title, s.seriesId));
     fs.mkdirSync(dir, { recursive: true });
     const { dominantShape, dominantShapeSlug } = computeDominantShape(s);
-    const relatedShows = computeRelatedShows(s, dominantShape, shapeIndex, 4);
+    const relatedShows = computeRelatedShows(s, dominantShape, shapeIndex, 4, pagedSeries);
     const ex = extras[s.seriesId];
     const cast = ex && ex.cast ? ex.cast : null;
     if (cast) castCount++;
@@ -117,7 +137,7 @@ function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT } = {}
         }
       }
     }
-    const html = renderShowPage({ ...s, cast, builtAt: data.builtAt, dominantShape, dominantShapeSlug, relatedShows, inSitemap: s.hasPage, inGapHub: gapHubIds.has(s.seriesId) });
+    const html = renderShowPage({ ...s, cast, builtAt: data.builtAt, dominantShape, dominantShapeSlug, relatedShows, inSitemap: s.hasPage, inGapHub: gapHubIds.has(s.seriesId), analysis: analyseShow(s.seasons, corpusChanges) });
     fs.writeFileSync(path.join(dir, 'index.html'), html);
     return dir;
   };
@@ -197,6 +217,28 @@ function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT } = {}
     browsePages.map((p) => p.path),
   ));
   console.log(`[build-show-pages] pages + sitemap curated to top ${sitemapSeries.length} of ${series.length} series by votes; the rest have no page (410) and link into the app`);
+
+  // TEMPORARY legacy sitemap (render-legacy-sitemap.js): the old URLs Google
+  // held whose show has a page, for a hand submission in Search Console. Older
+  // sitemap-legacy*.xml files (the first version wrote several) go first.
+  for (const f of fs.readdirSync(root)) {
+    if (/^sitemap-legacy.*\.xml$/.test(f)) fs.rmSync(path.join(root, f));
+  }
+  const legacy = legacySitemapEntries({
+    curated: series.filter((s) => s.hasPage).map((s) => showPath(s.title, s.seriesId)),
+    historical: legacyShowUrls,
+    // Absent outside the repo (a copied-scripts test): no rules, so renamed
+    // shows are left out and named in the warning below, the safe direction.
+    renameRules: renameRulesFrom(fs.existsSync(NETLIFY_TOML) ? fs.readFileSync(NETLIFY_TOML, 'utf8') : ''),
+  });
+  fs.writeFileSync(path.join(root, LEGACY_SITEMAP_FILE), renderLegacySitemap(legacy.entries));
+  console.log(`[build-show-pages] ${LEGACY_SITEMAP_FILE}: ${legacy.entries.length} old URLs that 301 to a page (${legacy.heldOut.length} more held out as the control group)`);
+  // A curated show renamed since Google saw it: its old URL answers 410 until
+  // netlify.toml gains a 301 for it, so it is left out. Not fatal: the data
+  // refresh must still deploy.
+  if (legacy.missingRules.length) {
+    console.warn(`[build-show-pages] WARNING renamed curated shows with no netlify.toml 301 (old URL answers 410): ${legacy.missingRules.join(', ')}`);
+  }
 
   const elapsed = ((Date.now() - start) / 1000).toFixed(1);
   console.log(`[build-show-pages] wrote ${pageCount} show pages (${castCount} with cast) + index + sitemap in ${elapsed}s`);
@@ -288,15 +330,49 @@ function buildShapeIndex(series) {
   return index;
 }
 
-// Return up to `limit` other shows that share the dominant shape, ordered
-// by seriesVotes descending. Excludes the show itself, and any show without a
-// page of its own (`hasPage === false`): the cards are page-to-page links.
-function computeRelatedShows(show, dominantShape, shapeIndex, limit) {
-  if (!dominantShape) return [];
-  const candidates = shapeIndex.get(dominantShape) || [];
+// Return up to `limit` other shows that share the dominant shape, ranked by
+// how alike they are (below), the closest in IMDb votes breaking ties, so a
+// show is recommended alongside shows of its kind and standing, and every
+// page is recommended by its neighbours instead of the most-voted shows
+// taking every link (until 2026-11-28 the top-voted four won every time and
+// 1,281 of 2,000 pages had one inbound link). Shows sharing no genre are
+// never offered. Pages only: the cards are page-to-page links.
+// A show with no dominant shape (about half the pages, most of them one-season
+// shows) has no shape to match, so it is matched on genre alone among the
+// shows with a page (`allShows`): those sharing the most genres, then the
+// closest in votes. Before 2026-11-28 those pages had no recommendations.
+function computeRelatedShows(show, dominantShape, shapeIndex, limit, allShows = []) {
+  const genres = new Set(show.genres || []);
+  const logVotes = (s) => Math.log10((s.seriesVotes || 0) + 1);
+  const mine = logVotes(show);
+  const pool = dominantShape ? (shapeIndex.get(dominantShape) || []) : allShows;
+  // The same original language first (a reader of an English sitcom is not
+  // well served by a Turkish one with the same genre tags), then the closest
+  // genre SET (Jaccard overlap: one shared "Drama" is weak, the same three
+  // genres strong), then the same kind of title (series or mini-series), then
+  // the closest in votes.
+  // Until the 2026-11-28 review a single shared genre was enough, and Friends
+  // was recommended a Hindi web series and a farming reality show.
+  const candidates = pool
+    .filter((s) => s.seriesId !== show.seriesId && s.hasPage !== false)
+    .map((s) => {
+      const theirs = s.genres || [];
+      const shared = theirs.filter((g) => genres.has(g)).length;
+      const union = new Set([...genres, ...theirs]).size;
+      return {
+        s,
+        overlap: union ? shared / union : 0,
+        otherLanguage: (s.language || null) !== (show.language || null) ? 1 : 0,
+        otherType: (s.type || null) !== (show.type || null) ? 1 : 0,
+        distance: Math.abs(logVotes(s) - mine),
+      };
+    })
+    .filter((x) => x.overlap > 0)
+    .sort((a, b) => a.otherLanguage - b.otherLanguage || b.overlap - a.overlap || a.otherType - b.otherType
+      || a.distance - b.distance || a.s.title.localeCompare(b.s.title) || (a.s.seriesId < b.s.seriesId ? -1 : 1))
+    .map((x) => x.s);
   const result = [];
   for (const s of candidates) {
-    if (s.seriesId === show.seriesId || s.hasPage === false) continue;
     const { dominantShape: rShape, dominantShapeSlug: rSlug } = computeDominantShape(s);
     result.push({
       seriesId: s.seriesId,

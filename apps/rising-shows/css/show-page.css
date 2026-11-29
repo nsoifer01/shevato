@@ -394,6 +394,7 @@ a.shape-badge:hover {
   height: 13px; width: auto; vertical-align: middle; opacity: 1;
 }
 .page-footer .data-attribution p { margin: 6px auto 0; max-width: 640px; line-height: 1.5; }
+.page-footer .data-attribution .hobby-note { margin: 0 auto 10px; }
 .page-footer .data-attribution a { color: var(--gold); text-decoration: underline; }
 .page-footer .data-attribution a:hover { color: var(--text); }
 
@@ -619,6 +620,43 @@ body:has(.sticky-cta-banner:not([hidden])) .back-to-top:hover:active {
   bottom: calc(57px + env(safe-area-inset-bottom, 0px) + 0.75rem);
 }
 
+/* --- Season analysis (season-analysis.js / render-analysis.js) --- */
+.season-analysis {
+  margin: 28px 0 8px; padding: 18px 20px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+}
+.season-analysis h2 { font-size: 20px; margin: 0 0 12px; }
+.season-chart { margin: 0 0 14px; }
+.season-chart svg { width: 100%; height: auto; max-height: 220px; display: block; }
+.season-chart figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.sc-line { fill: none; stroke: var(--curve-line); stroke-width: 2; }
+.sc-dot { fill: var(--curve-line); }
+.sc-dot--airing { fill: var(--panel); stroke: var(--curve-line); stroke-width: 2; }
+.sc-value, .sc-season { fill: var(--muted); font-size: 12px; text-anchor: middle; font-family: inherit; }
+.sc-value { fill: var(--text); }
+.analysis-facts { margin: 0; padding-left: 18px; line-height: 1.6; max-width: 72ch; }
+.analysis-facts li { margin: 4px 0; }
+.analysis-facts strong { color: var(--text); }
+.analysis-facts .analysis-note { color: var(--muted); font-size: 14px; }
+.analysis-method { margin-top: 12px; color: var(--muted); font-size: 14px; max-width: 72ch; }
+.analysis-method summary { cursor: pointer; color: var(--accent); }
+.analysis-method p { line-height: 1.55; }
+
+/* Hub rows: a tiny season-average line before the stats. */
+.rank-spark { vertical-align: middle; margin-right: 8px; }
+.rank-spark path { fill: none; stroke: var(--curve-line); stroke-width: 1.75; }
+
+/* A-Z pagination: every page of the letter one click away. */
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 16px 0; }
+.pager a { color: var(--accent); }
+.pager-status { color: var(--muted); font-size: 14px; }
+.pager-pages { display: flex; flex-wrap: wrap; gap: 6px; }
+.pager-pages a, .pager-pages [aria-current] {
+  min-width: 32px; padding: 4px 8px; text-align: center; border-radius: 6px;
+  border: 1px solid var(--border); text-decoration: none; font-variant-numeric: tabular-nums;
+}
+.pager-pages [aria-current] { background: var(--bg-2); color: var(--text); font-weight: 600; }
+
 /* --- Mobile --- */
 @media (max-width: 700px) {
   main { padding: 16px; }
@@ -632,5 +670,11 @@ body:has(.sticky-cta-banner:not([hidden])) .back-to-top:hover:active {
   .page-header { padding: 10px 16px; }
   .rank-row { grid-template-columns: 30px 1fr; row-gap: 2px; padding: 10px 6px; }
   .rank-stats { grid-column: 2; white-space: normal; }
+  .season-analysis { padding: 14px; }
+  /* 720-unit chart on a 360 px screen would print 6 px labels: keep a
+     readable drawing width and let the figure scroll sideways instead. */
+  .season-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .season-chart svg { min-width: 560px; }
+  .sc-value, .sc-season { font-size: 16px; }
   .shape-nav { padding: 12px; }
 }

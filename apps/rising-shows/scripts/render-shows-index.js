@@ -236,11 +236,16 @@ function renderShowsLetterPage({ letter, items, pageNum, totalPages, letterTotal
     pageNum < totalPages ? `  <link rel="next" href="${SITE}${letterPath(letter, pageNum + 1)}">` : '',
   ].filter(Boolean).join('\n');
 
+  // Every page of the letter is one click away: with only Previous and Next,
+  // the last page of a long letter sat nine clicks deep (seo-gate, 2026-11-28).
   const pager = totalPages > 1
     ? `<nav class="pager" aria-label="Pagination">
       ${pageNum > 1 ? `<a rel="prev" href="${letterPath(letter, pageNum - 1)}">← Previous</a>` : ''}
       <span class="pager-status">Page ${pageNum} of ${totalPages}</span>
       ${pageNum < totalPages ? `<a rel="next" href="${letterPath(letter, pageNum + 1)}">Next →</a>` : ''}
+      <span class="pager-pages">${Array.from({ length: totalPages }, (_, k) => k + 1).map((n) => (n === pageNum
+        ? `<span aria-current="page">${n}</span>`
+        : `<a href="${letterPath(letter, n)}" aria-label="Page ${n}">${n}</a>`)).join(' ')}</span>
     </nav>`
     : '';
 

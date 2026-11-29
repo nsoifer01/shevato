@@ -132,7 +132,9 @@ const EXPECTED_CHECKS = {
   // added with the `wasOpen` fix.
   // 173 before 2026-09-13; +16, one "boots with every third-party CDN
   // stalled" check per root page and app page (arena excepted).
-  'tests/browser/suites/site.mjs': 189,
+  // site 189 -> 253 (2026-11-28): rendered robots, canonical, h1 and main
+  // content at 1280 and 390 px for 7 core pages, 8 apps and a show page.
+  'tests/browser/suites/site.mjs': 253,
   // 103 from master, plus the two Rising Shows highlight-badge checks added
   // in this branch.
   // +2 on 2026-10-03: the Rising Shows card sparkline checks (one-season

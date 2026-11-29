@@ -20,18 +20,8 @@ const TOKEN = process.env.TMDB_TOKEN || process.env.TMDB_BEARER_TOKEN;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function tmdbFetch(url) {
-  const res = await fetch(url, {
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Bearer ${TOKEN}`,
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`TMDB ${res.status} for ${url}: ${await res.text()}`);
-  }
-  return res.json();
-}
+// The shared TMDB GET, with its retries on 429/5xx (enrich-tmdb.js).
+const { tmdbFetch } = require('./enrich-tmdb.js');
 
 // Pulls US streaming/ads providers. We deliberately ignore `rent` and `buy`
 // because the UI's "where can I watch this" filter only makes sense for

@@ -192,6 +192,45 @@
   status = 301
   force = true
 
+# Renamed curated shows: the title changed, so the slug did, and the old URL
+# (which Google held: it earned impressions) fell through to the 410 below
+# instead of reaching the page. One 301 per old slug, on both the current and
+# the pre-rebrand prefix so neither takes an extra hop. Listed by auditing
+# every show URL Search Console ever showed against the curated set
+# (2026-11-28, apps/rising-shows/FINDINGS.md "Legacy sitemap"); the build warns
+# when a new one appears. Before the 410 rule and the rising-seasons splat,
+# because the first matching rule wins. NOT forced: no file exists at an old
+# slug, so they always apply; if a show is ever renamed back, its page wins.
+[[redirects]]
+  from = "/apps/rising-shows/shows/anne-rice-s-mayfair-witches-tt15428778/"
+  to = "/apps/rising-shows/shows/mayfair-witches-tt15428778/"
+  status = 301
+
+[[redirects]]
+  from = "/apps/rising-seasons/shows/anne-rice-s-mayfair-witches-tt15428778/"
+  to = "/apps/rising-shows/shows/mayfair-witches-tt15428778/"
+  status = 301
+
+[[redirects]]
+  from = "/apps/rising-shows/shows/berlin-tt16288804/"
+  to = "/apps/rising-shows/shows/berlin-and-the-jewels-of-paris-tt16288804/"
+  status = 301
+
+[[redirects]]
+  from = "/apps/rising-seasons/shows/berlin-tt16288804/"
+  to = "/apps/rising-shows/shows/berlin-and-the-jewels-of-paris-tt16288804/"
+  status = 301
+
+[[redirects]]
+  from = "/apps/rising-shows/shows/kitchen-nightmares-tt0983514/"
+  to = "/apps/rising-shows/shows/ramsay-s-kitchen-nightmares-usa-tt0983514/"
+  status = 301
+
+[[redirects]]
+  from = "/apps/rising-seasons/shows/kitchen-nightmares-tt0983514/"
+  to = "/apps/rising-shows/shows/ramsay-s-kitchen-nightmares-usa-tt0983514/"
+  status = 301
+
 # Rising Shows long tail: 410 Gone. Since 2026-10 build-show-pages.js writes
 # a page only for the curated top ~2,000 shows; the other ~32,700 had carried
 # `noindex, follow` for two months and Google had reprocessed about 3% of them
@@ -368,6 +407,15 @@
 # immediately. Not applied to /apps/gym-tracker/{js,css,data}/*, which pin
 # max-age=0 deliberately - see the block below, which is the reason this one
 # names /assets and /images explicitly rather than globbing the whole site.
+# The header and footer fragments main.js fetches. They answer 200 as HTML of
+# their own, so without this a crawler could index a 19-word "page". A
+# header, not a robots.txt Disallow: Google's renderer must still fetch them
+# (robots.txt, and tests/static/robots-references.test.mjs).
+[[headers]]
+  for = "/partials/*"
+  [headers.values]
+    X-Robots-Tag = "noindex"
+
 [[headers]]
   for = "/assets/*"
   [headers.values]
