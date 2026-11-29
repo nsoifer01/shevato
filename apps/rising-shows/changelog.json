@@ -1,6 +1,33 @@
 {
   "updates": [
     {
+      "builtAt": "2026-11-29T22:25:40.373Z",
+      "totals": {
+        "seasons": 68128,
+        "delta": 0
+      },
+      "shapeCounts": {
+        "rebound": 9848,
+        "big-finale": 11931,
+        "u-shaped": 2682,
+        "rollercoaster": 13572,
+        "mid-peak": 4382,
+        "consistent": 2568,
+        "bad-finale": 4389,
+        "front-loaded": 3095,
+        "slow-burn": 4015,
+        "declining": 1654,
+        "saved-best-for-last": 1379,
+        "shape-drift": 1409,
+        "rising": 2377
+      },
+      "shapeDeltas": {},
+      "added": [],
+      "removed": [],
+      "ratingSwings": [],
+      "modifiedCounts": {}
+    },
+    {
       "builtAt": "2026-11-29T20:33:34.946Z",
       "totals": {
         "seasons": 68128,
@@ -7025,267 +7052,6 @@
         "poster": 4,
         "overview": 4,
         "providers": 1
-      }
-    },
-    {
-      "builtAt": "2026-11-01T13:25:47.060Z",
-      "totals": {
-        "seasons": 67677,
-        "delta": 18
-      },
-      "shapeCounts": {
-        "rebound": 9763,
-        "big-finale": 11855,
-        "u-shaped": 2648,
-        "rollercoaster": 13500,
-        "mid-peak": 4373,
-        "consistent": 2539,
-        "bad-finale": 4369,
-        "front-loaded": 3082,
-        "slow-burn": 3993,
-        "declining": 1659,
-        "saved-best-for-last": 1385,
-        "shape-drift": 1393,
-        "rising": 2370
-      },
-      "shapeDeltas": {
-        "rebound": 2,
-        "big-finale": 6,
-        "u-shaped": 4,
-        "rollercoaster": -8,
-        "mid-peak": 1,
-        "bad-finale": 8,
-        "front-loaded": 2,
-        "slow-burn": 4,
-        "declining": -5,
-        "saved-best-for-last": -3,
-        "shape-drift": -2,
-        "rising": 4
-      },
-      "added": [
-        {
-          "seriesId": "tt39980704",
-          "title": "Yaga",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt16358384",
-          "title": "Tulsa King",
-          "season": 4,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt6151526",
-          "title": "The Rainmaker",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0259792",
-          "title": "Monitor",
-          "season": 3,
-          "seasonYear": 1959
-        },
-        {
-          "seriesId": "tt49205110",
-          "title": "The Red and the Black",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt29625288",
-          "title": "Akka",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt36832423",
-          "title": "Rinnan",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt8641686",
-          "title": "Mortimer & Whitehouse: Gone Fishing",
-          "season": 9,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt2412778",
-          "title": "Ruth & Erica",
-          "season": 1,
-          "seasonYear": 2012
-        },
-        {
-          "seriesId": "tt46622693",
-          "title": "Love on Hire",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt7205088",
-          "title": "Nerd: Dragonslayer666",
-          "season": 1,
-          "seasonYear": 2017
-        },
-        {
-          "seriesId": "tt0423730",
-          "title": "SOKO Wismar",
-          "season": 23,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt6055778",
-          "title": "Barbelle",
-          "season": 2,
-          "seasonYear": 2019
-        },
-        {
-          "seriesId": "tt3765628",
-          "title": "Vosmidesyatye",
-          "season": 5,
-          "seasonYear": 2015
-        },
-        {
-          "seriesId": "tt5516894",
-          "title": "Die Kanzlei",
-          "season": 7,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt14132176",
-          "title": "Ikke lov å le på hytta",
-          "season": 6,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt14254752",
-          "title": "Sort Your Life Out",
-          "season": 6,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt15866282",
-          "title": "Offlayn",
-          "season": 2,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt36118602",
-          "title": "Oldskul",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0486070",
-          "title": "Juego limpio",
-          "season": 1,
-          "seasonYear": 2005
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt0461004",
-          "title": "Vienna Crime Squad",
-          "season": 21,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt1945805",
-          "title": "Marvel Anime",
-          "season": 1,
-          "seasonYear": 2010
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt37484311",
-          "title": "Blue Skies",
-          "season": 2,
-          "from": 7.93,
-          "to": 5.7,
-          "delta": -2.23
-        },
-        {
-          "seriesId": "tt4832020",
-          "title": "Hell's Kitchen Italia",
-          "season": 1,
-          "from": 6.73,
-          "to": 6.02,
-          "delta": -0.71
-        },
-        {
-          "seriesId": "tt6055778",
-          "title": "Barbelle",
-          "season": 1,
-          "from": 7.15,
-          "to": 6.57,
-          "delta": -0.58
-        },
-        {
-          "seriesId": "tt13303576",
-          "title": "Suction Cup Man",
-          "season": 1,
-          "from": 8.49,
-          "to": 9.02,
-          "delta": 0.53
-        },
-        {
-          "seriesId": "tt36935784",
-          "title": "Knife Edge: Chasing Michelin Stars",
-          "season": 2,
-          "from": 8.04,
-          "to": 7.56,
-          "delta": -0.48
-        },
-        {
-          "seriesId": "tt36458668",
-          "title": "Dead-End Job",
-          "season": 1,
-          "from": 8.8,
-          "to": 8.33,
-          "delta": -0.47
-        },
-        {
-          "seriesId": "tt37195835",
-          "title": "Slo Pitch",
-          "season": 1,
-          "from": 8.64,
-          "to": 8.2,
-          "delta": -0.44
-        },
-        {
-          "seriesId": "tt45519527",
-          "title": "Apocalypse",
-          "season": 1,
-          "from": 6.52,
-          "to": 6.94,
-          "delta": 0.42
-        },
-        {
-          "seriesId": "tt6931466",
-          "title": "Honobono Log",
-          "season": 1,
-          "from": 6.36,
-          "to": 6.77,
-          "delta": 0.41
-        },
-        {
-          "seriesId": "tt1442550",
-          "title": "Shark Tank",
-          "season": 18,
-          "from": 6.77,
-          "to": 7.18,
-          "delta": 0.41
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 19529,
-        "avgRating": 1161,
-        "seriesRating": 275,
-        "shapes": 211,
-        "episodeCount": 109
       }
     }
   ]
