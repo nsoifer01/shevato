@@ -1,9 +1,10 @@
 'use strict';
 
-// Every Rising Shows surface that shows IMDb or TMDB data credits both, and
-// none claims a permission that is not on record (FINDINGS "Licensing",
-// 2026-11-29): IMDb's prescribed "Used with permission." is left out until
-// IMDb states the wording for this use.
+// Every Rising Shows surface that shows IMDb or TMDB data credits both. IMDb's
+// non-commercial dataset conditions require one exact statement ("You must
+// acknowledge the source of the data by including the following statement:
+// Information courtesy of IMDb (https://www.imdb.com). Used with permission."),
+// so it is pinned verbatim (FINDINGS "Licensing", 2026-11-29).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -19,12 +20,12 @@ const surfaces = {
 };
 
 for (const [name, html] of Object.entries(surfaces)) {
-  test(`${name} credits TMDB and IMDb, and claims no permission`, () => {
+  test(`${name} credits TMDB, and IMDb in the exact words its conditions require`, () => {
     const block = (html.match(/<div class="data-attribution">[\s\S]*?<\/div>/) || [''])[0];
     assert.match(block, /<img class="tmdb-logo"/, 'TMDB terms: the logo');
     assert.match(block, /This website uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB\./);
-    assert.match(block, /Information courtesy of IMDb \(<a href="https:\/\/www\.imdb\.com\/"[^>]*>https:\/\/www\.imdb\.com<\/a>\)\./);
-    assert.doesNotMatch(html.replace(/<!--[\s\S]*?-->/g, ""), /Used with permission/i, "rendered text, comments aside");
+    const text = block.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+    assert.match(text, /Information courtesy of IMDb \(https:\/\/www\.imdb\.com\)\. Used with permission\./);
   });
 }
 

@@ -299,10 +299,9 @@ refreshes are spread over the days rows were fetched. A rebuild through the hook
 costs one production build (about 1 minute) and fires only when data would
 otherwise expire in production.
 
-Licensing status (2026-11-29): the owner has decided never to pay for this data
-and to remove it wherever authorization cannot be established. A remediation
-plan awaits approval (FINDINGS "Licensing"). Everything above keeps the data
-inside TMDB's limit while it is still served; it is not a licence.
+Licensing status (2026-11-29): Rising Shows is a free hobby project and pays for
+no data (FINDINGS "Licensing"). Everything above meets TMDB's explicit caching
+term; it is not a licence.
 
 ## `changelog.json`
 

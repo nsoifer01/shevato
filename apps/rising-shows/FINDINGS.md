@@ -211,16 +211,25 @@ and votes; an audit claim that they showed "title and year only" was wrong.
   inbound 1 -> 4, most-linked page 372 -> 77, deepest show page from /home
   10 -> 5 clicks.
 
-**Licensing: the owner's FINAL decision (2026-11-29).** Never pay for this
-data, never send the licensing inquiries, remove or replace restricted data
-wherever authorization cannot be established, and use no workarounds (scraping,
-private storage, derived numbers). Legal compliance comes before functionality,
-SEO and traffic. The rule is binding in the project `CLAUDE.md`, "Third-party
-data and services". The remediation plan, awaiting approval item by item, is
-`.reports/rising-shows-licensing-remediation-plan-2026-11-29.md`. Its
-conclusion: no free source whose terms permit our use can replace IMDb's
-episode ratings, so the recommendation is to retire the app's public surfaces
-and keep the code. Two inquiry drafts exist in the owner's Gmail, UNSENT.
+**Licensing: the owner's decision (2026-11-29).** Rising Shows stays: a free
+personal hobby project, with no payment for data, no licensing inquiries
+without approval, and nothing retired. Comply with every explicit term that
+costs nothing, stop bulk redistribution, and keep the features. An earlier
+same-day plan to retire the app was REJECTED; that plan treated "permission
+not established in writing" as "not permitted", which is my reading, not the
+terms. The current plan, with the evidence, is
+`.reports/rising-shows-licensing-keep-plan-2026-11-29.md`.
+
+- **Explicit IMDb conditions (help article G5JTRESSHJBBHTGX):** "personal and non-commercial use"; "must not be altered/republished/resold/repurposed to create any kind of online/offline database of movie information (except for individual personal use)"; data only from the datasets, with no scraping; permission withdrawable "at any time"; and "You must acknowledge the source of the data by including the following statement: Information courtesy of IMDb (https://www.imdb.com). Used with permission." That sentence is REQUIRED, so it is shown verbatim on all three surfaces and pinned by `tests/attribution.test.js`. It was wrongly removed for part of 2026-11-29. The Conditions of Use bar the IMDb logo without written permission; none is used.
+- **Ambiguous, never treated as a violation:**
+  - whether public display on a free hobby site is "personal" use (IMDb defines none of its terms, and is deprecating its "Ratings Plugin" that let non-commercial sites show ratings);
+  - whether the Finder's data counts as an "online database";
+  - whether the LLC domain makes the app "commercial" (TMDB's FAQ test, "primary purpose is to create revenue", points to non-commercial).
+- **US law (sources in the plan):**
+  - Established: facts are uncopyrightable and compilation copyright is thin (*Feist*); there is no US database right; the CFAA does not reach public sites (*hiQ*); hot news is narrow (*NBA*, *Barclays*); crediting "IMDb" by name is nominative use.
+  - Unsettled: whether weighted ratings are protectable "estimates" (*CCC*, *CDN*); whether the browsewrap terms bind (actual knowledge now); contract preemption (*ProCD* against *ML Genius* and *X v. Bright Data*); and Washington law and arbitration.
+- **Comparable tools (no permission implied):** SeriesHeat states "Data comes from IMDb Datasets"; mokronos/imdb-heatmap and amterp/imdb-ratings download the datasets daily; RatingGraph and TV Charts run ads. None claims an IMDb licence. The only documented IMDb cease-and-desist found was against a scraping library (`ariejan/imdb`).
+- **No free IMDb arrangement exists for public sites.** Paid products start at $50,000 a year.
 
 Measured or verified on 2026-11-29:
 - **TVmaze** (CC BY-SA, keyless) is REJECTED. Its episode ratings carry no vote count. On the same 40-show sample, 41-86% of episodes are rated, and the season-average correlation with IMDb by vote quartile is 0.57 / 0.65 / 0.34 / -0.14.
@@ -228,7 +237,7 @@ Measured or verified on 2026-11-29:
 - **Trakt's** API Use Policy (updated 2026-10-20) allows free commercial use and the public display of "ratings, vote counts". It forbids "bulk harvesting, or mirroring Trakt data to build a reusable copy of its ... ratings", which a catalogue-wide classifier needs. Vote volume is unmeasured: that needs a free Trakt app on the owner's account.
 - **Historical exposure:** 62 early refresh PRs (#85-#284, 2026-05-18 to 07-20) still serve their committed `data.json` through GitHub's PR refs, although master's history no longer holds it. For example, raw.githubusercontent.com at f405f457, `apps/rising-seasons/data.json`, returns 30 MB. Removing those copies takes a GitHub Support request. The full inventory, H1-H11, is in the plan.
 - **Withheld from deploys:** `data.json`, `data-index.json`, `show-modal-extras.json`, the TMDB cache, `data-release.json` and the IMDb TSVs (`build-publish-dir.mjs` `BUILD_ONLY_DATA`). Production serves 194.9 MB of them today; DEV serves 0. A browser run on DEV recorded what the pages read: the Finder fetches `shows-index.json`, one `data/detail/<id>.json` per opened show and `changelog.json`; the Kometa builder fetches `data/kometa-index.json`; generated pages fetch no JSON.
-- **The private-storage experiment** (a private data repository read with a token) worked: the real GitHub redirect stripped the token and the digests verified. It was then REVERTED, because the owner rules out private storage. The repository `nsoifer01/rising-shows-data` still exists, holding one dataset pair; deleting it awaits approval.
+- **The private-storage experiment** (a private data repository read with a token) worked: the real GitHub redirect stripped the token and the digests verified. It was REVERTED (commit f0e09fbf has it) after the owner ruled out private storage as a workaround. It does not make anything permitted, but it would stop the public GitHub release from republishing the dataset daily, so it is proposed again, for the owner to decide. The repository `nsoifer01/rising-shows-data` still exists, holding one dataset pair.
 
 **Licensing: full provenance audit (2026-11-28).**
 
@@ -247,7 +256,7 @@ What the terms say, verbatim (official pages read 2026-11-28), and what follows:
   - The Conditions of Use bar exploiting content "for any commercial purpose without express written consent", and say the compilation is "the exclusive property of IMDb".
   - FACT from the text: Rising Shows publishes an online database of 35,641 series' ratings, as site JSON, a public download and 2,000 pages. That is what the clause names, whatever the site's commercial status.
   - The derived numbers (season averages, analysis) are altered or repurposed IMDb data, which the same clause names.
-  - No written IMDb permission is recorded anywhere in the repo. The footer read "Information courtesy of IMDb (https://www.imdb.com). Used with permission.", IMDb's prescribed attribution for licensed use. "Used with permission" was REMOVED on 2026-11-29 (unsupported). The IMDb credit stays while any IMDb data is shown, and `tests/attribution.test.js` pins it on all three surfaces. The Kometa builder, which had no credit at all, gained the TMDB logo and notice and the IMDb credit.
+  - No written IMDb permission beyond the published non-commercial conditions is recorded anywhere. The footer's "Information courtesy of IMDb (https://www.imdb.com). Used with permission." is the statement those conditions require, so it stays verbatim. The Kometa builder, which had no credit at all, gained the TMDB logo and notice and the IMDb statement.
   - Commercial licensing is sold through AWS Data Exchange on 12-month contracts, each "Final price subject to specific licensed use case":
     - IMDb Ratings for Movies/TV/OTT (bulk), $50,000. Its listing mentions TV titles and vote counts but not episodes, and its standard licence requires IMDb branding linked to title pages.
     - Essential Metadata (bulk), $150,000.
