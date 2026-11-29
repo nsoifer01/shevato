@@ -644,3 +644,6 @@ body.rising-shows-app .kometa-step p a { text-decoration: underline; text-underl
     justify-content: flex-end;
   }
 }
+
+/* Data-source attribution under the builder (TMDB / IMDb credit), clear of the last card. */
+.kometa-page > .data-attribution { margin-top: 32px; }
