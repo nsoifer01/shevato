@@ -20,6 +20,25 @@ The T0 baseline predates PR #694's content and link changes, which ship on
 the same deploy as the sitemap: only G5 against G5c isolates the sitemap
 (`FINDINGS.md`, "What else shipped in #694, and what it confounds").
 
+**Two dates, recorded separately at every read:**
+- the content deploy is #694's merge reaching production
+  (`gh pr view 694 --json mergedAt`, then the Netlify production deploy of
+  that commit);
+- T0 is the day the legacy sitemap was submitted (the Sitemaps API's
+  `lastSubmitted`).
+They differ, and only T0 starts the sitemap's clock.
+
+**Treatment and control:** both are drawn from the same population, split
+by series id, so a show's apex and `www` URLs always fall on the same side
+(checked 2026-11-28: no series in both, 15 and 16 `www` URLs). With 30 a side,
+a gap in recrawled share under about 25 percentage points cannot be told from
+chance (two proportions near 0.5: standard error about 0.13, so about 0.25 at
+95%). Only a large gap is evidence; a small one is inconclusive.
+
+**Sitemap warnings vs failures:** "redirect" warnings in the Sitemaps report
+are expected for this sitemap (every URL is a 301). Fetch errors, parse
+errors, or a listed URL that no longer ends on its show's page are failures.
+
 Re-inspect each URL and record `coverageState` and `lastCrawlTime`. The
 number that matters is how many have a `lastCrawlTime` after the submission day.
 
