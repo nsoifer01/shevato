@@ -68,8 +68,13 @@ test('T-4 a message sent from a shared trip reaches no model and stores nothing 
 
 test('T-4 a proposal cannot be accepted onto a shared trip, so nothing is shown as added that a reload would lose', async () => {
   const { app, storage, owned } = await openShared();
+  // two alternatives for one slot, so the reply is reviewed as cards (a plain
+  // agenda imports directly, and that path is refused below)
   app.$('#assistPasteBox').value = 'Here you go.\n```json\n'
-    + JSON.stringify({ tripActions: [{ op: 'add', item: { type: 'activity', title: 'Fado night', location: 'Lisbon', startDate: DAY, startTime: '21:00' } }] })
+    + JSON.stringify({ tripActions: [
+      { op: 'add', group: 'night', item: { type: 'activity', title: 'Fado night', location: 'Lisbon', startDate: DAY, startTime: '21:00' } },
+      { op: 'add', group: 'night', item: { type: 'activity', title: 'Jazz night', location: 'Lisbon', startDate: DAY, startTime: '21:00' } },
+    ] })
     + '\n```';
   await Promise.all(app.$('#assistTierBody').dispatch('click', { target: target({ matches: ['#assistPasteParse'] }) }));
   const cards = app.proposalCards('#assistMessages');
@@ -77,6 +82,16 @@ test('T-4 a proposal cannot be accepted onto a shared trip, so nothing is shown 
   const btn = target({ dataset: { act: 'accept-proposal' }, matches: ['button[data-act]'], closest: { '.assist-proposal': cards[0] } });
   await Promise.all(app.$('#assistMessages').dispatch('click', { target: btn }));
   assert.doesNotMatch(app.$('#board').innerHTML, /Fado night/, 'the shared board never shows the item');
+  assert.equal(storage.get(LS_KEY), owned);
+});
+
+test('T-4 a pasted plain agenda is refused on a shared trip before anything is read into it', async () => {
+  const { app, storage, owned, bootWrites } = await openShared();
+  app.$('#assistPasteBox').value = JSON.stringify([{ type: 'activity', title: 'Fado night', location: 'Lisbon', startDate: DAY, startTime: '21:00' }]);
+  await Promise.all(app.$('#assistTierBody').dispatch('click', { target: target({ matches: ['#assistPasteParse'] }) }));
+  assert.ok(app.toasts().some((m) => /shared copy/.test(m)), app.toasts().join(' | '));
+  assert.doesNotMatch(app.$('#board').innerHTML, /Fado night/);
+  assert.deepEqual(app.writes.slice(bootWrites), []);
   assert.equal(storage.get(LS_KEY), owned);
 });
 

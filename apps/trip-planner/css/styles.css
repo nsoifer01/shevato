@@ -2660,6 +2660,33 @@
   }
   .af-input:focus { outline: none; border-color: var(--accent); }
   .af-go { align-self: flex-start; min-height: 38px; }
+  /* the pasted-agenda summary: what one press of "Add the AI's reply" will do */
+  .af-summary {
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    background: var(--bg-card); font-size: 12.5px; line-height: 1.5; color: var(--text);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .af-summary[hidden] { display: none; }
+  .af-summary p { margin: 0; }
+  /* main.css paints <strong> #555, unreadable on this panel */
+  .trip-planner-app .af-summary strong { color: var(--text); font-weight: 700; }
+  .af-summary ul { margin: 0; padding-left: 18px; }
+  .af-summary .afs-error { color: var(--red); }
+  .af-summary .afs-done { color: var(--green); }
+  .af-summary .afs-problems { color: var(--red); }
+  .af-summary .afs-modes { display: flex; flex-direction: column; gap: 4px; }
+  .trip-planner-app .af-summary label { display: flex; gap: 7px; align-items: flex-start; margin: 0; font-size: 12.5px; font-weight: 400; color: var(--text); }
+  /* main.css hides every checkbox and radio (appearance:none, opacity:0) for
+     its own label:before skin; these are plain native controls, restored */
+  .trip-planner-app .af-summary input[type="radio"],
+  .trip-planner-app .af-summary input[type="checkbox"] {
+    -webkit-appearance: auto; appearance: auto;
+    display: inline-block; float: none; opacity: 1; z-index: auto;
+    width: 16px; height: 16px; margin: 2px 0 0; flex: none; cursor: pointer;
+    accent-color: var(--accent);
+  }
+  .af-summary details summary { cursor: pointer; color: var(--text-dim); }
+  .af-summary details ul { margin-top: 4px; max-height: 180px; overflow: auto; color: var(--text-dim); }
   .assist-quick-links { display: flex; flex-wrap: wrap; gap: 7px; }
   .assist-quick-links a {
     display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px;
