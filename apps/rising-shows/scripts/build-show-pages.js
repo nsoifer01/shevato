@@ -110,11 +110,13 @@ function main({ only = null, root = ROOT, showPageLimit = SHOW_PAGE_LIMIT, legac
   const corpusChanges = series.filter((s) => s.hasPage).map((s) => firstToLastChange(s.seasons))
     .filter((c) => c != null).sort((a, b) => a - b);
 
+  const pagedSeries = series.filter((x) => x.hasPage);
+
   const writeShowPage = (s) => {
     const dir = path.join(SHOWS_DIR, showPath(s.title, s.seriesId));
     fs.mkdirSync(dir, { recursive: true });
     const { dominantShape, dominantShapeSlug } = computeDominantShape(s);
-    const relatedShows = computeRelatedShows(s, dominantShape, shapeIndex, 4);
+    const relatedShows = computeRelatedShows(s, dominantShape, shapeIndex, 4, pagedSeries);
     const ex = extras[s.seriesId];
     const cast = ex && ex.cast ? ex.cast : null;
     if (cast) castCount++;
@@ -330,14 +332,22 @@ function buildShapeIndex(series) {
 // neighbours instead of the most-voted shows taking every link; until
 // 2026-11-28 the top-voted four won every time and 1,281 of 2,000 pages had
 // one inbound link). Pages only: the cards are page-to-page links.
-function computeRelatedShows(show, dominantShape, shapeIndex, limit) {
-  if (!dominantShape) return [];
+// A show with no dominant shape (about half the pages, most of them one-season
+// shows) has no shape to match, so it is matched on genre alone among the
+// shows with a page (`allShows`): those sharing the most genres, then the
+// closest in votes. Before 2026-11-28 those pages had no recommendations.
+function computeRelatedShows(show, dominantShape, shapeIndex, limit, allShows = []) {
   const genres = new Set(show.genres || []);
   const logVotes = (s) => Math.log10((s.seriesVotes || 0) + 1);
   const mine = logVotes(show);
-  const candidates = (shapeIndex.get(dominantShape) || [])
+  const pool = dominantShape ? (shapeIndex.get(dominantShape) || []) : allShows;
+  const candidates = pool
     .filter((s) => s.seriesId !== show.seriesId && s.hasPage !== false)
-    .map((s) => ({ s, shared: (s.genres || []).some((g) => genres.has(g)) ? 0 : 1, distance: Math.abs(logVotes(s) - mine) }))
+    .map((s) => {
+      const sharedCount = (s.genres || []).filter((g) => genres.has(g)).length;
+      return { s, shared: dominantShape ? (sharedCount ? 0 : 1) : -sharedCount, distance: Math.abs(logVotes(s) - mine) };
+    })
+    .filter((x) => dominantShape || x.shared < 0)
     .sort((a, b) => a.shared - b.shared || a.distance - b.distance || a.s.title.localeCompare(b.s.title) || (a.s.seriesId < b.s.seriesId ? -1 : 1))
     .map((x) => x.s);
   const result = [];

@@ -169,3 +169,45 @@ test('a missing or shapeless data.json fails loudly, and a missing extras file i
     fs.rmSync(bare, { recursive: true, force: true });
   }
 });
+
+// "Shows like this": same shape, a shared genre first, then the closest in
+// IMDb votes. Until 2026-11-28 it took the four most-voted shows of the shape,
+// so the same few shows took every link and most pages got none.
+test('related shows prefer a shared genre, then the closest popularity, not the most-voted', () => {
+  const { computeRelatedShows } = require('../scripts/build-show-pages.js');
+  const mk = (id, votes, genres, hasPage = true) => ({ seriesId: id, title: id, seriesVotes: votes, genres, hasPage, seasons: [] });
+  const me = mk('tt1', 20000, ['Drama']);
+  const pool = [
+    mk('tt-huge', 2000000, ['Drama']), // most-voted: the old rule's first pick
+    mk('tt-near', 25000, ['Drama']), // same genre, closest votes
+    mk('tt-mid', 100000, ['Drama']),
+    mk('tt-other-genre', 20000, ['Comedy']), // closest votes, but no shared genre
+    mk('tt-nopage', 21000, ['Drama'], false),
+    me,
+  ];
+  const ids = computeRelatedShows(me, 'rising', new Map([['rising', pool]]), 3).map((s) => s.seriesId);
+  // |log10 votes| distances from 20000: near 0.10, mid 0.70, huge 2.0.
+  assert.deepEqual(ids, ['tt-near', 'tt-mid', 'tt-huge']);
+  assert.ok(!ids.includes('tt-nopage') && !ids.includes('tt1'));
+  const four = computeRelatedShows(me, 'rising', new Map([['rising', pool]]), 4).map((s) => s.seriesId);
+  assert.equal(four[3], 'tt-other-genre', 'no shared genre ranks after every shared-genre show');
+});
+
+// A show with no dominant shape (most one-season shows) is matched on genre
+// alone: the most shared genres first, then the closest votes. A show sharing
+// no genre is never offered as "like this".
+test('a shapeless show gets genre-matched recommendations among shows with a page', () => {
+  const { computeRelatedShows } = require('../scripts/build-show-pages.js');
+  const mk = (id, votes, genres, hasPage = true) => ({ seriesId: id, title: id, seriesVotes: votes, genres, hasPage, seasons: [] });
+  const me = mk('tt1', 20000, ['Drama', 'Crime']);
+  const all = [
+    mk('tt-both', 900000, ['Crime', 'Drama']), // two shared genres, far in votes
+    mk('tt-one-near', 21000, ['Drama']), // one shared genre, closest
+    mk('tt-none', 20000, ['Comedy']), // no shared genre
+    mk('tt-nopage', 20000, ['Drama', 'Crime'], false),
+    me,
+  ];
+  const ids = computeRelatedShows(me, null, new Map(), 4, all).map((s) => s.seriesId);
+  assert.deepEqual(ids, ['tt-both', 'tt-one-near']);
+  assert.deepEqual(computeRelatedShows(me, null, new Map(), 4).map((s) => s.seriesId), [], 'no pool given: none');
+});

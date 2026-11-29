@@ -670,6 +670,10 @@ body:has(.sticky-cta-banner:not([hidden])) .back-to-top:hover:active {
   .rank-row { grid-template-columns: 30px 1fr; row-gap: 2px; padding: 10px 6px; }
   .rank-stats { grid-column: 2; white-space: normal; }
   .season-analysis { padding: 14px; }
-  .sc-value { font-size: 14px; }
+  /* 720-unit chart on a 360 px screen would print 6 px labels: keep a
+     readable drawing width and let the figure scroll sideways instead. */
+  .season-chart { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .season-chart svg { min-width: 560px; }
+  .sc-value, .sc-season { font-size: 16px; }
   .shape-nav { padding: 12px; }
 }

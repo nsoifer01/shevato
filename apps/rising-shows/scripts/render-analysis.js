@@ -33,7 +33,9 @@ function renderSeasonChart(seasons) {
       + (showLabel ? `<text x="${x(i).toFixed(1)}" y="${H - 6}" class="sc-season">S${p.season}</text>` : '');
   }).join('');
   const described = pts.map((p) => `season ${p.season} ${p.avg.toFixed(1)}${p.inProgress ? ' (airing)' : ''}`).join(', ');
-  return `<figure class="season-chart">
+  // tabindex: on a phone the chart scrolls sideways, and a scrollable region
+  // must be reachable by keyboard.
+  return `<figure class="season-chart" tabindex="0">
       <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Average episode rating by season: ${described}" xmlns="http://www.w3.org/2000/svg">
         <path class="sc-line" d="${line}"/>${dots}
       </svg>
@@ -95,7 +97,10 @@ function renderAnalysisSection(a) {
       const words = { builds: 'Gets better as it goes', fades: 'Fades as it goes', steady: 'Holds steady' }[a.arc.direction];
       items.push(`<li><strong>${words}:</strong> the last third of the episodes averages ${f1(a.arc.late)}, the first third ${f1(a.arc.early)} (${signed(a.arc.delta)}).</li>`);
     }
-    if (a.finale) items.push(`<li><strong>Finale (E${a.finale.episode}):</strong> ${f1(a.finale.rating)}, ${signed(a.finale.diff)} against the season average of ${f1(only.avg)}.</li>`);
+    if (a.finale) {
+      const vs = a.finale.diff === 0 ? `level with the season average of ${f1(only.avg)}` : `${signed(a.finale.diff)} against the season average of ${f1(only.avg)}`;
+      items.push(`<li><strong>Finale (E${a.finale.episode}):</strong> ${f1(a.finale.rating)}, ${vs}.</li>`);
+    }
     if (a.seasons.length === 1 && only.n >= 6) items.push(`<li><strong>Consistency:</strong> episodes typically within ±${f1(a.consistency[0].spread)} of the season average.</li>`);
   }
   items.push(standoutItem(a));

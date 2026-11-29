@@ -556,3 +556,16 @@ test('computeRelatedShows never recommends a show without a page', () => {
   const related = computeRelatedShows(series[0], 'slow-burn', buildShapeIndex(series), 4);
   assert.deepEqual(related.map((s) => s.seriesId), ['tt0103']);
 });
+
+test('hub rows show the evidence for their place: a season line and first to last season', () => {
+  const { renderShapeHub } = require('../scripts/render-shape-hub.js');
+  const show = {
+    seriesId: 'tt7000001', title: 'Climber', year: 2010, seriesVotes: 50000,
+    seasons: [1, 2, 3].map((n) => ({ season: n, avgRating: 7 + n * 0.5, shapes: [],
+      episodes: [1, 2, 3, 4].map((e) => ({ episode: e, rating: 7 + n * 0.5, votes: 900 })) })),
+  };
+  const html = renderShapeHub('rising', [show], null);
+  assert.match(html, /<svg class="rank-spark"[^>]*aria-hidden="true"/);
+  assert.match(html, /S1 7\.5 → S3 8\.5 · 8\.0 avg episode · 50,000 votes/);
+});
+
