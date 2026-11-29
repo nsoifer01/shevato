@@ -126,12 +126,6 @@ jobs:
       # (an initial full-catalogue entry is only written when the changelog
       # itself is empty).
       - name: Download previous release data
-        # RS_DATA_REPO / RS_DATA_TOKEN: the private data repository once it is
-        # set up (apps/rising-shows/DATA_README.md, "Where the data lives");
-        # until then this repository's own release.
-        env:
-          GH_TOKEN: ${{ secrets.RS_DATA_TOKEN || secrets.GITHUB_TOKEN }}
-          RS_DATA_REPO: ${{ vars.RS_DATA_REPO || github.repository }}
         run: |
           mkdir -p /tmp/rs-prev
           for f in data.json show-modal-extras.json; do
@@ -141,13 +135,9 @@ jobs:
             # (build-changelog.js only writes a full-catalogue entry when the
             # changelog itself is empty), and the change gate below has to
             # fail open and upload regardless.
-            got=false
-            for attempt in 1 2 3; do
-              if gh release download rising-shows-data --repo "$RS_DATA_REPO" \
-                  --pattern "$f.gz" --dir /tmp/rs-prev --clobber; then got=true; break; fi
-              sleep 5
-            done
-            if [ "$got" = true ]; then
+            if curl -fsSL --retry 3 --retry-delay 5 --retry-all-errors \
+                -o "/tmp/rs-prev/$f.gz" \
+                "https://github.com/${{ github.repository }}/releases/download/rising-shows-data/$f.gz"; then
               gunzip "/tmp/rs-prev/$f.gz"
             else
               echo "::warning::previous $f.gz not found on the rising-shows-data release; today's changelog entry will be skipped and the change gate will assume the data changed"
@@ -355,8 +345,7 @@ jobs:
         # step pushed ~40 MB to the release every single day.
         if: steps.change.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RS_DATA_TOKEN || secrets.GITHUB_TOKEN }}
-          RS_DATA_REPO: ${{ vars.RS_DATA_REPO || github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           mkdir -p /tmp/rs-new
@@ -375,7 +364,7 @@ jobs:
           # Immutable copies first. If the job dies between the two uploads the
           # pin is not written either, so no commit can ever point at a half
           # published release.
-          gh release upload rising-shows-data --repo "$RS_DATA_REPO" \
+          gh release upload rising-shows-data \
             "/tmp/rs-new/data-${RELEASE_ID}.json.gz" \
             "/tmp/rs-new/show-modal-extras-${RELEASE_ID}.json.gz"
 
@@ -393,7 +382,7 @@ jobs:
           ' "$RELEASE_ID" "$DATA_SHA" "$DATA_BYTES" "$EXTRAS_SHA" "$EXTRAS_BYTES"
 
           # The rolling names last, for checkouts with no pin.
-          gh release upload rising-shows-data --repo "$RS_DATA_REPO" \
+          gh release upload rising-shows-data \
             /tmp/rs-new/data.json.gz \
             /tmp/rs-new/show-modal-extras.json.gz \
             --clobber
@@ -407,12 +396,11 @@ jobs:
       - name: Prune superseded immutable assets
         if: steps.change.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RS_DATA_TOKEN || secrets.GITHUB_TOKEN }}
-          RS_DATA_REPO: ${{ vars.RS_DATA_REPO || github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
           KEEP=14
-          gh release view rising-shows-data --repo "$RS_DATA_REPO" --json assets \
+          gh release view rising-shows-data --json assets \
             --jq '.assets[].name' \
             | grep -E '^data-[0-9]{8}-[0-9]{6}-[0-9a-f]{7}\.json\.gz$' \
             | sort -r | tail -n +$((KEEP + 1)) > /tmp/rs-prune-data || true
@@ -420,8 +408,8 @@ jobs:
             [ -n "$name" ] || continue
             stamp="${name#data-}"; stamp="${stamp%.json.gz}"
             echo "pruning release $stamp"
-            gh release delete-asset rising-shows-data --repo "$RS_DATA_REPO" "$name" -y || true
-            gh release delete-asset rising-shows-data --repo "$RS_DATA_REPO" "show-modal-extras-${stamp}.json.gz" -y || true
+            gh release delete-asset rising-shows-data "$name" -y || true
+            gh release delete-asset rising-shows-data "show-modal-extras-${stamp}.json.gz" -y || true
           done < /tmp/rs-prune-data
 
       # WARM CI'S DATASET CACHE FOR THE NEW PIN, BEFORE THE PULL REQUEST OPENS.
@@ -443,9 +431,6 @@ jobs:
       - name: Warm the CI dataset cache for the new pin
         if: steps.change.outputs.changed == 'true'
         uses: ./.github/actions/rising-shows-dataset
-        with:
-          data-token: ${{ secrets.RS_DATA_TOKEN }}
-          data-repo: ${{ vars.RS_DATA_REPO }}
 
       # master is protected by a "PR before Merge" ruleset AND by classic
       # branch protection that requires the lint, test, browser and rules

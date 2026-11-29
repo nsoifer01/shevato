@@ -24,16 +24,6 @@ description: >
 # Pinned by tests/static/ci-rising-shows-dataset.test.mjs, which runs the real
 # Prepare script below against canned trees.
 
-inputs:
-  data-token:
-    description: RS_DATA_TOKEN, to read the private data repository's release (empty = this repository's public release)
-    required: false
-    default: ''
-  data-repo:
-    description: RS_DATA_REPO, owner/name of the private data repository
-    required: false
-    default: ''
-
 runs:
   using: composite
   steps:
@@ -52,9 +42,6 @@ runs:
 
     - name: Prepare the Rising Shows dataset
       shell: bash
-      env:
-        RS_DATA_TOKEN: ${{ inputs.data-token }}
-        RS_DATA_REPO: ${{ inputs.data-repo }}
       run: |
         set -e
         # Gate on what the CONSUMERS gate on (shows-index.json plus a detail

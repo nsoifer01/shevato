@@ -95,6 +95,35 @@ first content PR" for SEO work that belonged in #694, although
 `feedback_all_work_in_one_pr` had said this since 2026-09-05; that is why it is
 written here.
 
+## Third-party data and services: zero cost, explicit licence (owner rule, binding)
+
+Set by the owner on 2026-11-29, permanent. Legal compliance outranks
+functionality, SEO, traffic and past effort on every app.
+
+- **Never pay, never commit to pay.** No paid licence, no paid API tier, no
+  trial that converts, no contract, no "contact sales" negotiation, and never an
+  automatic upgrade to a paid tier. Do not send licensing inquiries on the
+  owner's behalf.
+- **Use only data whose own licence or API terms EXPLICITLY permit our public
+  use at zero cost**: public display on a company website open to search
+  engines, plus whatever the feature does with it (derived numbers, rankings,
+  stored copies). If a permission cannot be established in writing, from the
+  provider's published terms or a written grant, treat it as absent. A
+  "non-commercial" licence does not cover anything on shevato.com: the site
+  belongs to Shevato LLC, and whether that counts as commercial is unresolved.
+- **No workarounds.** Scraping, private storage, compression, an API in front,
+  or "only derived calculations" never turn restricted data into permitted
+  data.
+- **When authorization cannot be established, the feature goes, not the
+  rule**: disable or retire it, and keep the source code. Removal, deletion of
+  published copies, history rewrites and taking an app offline still need the
+  owner's explicit approval, case by case.
+- **Billable services need a hard ceiling before use**: a quota enforced in our
+  own code and a billing budget or alert on the provider side. Anything that can
+  charge without one is a defect.
+- Background and the Rising Shows case: `apps/rising-shows/FINDINGS.md`,
+  "Licensing".
+
 ## Repo conventions (the ones that bite)
 
 - **This checkout is shared with other sessions, so check `git status` immediately

@@ -56,46 +56,6 @@ const crypto = require('crypto');
 const RELEASE_BASE =
   'https://github.com/nsoifer01/shevato/releases/download/rising-shows-data';
 
-// Where the release lives. By default the public repository's release, read
-// anonymously. With RS_DATA_TOKEN and RS_DATA_REPO set (Netlify's environment,
-// the refresh workflow's secrets) it is that PRIVATE repository's release:
-// the build data is then readable only by holders of the token, never by the
-// public (FINDINGS "Licensing": private storage is not permission to use or
-// display the data; it only stops redistributing it). Asset names resolve
-// through the API, and the asset download carries the token; fetch drops the
-// Authorization header on the cross-origin redirect to the storage host.
-const PUBLIC_SOURCE = {
-  async locate(name) {
-    return { url: `${RELEASE_BASE}/${name}`, headers: {}, label: `${RELEASE_BASE}/${name}` };
-  },
-};
-
-function privateSource({ repo, token, api = 'https://api.github.com' }) {
-  let assets = null;
-  const auth = { Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' };
-  return {
-    async locate(name) {
-      if (!assets) {
-        const body = await fetchBuffer(`${api}/repos/${repo}/releases/tags/rising-shows-data`, { ...auth, Accept: 'application/vnd.github+json' });
-        if (body === null) throw new Error(`no rising-shows-data release on ${repo} (or the token cannot read it)`);
-        assets = new Map(JSON.parse(body.toString('utf8')).assets.map((a) => [a.name, a.url]));
-      }
-      const url = assets.get(name);
-      if (url) return { url, headers: { ...auth, Accept: 'application/octet-stream' }, label: `${repo} (private) ${name}` };
-      // Not on the private release: a pin from before the move (today's, or an
-      // older commit being rolled back to). The public release, digest-checked
-      // like everything else, until those assets are deleted there.
-      return PUBLIC_SOURCE.locate(name);
-    },
-  };
-}
-
-function sourceFrom(env = process.env) {
-  if (!env.RS_DATA_TOKEN) return PUBLIC_SOURCE;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(env.RS_DATA_REPO || '')) throw new Error('RS_DATA_TOKEN is set but RS_DATA_REPO (owner/name) is not');
-  return privateSource({ repo: env.RS_DATA_REPO, token: env.RS_DATA_TOKEN, api: env.RS_DATA_API || undefined });
-}
-
 const APP_DIR = path.join(__dirname, '..');
 const MANIFEST_PATH = path.join(APP_DIR, 'data-release.json');
 
@@ -136,11 +96,11 @@ function immutableName(asset, releaseId) {
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
-async function fetchBuffer(url, headers = {}) {
+async function fetchBuffer(url) {
   let lastError;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      const resp = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      const resp = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       if (resp.status === 404) return null;   // a real answer, never retried
       if (!resp.ok) throw new Error(`GET ${url} failed: ${resp.status} ${resp.statusText}`);
       return Buffer.from(await resp.arrayBuffer());
@@ -161,16 +121,12 @@ async function fetchBuffer(url, headers = {}) {
  * fetched and verified, so a failure half way through cannot leave a mixed
  * pair behind.
  */
-async function fetchAsset({ asset, releaseId, expected, source = PUBLIC_SOURCE }) {
+async function fetchAsset({ asset, releaseId, expected }) {
   const names = releaseId ? [immutableName(asset, releaseId), asset] : [asset];
   for (const name of names) {
-    const where = await source.locate(name);
-    if (!where) {
-      console.log(`[fetch-data] ${name} is not on the release`);
-      continue;
-    }
-    console.log(`[fetch-data] downloading ${where.label}`);
-    const gz = await fetchBuffer(where.url, where.headers);
+    const url = `${RELEASE_BASE}/${name}`;
+    console.log(`[fetch-data] downloading ${url}`);
+    const gz = await fetchBuffer(url);
     if (gz === null) {
       console.log(`[fetch-data] ${name} is not on the release`);
       continue;
@@ -223,7 +179,6 @@ async function main() {
       + 're-downloading the whole pair rather than mixing two releases');
   }
 
-  const source = sourceFrom();
   const fetched = [];
   for (const target of TARGETS) {
     fetched.push({
@@ -232,7 +187,6 @@ async function main() {
         asset: target.asset,
         releaseId: manifest ? manifest.releaseId : null,
         expected: manifest ? manifest.assets[target.asset] : null,
-        source,
       })),
     });
   }
@@ -255,4 +209,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { immutableName, readManifest, sourceFrom, MANIFEST_PATH, TARGETS, RELEASE_BASE };
+module.exports = { immutableName, readManifest, MANIFEST_PATH, TARGETS, RELEASE_BASE };

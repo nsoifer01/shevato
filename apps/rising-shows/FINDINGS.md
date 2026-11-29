@@ -211,7 +211,26 @@ and votes; an audit claim that they showed "title and year only" was wrong.
   inbound 1 -> 4, most-linked page 372 -> 77, deepest show page from /home
   10 -> 5 clicks.
 
-**Licensing: full provenance audit (2026-11-28; owner decisions open, see below).**
+**Licensing: the owner's FINAL decision (2026-11-29).** Never pay for this
+data, never send the licensing inquiries, remove or replace restricted data
+wherever authorization cannot be established, and use no workarounds (scraping,
+private storage, derived numbers). Legal compliance comes before functionality,
+SEO and traffic. The rule is binding in the project `CLAUDE.md`, "Third-party
+data and services". The remediation plan, awaiting approval item by item, is
+`.reports/rising-shows-licensing-remediation-plan-2026-11-29.md`. Its
+conclusion: no free source whose terms permit our use can replace IMDb's
+episode ratings, so the recommendation is to retire the app's public surfaces
+and keep the code. Two inquiry drafts exist in the owner's Gmail, UNSENT.
+
+Measured or verified on 2026-11-29:
+- **TVmaze** (CC BY-SA, keyless) is REJECTED. Its episode ratings carry no vote count. On the same 40-show sample, 41-86% of episodes are rated, and the season-average correlation with IMDb by vote quartile is 0.57 / 0.65 / 0.34 / -0.14.
+- **Simkl** has no per-episode ratings (api.simkl.org ratings docs).
+- **Trakt's** API Use Policy (updated 2026-10-20) allows free commercial use and the public display of "ratings, vote counts". It forbids "bulk harvesting, or mirroring Trakt data to build a reusable copy of its ... ratings", which a catalogue-wide classifier needs. Vote volume is unmeasured: that needs a free Trakt app on the owner's account.
+- **Historical exposure:** 62 early refresh PRs (#85-#284, 2026-05-18 to 07-20) still serve their committed `data.json` through GitHub's PR refs, although master's history no longer holds it. For example, raw.githubusercontent.com at f405f457, `apps/rising-seasons/data.json`, returns 30 MB. Removing those copies takes a GitHub Support request. The full inventory, H1-H11, is in the plan.
+- **Withheld from deploys:** `data.json`, `data-index.json`, `show-modal-extras.json`, the TMDB cache, `data-release.json` and the IMDb TSVs (`build-publish-dir.mjs` `BUILD_ONLY_DATA`). Production serves 194.9 MB of them today; DEV serves 0. A browser run on DEV recorded what the pages read: the Finder fetches `shows-index.json`, one `data/detail/<id>.json` per opened show and `changelog.json`; the Kometa builder fetches `data/kometa-index.json`; generated pages fetch no JSON.
+- **The private-storage experiment** (a private data repository read with a token) worked: the real GitHub redirect stripped the token and the digests verified. It was then REVERTED, because the owner rules out private storage. The repository `nsoifer01/rising-shows-data` still exists, holding one dataset pair; deleting it awaits approval.
+
+**Licensing: full provenance audit (2026-11-28).**
 
 Where the data comes from, and where it is published:
 
@@ -228,7 +247,7 @@ What the terms say, verbatim (official pages read 2026-11-28), and what follows:
   - The Conditions of Use bar exploiting content "for any commercial purpose without express written consent", and say the compilation is "the exclusive property of IMDb".
   - FACT from the text: Rising Shows publishes an online database of 35,641 series' ratings, as site JSON, a public download and 2,000 pages. That is what the clause names, whatever the site's commercial status.
   - The derived numbers (season averages, analysis) are altered or repurposed IMDb data, which the same clause names.
-  - No written IMDb permission is recorded anywhere in the repo. The footer's "Information courtesy of IMDb (https://www.imdb.com). Used with permission." is IMDb's prescribed attribution for licensed use. "Used with permission" is accurate only if such permission exists.
+  - No written IMDb permission is recorded anywhere in the repo. The footer read "Information courtesy of IMDb (https://www.imdb.com). Used with permission.", IMDb's prescribed attribution for licensed use. "Used with permission" was REMOVED on 2026-11-29 (unsupported). The IMDb credit stays while any IMDb data is shown, and `tests/attribution.test.js` pins it on all three surfaces. The Kometa builder, which had no credit at all, gained the TMDB logo and notice and the IMDb credit.
   - Commercial licensing is sold through AWS Data Exchange on 12-month contracts, each "Final price subject to specific licensed use case":
     - IMDb Ratings for Movies/TV/OTT (bulk), $50,000. Its listing mentions TV titles and vote counts but not episodes, and its standard licence requires IMDb branding linked to title pages.
     - Essential Metadata (bulk), $150,000.
@@ -240,7 +259,7 @@ What the terms say, verbatim (official pages read 2026-11-28), and what follows:
 - **TMDB** (API terms of 2023-10-20, developer FAQ).
   - Free use is non-commercial only. Commercial use includes use "for driving traffic or generating revenue for a website", and the FAQ calls a project commercial "if the primary purpose is to create revenue for the benefit of the owner".
   - Content may not be cached "for longer than 6 months". The terms also bar making "derivatives of the TMDB APIs or TMDB Content".
-  - FIXED 2026-11-28 (PR #694): `enrich-tmdb.js` never re-fetched a complete cache entry, so entries aged without limit, and the 2026-05-22 `season-overviews.json` passed 6 months on 2026-11-22 while still served. Now rows refresh from 120 days, are purged and never published at 165, and a deploy or the weekly live check refuses a pin past 165 days or of unknown age (DATA_README "TMDB data"). The cache itself was rebuilt from empty on 2026-10-01 (run 36928708099), so nothing in it was past the limit.
+  - FIXED in PR #694: `enrich-tmdb.js` never re-fetched a complete cache entry, so entries aged without limit, and the 2026-05-22 `season-overviews.json` passed 6 months on 2026-11-22 while still served. Rows now refresh from 120 days. Every build drops each show at 157 days, and a weekly check rebuilds production when served data reaches 157 days, so nothing is served past 164 (DATA_README "TMDB data"). A first version that REFUSED a deploy of expired data was replaced on 2026-11-29: a refused deploy leaves the previous one serving the same data, and blocks unrelated apps. The cache itself was rebuilt from empty on 2026-10-01 (run 36928708099), so nothing in it was past the limit.
   - NOT fixed, needs the owner: the same expired text remains in git history, in every earlier immutable `data-<id>.json.gz`/`show-modal-extras-<id>.json.gz` on the public `rising-shows-data` release, and in earlier Netlify deploy permalinks. Removing any of them is destructive and was not done.
   - Whether a free app on Shevato LLC's company site, now built to attract search traffic, is "commercial" is a legal judgement.
   - Commercial terms: sales@themoviedb.org (the FAQ asks for your country) or https://www.themoviedb.org/api-for-business. No price is published, and the agreement "may be subject to ... payment of fees". TMDB "reserves the right to, in its sole discretion, determine whether Your use is commercial."
