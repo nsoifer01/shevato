@@ -299,8 +299,9 @@ const SUITE_SECONDS = {
   // With the dataset present, which CI now always prepares.
   'apps/rising-shows/e2e/audit-2026-08.mjs': 34,
   'apps/trip-planner/e2e/share.mjs': 18,
-  // 23.3 s in two local runs on 2026-11-29; no CI timing table holds it yet.
-  'apps/trip-planner/e2e/agenda-import.mjs': 23,
+  // 68.3 s locally on 2026-11-29 after its second round (60 checks, a
+  // 2,000-item paste); no CI timing table holds it yet.
+  'apps/trip-planner/e2e/agenda-import.mjs': 68,
   'tests/browser/suites/pwa-gym.mjs': 12,
   'apps/fpl-planner/e2e/free-hit.mjs': 10,
   'apps/fpl-planner/e2e/roll-near-tie.mjs': 27,
