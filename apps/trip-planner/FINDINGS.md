@@ -94,6 +94,14 @@ Decisions, each with its reason:
   the model to write estimates as `estCost` and leave status, confirmation,
   bookBy, payment and place out. `sanitizeActionFields` now reads `estCost` too,
   so the card path keeps the price when a model follows that instruction.
+- **The card flow stays one press away.** The first full browser run of this
+  round failed 44 checks in seven suites (assistant, assistant-identity,
+  audit-fixes, canonical-coordinates, places, qa-fixes, schedule-slots): they
+  inject replies through the paste box and expect cards, and a plain reply no
+  longer produced any. That was also a real loss for a traveller (distance
+  before adding, discovery replacement, the hours refusal), so a secondary
+  **Review one by one** button (`#assistPasteReview`) runs the old path
+  unchanged and those suites press it. One-press import stays the default.
 - **No network on the bulk path.** No Places verification, so no billed calls
   and no venue dropped; the opening-hours refusal that guards an ACCEPTED CARD
   does not apply to an import (the Days view still flags a closed venue).
@@ -125,7 +133,7 @@ paste's summary through the debounce.
 
 Tests: `tests/agenda-import.test.js` (pure logic, 32), `tests/agenda-import-app.test.mjs`
 (real app.js: one press, byte-identical existing items, undo/redo, reload,
-replace, invalid), `e2e/agenda-import.mjs` (32 browser checks incl. 500 items
+replace, invalid, review path), `e2e/agenda-import.mjs` (35 browser checks incl. 500 items
 over 100 KB and a hostile title). Fixtures: `tests/fixtures/japan-thailand-2027.json`
 is a sanitized real export (confirmation codes, home airport, booking
 channels and prices replaced; Google place data removed, one synthetic record

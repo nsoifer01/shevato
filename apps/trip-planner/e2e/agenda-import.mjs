@@ -131,6 +131,17 @@ export async function run({ base, cdpPort }) {
 
   });
 
+  /* ===== 1b. "Review one by one" is still the old card flow ===== */
+  await withPage('review', { db: seedDb(), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const before = JSON.stringify(await readDb(s));
+    await openCopyTier(s, null);
+    await paste(s, KYOTO);
+    await clickSel(s, '#assistPasteReview', { settle: 800 });
+    const cards = await evaluate(s, `document.querySelectorAll('#assistMessages .assist-proposal').length`);
+    await t('review: the reply opens as review cards', cards > 0, String(cards), s);
+    await t('review: nothing is stored until a card is accepted', JSON.stringify(await readDb(s)) === before, '', s);
+  });
+
   /* ===== 2. Replace unbooked agenda: only eligible targeted items go ===== */
   const plans = [
     { id: 'old-1', type: 'activity', title: 'Old lunch idea', location: 'Kyoto', startDate: '2027-01-14', startTime: '12:00', endDate: '', endTime: '', status: 'to-book', cost: null, costNote: '', details: '', createdAt: '2026-11-01T00:00:00.000Z' },

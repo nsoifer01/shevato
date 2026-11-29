@@ -136,7 +136,7 @@ async function paste(s, text) {
   await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 8000 });
   await evaluate(s, `(()=>{const b=document.querySelector('#assistPasteBox');
     b.value=${JSON.stringify(text)}; b.dispatchEvent(new Event('input',{bubbles:true})); return 1})()`);
-  await clickSel(s, '#assistPasteParse', { settle: 600 });
+  await clickSel(s, '#assistPasteReview', { settle: 600 });
 }
 
 // Everything the traveller can read about distance on the rendered day.

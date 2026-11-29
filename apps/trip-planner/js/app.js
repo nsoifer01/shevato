@@ -10033,7 +10033,10 @@
           <div class="af-head"><span class="af-n" aria-hidden="true">b</span><label for="assistPasteBox">Bring the reply back</label></div>
           <textarea id="assistPasteBox" class="af-input" rows="3" placeholder="Paste the whole reply, including any JSON"></textarea>
           <div class="af-summary" id="assistPasteSummary" aria-live="polite" hidden></div>
-          <button type="button" class="btn af-go" id="assistPasteParse">Add the AI's reply</button>
+          <div class="af-go-row">
+            <button type="button" class="btn af-go" id="assistPasteParse">Add the AI's reply</button>
+            <button type="button" class="btn af-go" id="assistPasteReview" title="Show each suggestion as a card, with its distance and opening hours checked before you add it">Review one by one</button>
+          </div>
         </li>
       </ol>`;
   }
@@ -10541,13 +10544,16 @@
     return msg;
   }
 
-  function handleAssistPaste() {
+  // `review` is "Review one by one": the card flow exactly as it always was,
+  // where each suggestion shows its distance, is checked against Google and
+  // against its opening hours, and is added on its own.
+  function handleAssistPaste(review) {
     const boxEl = $('#assistPasteBox');
     const raw = boxEl ? boxEl.value : '';
     if (!raw.trim()) return;
     // Read again at the press, never from the preview: the trip may have
     // changed since the text was pasted.
-    const read = readPastedAgenda(raw);
+    const read = review ? { kind: 'cards' } : readPastedAgenda(raw);
     if (read.kind === 'error') { renderAgendaPreview(); toastError(read.error); return; }
     if (read.kind === 'import') {
       // A shared trip is read-only, exactly as acceptProposal refuses a card.
@@ -13200,7 +13206,8 @@
     if (r) setAssistTier(r.value);
   });
   $('#assistTierBody').addEventListener('click', e => {
-    if (e.target.closest('#assistPasteParse')) handleAssistPaste();
+    if (e.target.closest('#assistPasteParse')) handleAssistPaste(false);
+    else if (e.target.closest('#assistPasteReview')) handleAssistPaste(true);
     else if (e.target.closest('#assistKeySave')) handleKeySave();
     else if (e.target.closest('#assistKeyRemove')) handleKeyRemove();
   });

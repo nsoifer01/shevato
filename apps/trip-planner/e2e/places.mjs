@@ -857,7 +857,7 @@ export async function run({ base, cdpPort }) {
         if (r && !r.checked) r.click(); return 1})()`);
       await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
       await setValue(s, '#assistPasteBox', P11_REPLY);
-      await clickSel(s, '#assistPasteParse', { settle: 500 });
+      await clickSel(s, '#assistPasteReview', { settle: 500 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length === 3`, { timeout: 8000 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"]').length >= 3`, { timeout: 8000 });
 
@@ -1193,7 +1193,7 @@ Enjoy!
         });
         window.__p14obs.observe(root, { childList: true, subtree: true });
         return 1; })()`);
-      await clickSel(s, '#assistPasteParse', { settle: 400 });
+      await clickSel(s, '#assistPasteReview', { settle: 400 });
 
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length >= 3`, { timeout: 15000 });
       await sleep(800);
@@ -1271,7 +1271,7 @@ Enjoy!
         if (r && !r.checked) r.click(); return 1})()`);
       await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
       await setValue(s, '#assistPasteBox', P15_REPLY);
-      await clickSel(s, '#assistPasteParse', { settle: 400 });
+      await clickSel(s, '#assistPasteReview', { settle: 400 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length >= 1`, { timeout: 15000 });
       await sleep(800);
 
@@ -1326,7 +1326,7 @@ Enjoy!
         if (r && !r.checked) r.click(); return 1})()`);
       await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
       await setValue(s, '#assistPasteBox', P16_REPLY);
-      await clickSel(s, '#assistPasteParse', { settle: 400 });
+      await clickSel(s, '#assistPasteReview', { settle: 400 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length >= 1`, { timeout: 12000 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"]').length >= 1`, { timeout: 12000 });
       const out = await evaluate(s, `({
@@ -1403,7 +1403,7 @@ Enjoy!
         if (r && !r.checked) r.click(); return 1})()`);
       await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
       await setValue(s, '#assistPasteBox', P17_REPLY);
-      await clickSel(s, '#assistPasteParse', { settle: 400 });
+      await clickSel(s, '#assistPasteReview', { settle: 400 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length >= 1`, { timeout: 20000 });
       await sleep(900);
 
@@ -1531,7 +1531,7 @@ Enjoy!
         if (r && !r.checked) r.click(); return 1})()`);
       await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
       await setValue(s, '#assistPasteBox', P19_REPLY);
-      await clickSel(s, '#assistPasteParse', { settle: 500 });
+      await clickSel(s, '#assistPasteReview', { settle: 500 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length >= 1`, { timeout: 12000 });
       await sleep(900);
 
@@ -1684,7 +1684,7 @@ Enjoy!
         if (r && !r.checked) r.click(); return 1})()`);
       await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
       await setValue(s, '#assistPasteBox', P21_REPLY);
-      await clickSel(s, '#assistPasteParse', { settle: 500 });
+      await clickSel(s, '#assistPasteReview', { settle: 500 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length >= 3`, { timeout: 20000 });
       await sleep(1200);
 

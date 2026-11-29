@@ -2660,6 +2660,7 @@
   }
   .af-input:focus { outline: none; border-color: var(--accent); }
   .af-go { align-self: flex-start; min-height: 38px; }
+  .af-go-row { display: flex; flex-wrap: wrap; gap: 8px; }
   /* the pasted-agenda summary: what one press of "Add the AI's reply" will do */
   .af-summary {
     border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;

@@ -139,7 +139,7 @@ async function pasteReply(s, text, cards) {
     if (r && !r.checked) r.click(); return 1})()`);
   await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
   await setValue(s, '#assistPasteBox', text);
-  await clickSel(s, '#assistPasteParse', { settle: 400 });
+  await clickSel(s, '#assistPasteReview', { settle: 400 });
   // The cards are the precondition for everything below, so wait for THEM
   // rather than for a fixed settle: a chip assertion that fires before the
   // reply was parsed at all reads as a distance bug and is not one.

@@ -162,3 +162,13 @@ test('a JSON export of the trip after the import carries every imported field', 
     { location: 'Kyoto', startDate: '2027-01-15', startTime: '14:15', endTime: '15:15', mapsQuery: 'Kinkaku-ji Kyoto', estCost: 500, estCostCurrency: 'JPY' },
   );
 });
+
+test('"Review one by one" keeps the card flow: the same reply becomes cards and nothing is stored', async () => {
+  const storage = seeded();
+  const app = bootApp({ storage });
+  const before = storage.get(LS_KEY);
+  app.$('#assistPasteBox').value = KYOTO;
+  await Promise.all(app.$('#assistTierBody').dispatch('click', { target: target({ matches: ['#assistPasteReview'] }) }));
+  assert.equal(storage.get(LS_KEY), before);
+  assert.ok(app.proposalCards('#assistMessages').length > 0, 'the reply rendered as review cards');
+});
