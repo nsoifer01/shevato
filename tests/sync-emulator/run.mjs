@@ -205,6 +205,8 @@ async function pair(tag, { legacyB = false, freshB = false } = {}) {
   // save of its boot trip, and writing from a blank page left a value with no
   // provenance, which the first-sign-in rules may treat as an app default.
   const A = await device('A', `http://127.0.0.1:${PORT_NEW}`);
+  const leftover = await evaluate(A, `Object.keys(localStorage).filter((k) => /^shevato:sync-(revs|base|parked):/.test(k))`);
+  if (!Array.isArray(leftover) || leftover.length) throw new Error(`A starts with another scenario's sync state: ${JSON.stringify(leftover)}`);
   await signIn(A, email, true);
   if (!(await until(() => idle(A)))) throw new Error('A never finished its first upload');
   const seeded = await evaluate(A, `(() => {
@@ -243,6 +245,11 @@ async function serverView(email) {
 }
 async function closeAll() {
   while (pages.length) { const s = pages.pop(); try { await closePage(CDP, s); } catch { /* already gone */ } }
+  // A closing page's last storage writes (the engine persists its revision
+  // record on pagehide) can commit after an immediate clear, and the next
+  // scenario then starts with another account's record: the engine rightly
+  // parks local data it attributes to that account. Let them land first.
+  await sleep(1500, 'pages closed');
   for (const o of [`http://127.0.0.1:${PORT_NEW}`, `http://localhost:${PORT_NEW}`, `http://127.0.0.1:${PORT_LEGACY}`, `http://127.0.0.1:${PORT_FRESH}`]) await clearOrigin(o);
 }
 

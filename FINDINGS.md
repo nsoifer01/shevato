@@ -1973,6 +1973,20 @@ was never set and the page booted against production. A read-only Auth lookup
 (owner credentials, `accounts:query`, newest first) found no account created
 on or after 2026-11-29, so no account or data was created.
 
+**Harness traps that look like engine data loss (2026-11-30).** Two of them
+did, in CI, before they were understood:
+- Seed storage only through a live, signed-in session. Writing under the
+  running app races its own save of the empty floor trip it creates at boot;
+  writing from a page without the app leaves a value no account owns, and the
+  account boundary rules apply to it.
+- A closing page's last storage writes (the engine persists its revision
+  record on pagehide) can commit AFTER `Storage.clearDataForOrigin`, so the
+  next scenario started with the previous account's `shevato:sync-revs:*`, and
+  at sign-up the engine parked the local data under `shevato:sync-parked:*` as
+  that account's: the account boundary working as designed, nothing destroyed.
+  The suite now waits for pages to close before clearing and refuses to start
+  a scenario that still holds another scenario's sync state.
+
 ## Cross-tab writes: what `sync-system/tab-sync.js` does and does not cover
 
 Four apps lost user data to two open tabs (football-h2h, mario-kart,
