@@ -84,11 +84,15 @@ class IsolationError extends Error {}
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
+// Set by a scenario to deploy the new engine on the legacy origin: the old
+// copy's page then reloads onto it with its storage exactly as the old engine
+// left it. closeAll() puts the old engine back for the next scenario.
+let legacyUpgraded = false;
 function serve(port, { oldEngine }) {
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const headers = { 'Cache-Control': 'no-store' };
-    if (oldEngine && p === '/sync-system/storage-sync-robust.js') {
+    if (oldEngine && !(port === PORT_LEGACY && legacyUpgraded) && p === '/sync-system/storage-sync-robust.js') {
       res.writeHead(200, { ...headers, 'Content-Type': 'text/javascript' });
       return res.end(ENGINE_BEFORE);
     }
@@ -250,6 +254,7 @@ async function closeAll() {
   // scenario then starts with another account's record: the engine rightly
   // parks local data it attributes to that account. Let them land first.
   await sleep(1500, 'pages closed');
+  legacyUpgraded = false;
   for (const o of [`http://127.0.0.1:${PORT_NEW}`, `http://localhost:${PORT_NEW}`, `http://127.0.0.1:${PORT_LEGACY}`, `http://127.0.0.1:${PORT_FRESH}`]) await clearOrigin(o);
 }
 
@@ -356,6 +361,39 @@ scenario('a copy of the app from BEFORE PR #697, rules deployed: its offline rep
   const kept = await has(C, 'Offline note from the old copy');
   const copied = (await copies(C)).some((c) => c.includes('Offline note from the old copy'));
   check('the old copy did not discard its own edit: still live there, or in its recovery copy', kept || copied, `live ${kept}, copy ${copied}`);
+});
+
+scenario('a copy of the app from BEFORE PR #697 whose offline edit the rules refused: after the new client is deployed and it reloads, neither its edit nor the import is lost', RULES_NEW, async () => {
+  const { A, B: C, email } = await pair('legacy-reload', { legacyB: true });
+  const NOTE = 'Refused note from the old copy';
+  await setOffline(C, true);
+  await sleep(1200, 'offline');
+  await pasteImport(C, note(NOTE));
+  await pasteImport(A, KYOTO);
+  await until(() => idle(A));
+  await setOffline(C, false);
+  await sleep(12000, 'the old copy replays its queue and is refused');
+  check('before the reload, the refused edit is not on A', !(await has(A, NOTE)) && (await count(A)) === BASE_COUNT + 19, await count(A));
+  const imported = await titles(A);
+  // The deploy: the old copy's own origin now serves the new engine, and the page reloads.
+  legacyUpgraded = true;
+  await goto(C, `http://127.0.0.1:${PORT_LEGACY}/apps/trip-planner/?r=${Date.now()}`, { settle: 1200 });
+  await waitForExpr(C, '!!window.firebaseAuth && !!window.__TP_BUILD && !!window._debugSync && window.firebaseAuth.isSignedIn()', { timeout: 20000 });
+  await assertIsolated(C);
+  check('the reloaded page runs the new engine', (await evaluate(C, 'typeof window.__shevatoDownloadConflictCopies')) === 'function');
+  await until(() => idle(C), 30000);
+  await sleep(4000, 'the new engine resends what the old one left dirty');
+  const D = await serverView(email);
+  const onServer = await titles(D);
+  const missing = imported.filter((t) => !onServer.includes(t));
+  check('the server still holds every item A held after the 19-item import', imported.length === BASE_COUNT + 19 && missing.length === 0, `server ${onServer.length}, missing ${JSON.stringify(missing.slice(0, 5))}`);
+  const live = await has(D, NOTE);
+  const local = await has(C, NOTE);
+  const copied = (await copies(C)).some((c) => c.includes(NOTE));
+  check('the refused edit is not lost: on the server, or kept on that device as a recovery copy', live || copied, `server ${live}, live on C ${local}, recovery copy on C ${copied}`);
+  check('the reloaded device holds the import', (await count(C)) >= BASE_COUNT + 19, await count(C));
+  const offer = await evaluate(C, `[...document.querySelectorAll('.sync-banner__action')].map((b) => b.textContent)`);
+  check('after the reload the page offers "Download the saved copy"', Array.isArray(offer) && offer.includes('Download the saved copy'), JSON.stringify(offer));
 });
 
 scenario('a copy of the app from BEFORE PR #697, rules deployed: its online writes are refused, nothing is overwritten', RULES_NEW, async () => {

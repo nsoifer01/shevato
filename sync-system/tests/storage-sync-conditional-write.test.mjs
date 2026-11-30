@@ -256,3 +256,126 @@ test('a record both sides changed keeps the cloud\'s version live and saves this
   assert.deepEqual(h.copies(), [{ x: mine, keep: 0, mineOnly: 1 }], 'B\'s version of x survives as the copy');
   assert.deepEqual(h.conflicts.map((c) => c.conflictedRecordIds), [['x']]);
 });
+
+// A page reloading onto this engine with storage exactly as an engine left it:
+// this device's value dirty at rev 4, an agreed base equal to the cloud's
+// value, and a revision record written by a pre-#697 engine (no marker) or by
+// this one. The pre-#697 engine left that state when it resolved a conflict in
+// this device's favour (a record tie-break) and its upload was then refused by
+// the writeRev rule; its base is the CLOUD's value, which it kept nowhere else.
+async function startAfterReload(t, { cloud, local, legacy, parked = false }) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fakes = firestoreFakes();
+  fakes.offline = false;
+  fakes.beforeCommit = null;
+  fakes.beforeTransaction = null;
+  const namespace = `condNs${++nsCounter}`;
+  const key = `${namespace}:k`;
+  const docPath = `users/${USER.uid}/apps/${namespace}`;
+  const entry = { value: cloud, rev: 3, updatedAt: ++serverClock, hash: hashValue(cloud) };
+  fakes.docs.set(docPath, { data: { [key]: entry }, meta: { lastUpdated: serverClock, writeRev: 2 } });
+  const base = { ...valueIndex(cloud), hash: hashValue(cloud) };
+  if (parked) {
+    // Parked for this account while another one used the device, by that engine.
+    localStorage.setItem(`shevato:sync-parked:${namespace}`, JSON.stringify({ owners: { [USER.uid]: { at: new Date().toISOString(), keys: { [key]: {
+      raw: JSON.stringify(local), hash: hashValue(local), rev: 4, syncedHash: hashValue(local), dirty: true, base, work: true,
+      ...(legacy ? {} : { engine: 2 }) } } } } }));
+  } else {
+    localStorage.setItem(key, JSON.stringify(local));
+    localStorage.setItem(`shevato:sync-revs:${namespace}`, JSON.stringify({
+      uid: USER.uid, ...(legacy ? {} : { engine: 2 }),
+      keys: { [key]: { rev: 4, hash: hashValue(local), updatedAt: 1, dirty: true } }
+    }));
+    localStorage.setItem(`shevato:sync-base:${namespace}`, JSON.stringify({ __owner: USER.uid, [key]: base }));
+  }
+  const conflicts = [];
+  const onConflict = (e) => { if (e.detail.key === key) conflicts.push(e.detail); };
+  windowTarget.addEventListener('syncConflict', onConflict);
+  const handle = mod.startStorageSync({ namespace, keys: [key] });
+  t.after(() => { windowTarget.removeEventListener('syncConflict', onConflict); handle.stop(); });
+  await settle();
+  const listener = fakes.snapshotListeners.filter((l) => l.path === docPath && l.active).pop();
+  listener.onNext({ data: () => ({ data: { [key]: fakes.docs.get(docPath).data[key] } }), metadata: { fromCache: false, hasPendingWrites: false } });
+  await settle();
+  for (let i = 0; i < 5; i++) { t.mock.timers.tick(2000); await settle(); }
+  return {
+    server: () => fakes.docs.get(docPath).data[key].value,
+    local: () => JSON.parse(localStorage.getItem(key)),
+    copies: () => mod.listConflictCopies().filter((c) => c.key === key).map((c) => mod.readConflictCopy(c.id).value),
+    conflicts,
+    record: () => JSON.parse(localStorage.getItem(`shevato:sync-revs:${namespace}`))
+  };
+}
+
+test('reload onto this engine from a pre-#697 record: a dirty value over a base equal to the cloud does not replace the cloud; it is kept as a recovery copy', async (t) => {
+  const cloud = { trip: { items: 79 } };              // the other device's import
+  const local = { trip: { items: 61, note: 'old copy' } };
+  const h = await startAfterReload(t, { cloud, local, legacy: true });
+  assert.deepEqual(h.server(), cloud, 'the cloud keeps the import');
+  assert.deepEqual(h.local(), cloud, 'this device shows the import');
+  assert.ok(h.copies().some((c) => JSON.stringify(c) === JSON.stringify(local)), 'this device\'s version is a recovery copy');
+  assert.ok(h.conflicts.length >= 1, 'and the page is told');
+  assert.equal(h.record().engine, 2, 'the record is this engine\'s from now on');
+});
+
+test('reload from this engine\'s own record: the same state is an offline edit over an unchanged cloud and it uploads, with no copy', async (t) => {
+  const cloud = { trip: { items: 79 } };
+  const local = { trip: { items: 79, note: 'offline edit' } };
+  const h = await startAfterReload(t, { cloud, local, legacy: false });
+  assert.deepEqual(h.server(), local);
+  assert.deepEqual(h.local(), local);
+  assert.deepEqual(h.copies(), []);
+  assert.equal(h.conflicts.length, 0);
+});
+
+test('parked by a pre-#697 engine and restored by this one: the same dirty value is kept as a recovery copy and the cloud stays', async (t) => {
+  const cloud = { trip: { items: 79 } };
+  const local = { trip: { items: 61, note: 'parked work' } };
+  const h = await startAfterReload(t, { cloud, local, legacy: true, parked: true });
+  assert.deepEqual(h.server(), cloud);
+  assert.deepEqual(h.local(), cloud);
+  assert.ok(h.copies().some((c) => JSON.stringify(c) === JSON.stringify(local)));
+});
+
+test('parked by this engine and restored: its base still holds, so the offline edit uploads', async (t) => {
+  const cloud = { trip: { items: 79 } };
+  const local = { trip: { items: 79, note: 'parked work' } };
+  const h = await startAfterReload(t, { cloud, local, legacy: false, parked: true });
+  assert.deepEqual(h.server(), local);
+  assert.deepEqual(h.copies(), []);
+});
+
+test('first start from a pre-#697 record shows the newest recovery copy that engine kept for the app, once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fakes = firestoreFakes();
+  fakes.offline = false;
+  const namespace = `condNs${++nsCounter}`;
+  const key = `${namespace}:k`;
+  const docPath = `users/${USER.uid}/apps/${namespace}`;
+  const cloud = { trip: { items: 79 } };
+  fakes.docs.set(docPath, { data: { [key]: { value: cloud, rev: 3, updatedAt: ++serverClock, hash: hashValue(cloud) } }, meta: { lastUpdated: serverClock, writeRev: 2 } });
+  // The old engine took the cloud's version and kept this device's edit as a copy.
+  localStorage.setItem(key, JSON.stringify(cloud));
+  localStorage.setItem(`shevato:sync-revs:${namespace}`, JSON.stringify({ uid: USER.uid, keys: { [key]: { rev: 3, hash: hashValue(cloud), updatedAt: 1, dirty: false } } }));
+  localStorage.setItem(`shevato:sync-base:${namespace}`, JSON.stringify({ __owner: USER.uid, [key]: { ...valueIndex(cloud), hash: hashValue(cloud) } }));
+  const copyId = `shevato:sync-conflict:legacy-${namespace}`;
+  localStorage.setItem(copyId, JSON.stringify({ key, reason: 'local-superseded', recordIds: [], at: '2026-11-30T00:00:00.000Z', value: { trip: { items: 61, note: 'set aside' } } }));
+  const index = JSON.parse(localStorage.getItem('shevato:sync-conflicts') || '[]');
+  index.push({ id: copyId, key, reason: 'local-superseded', at: '2026-11-30T00:00:00.000Z' });
+  localStorage.setItem('shevato:sync-conflicts', JSON.stringify(index));
+
+  const events = [];
+  const on = (e) => { if (e.detail.key === key) events.push(e.detail); };
+  windowTarget.addEventListener('syncConflict', on);
+  t.after(() => windowTarget.removeEventListener('syncConflict', on));
+  const first = mod.startStorageSync({ namespace, keys: [key] });
+  await settle();
+  first.stop();
+  assert.equal(events.length, 1, 'announced on the first start');
+  assert.deepEqual(events[0].copies.map((c) => c.id), [copyId], 'with that copy, for Download the saved copy');
+  assert.equal(JSON.parse(localStorage.getItem(`shevato:sync-revs:${namespace}`)).engine, 2);
+  const second = mod.startStorageSync({ namespace, keys: [key] });
+  await settle();
+  second.stop();
+  assert.equal(events.length, 1, 'and not again');
+});

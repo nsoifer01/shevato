@@ -135,6 +135,11 @@ const CONFLICT_INDEX_KEY = 'shevato:sync-conflicts';
 // form is one small record per REGISTERED key (rev, hash, updatedAt, dirty),
 // so it is bounded by the app's key list and cannot grow with the data.
 const SYNC_REV_KEY_PREFIX = 'shevato:sync-revs:';
+// Stamped on every revision record this engine writes. A record without it was
+// written by an engine from before PR #697, whose conflict resolution could
+// leave a key dirty with this device's version over a base equal to the
+// cloud's; restoreRevisions does not trust that base (see there).
+const REV_RECORD_ENGINE = 2;
 // A device that conflicts repeatedly must not fill its own storage with
 // evidence of it.
 const MAX_CONFLICT_COPIES = 20;
@@ -847,6 +852,7 @@ class StorageSyncManager {
     this.restoreRevisions(state);
     this.synthesizeLocalWork(state);
     this.persistRevisions(namespace);
+    if (state.fromLegacyRecord) this.announceLegacyCopies(state);
 
     // Start Firebase listener — the listener's first snapshot doubles
     // as the initial merge, so we no longer need a separate `getDoc`
@@ -1452,7 +1458,7 @@ class StorageSyncManager {
     // the old account back over it.
     const stored = this.readStoredJson(SYNC_REV_KEY_PREFIX + namespace);
     if (stored && stored.uid && stored.uid !== state.userId) return;
-    const out = { uid: state.userId, keys: {} };
+    const out = { uid: state.userId, engine: REV_RECORD_ENGINE, keys: {} };
     for (const key of state.keys) {
       const rev = this.localRevisions.get(key);
       if (!rev) continue;
@@ -1503,6 +1509,17 @@ class StorageSyncManager {
     if (!stored || typeof stored !== 'object') return;
     if (stored.uid !== state.userId) return;   // a different account's counters
     const saved = stored.keys && typeof stored.keys === 'object' ? stored.keys : {};
+    // A pre-#697 engine resolving a conflict in this device's favour recorded
+    // the CLOUD's value as the agreed base and left its own version dirty. Its
+    // upload is refused under the writeRev rule, and on the first load of this
+    // engine that base equals the cloud, so the dirty value would read as the
+    // only side that moved and replace the cloud's, which that engine kept
+    // nowhere (a 19-item import lost in the sync emulator suite). A dirty key
+    // from such a record therefore has no agreed base: it is reconciled as a
+    // conflict, the cloud's version stays where they differ and this device's
+    // is kept as a recovery copy.
+    const legacy = stored.engine !== REV_RECORD_ENGINE;
+    state.fromLegacyRecord = legacy;
     // What was on disk, untouched, so requeueDirtyKeys can tell the write that
     // never landed apart from a value that drifted afterwards.
     state.restoredRevisions = saved;
@@ -1524,11 +1541,13 @@ class StorageSyncManager {
         this.localRevisions.set(key, { rev: 0, updatedAt: 0, hash: currentHash, dirty: false });
         continue;
       }
+      const dirty = !!entry.dirty || drifted;
+      if (dirty && legacy) this.forgetSyncBase(state.namespace, key);
       this.localRevisions.set(key, {
         rev: Number(entry.rev) || 0,
         updatedAt: Number(entry.updatedAt) || 0,
         hash: currentHash,
-        dirty: !!entry.dirty || drifted
+        dirty
       });
     }
   }
@@ -1696,6 +1715,27 @@ class StorageSyncManager {
       // A conflict copy we cannot store must not stop the resolution: the
       // merge or the winner still applies, and the page is still told.
     }
+  }
+
+  /**
+   * First start from a pre-#697 record (restoreRevisions): show the newest
+   * recovery copy that engine kept for this app. Copies are only offered as a
+   * conflict happens, and that engine's own notice could be replaced at once
+   * by "Back online", so an edit it set aside while its writes were refused
+   * would otherwise sit on the device with nothing pointing at it. Once: the
+   * record is marked as this engine's from this start on.
+   */
+  announceLegacyCopies(state) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+    const keys = new Set(state.keys);
+    const own = this.listConflictCopies().filter((c) => c && keys.has(c.key));
+    if (!own.length) return;
+    const newest = own[own.length - 1];
+    try {
+      window.dispatchEvent(new CustomEvent('syncConflict', {
+        detail: { key: newest.key, resolution: 'remote-wins', copies: [newest], beforeUpdate: true }
+      }));
+    } catch (_) { /* never let a notification break a sync */ }
   }
 
   /** The recovery-copy index this device is holding, oldest first. */
@@ -2585,6 +2625,7 @@ class StorageSyncManager {
         syncedHash: rev ? String(rev.hash || '') : '',
         dirty: !!(rev && rev.dirty),
         base: bases && typeof bases[key] === 'object' ? bases[key] : null,
+        engine: revs && revs.engine === REV_RECORD_ENGINE ? REV_RECORD_ENGINE : 0,
         work: provenance ? provenance.work !== false : true
       };
     }
@@ -2646,7 +2687,9 @@ class StorageSyncManager {
         updatedAt: 0,
         dirty: !!entry.dirty
       };
-      if (entry.base && typeof entry.base === 'object') bases[key] = entry.base;
+      // A dirty entry parked from a pre-#697 record keeps no base (restoreRevisions).
+      const trusted = entry.engine === REV_RECORD_ENGINE || !entry.dirty;
+      if (trusted && entry.base && typeof entry.base === 'object') bases[key] = entry.base;
       if (entry.work === false) this.recordLocalWork(key, String(entry.hash || ''), false);
       restored++;
     }
@@ -2687,8 +2730,12 @@ class StorageSyncManager {
       const current = newOwner ? null : this.readStoredJson(revKey);
       const keys = current && current.uid === uid && current.keys && typeof current.keys === 'object'
         ? current.keys : {};
+      // Keep what wrote the entries already here: a pre-#697 record stays
+      // unmarked, so restoreRevisions still distrusts its dirty keys' bases.
+      // Restored parked entries were vetted by restoreParkedLocalData.
+      const marked = Object.keys(keys).length === 0 || current.engine === REV_RECORD_ENGINE;
       if (restored && restored.revs) Object.assign(keys, restored.revs);
-      setItem(revKey, JSON.stringify({ uid, keys }));
+      setItem(revKey, JSON.stringify(marked ? { uid, engine: REV_RECORD_ENGINE, keys } : { uid, keys }));
 
       const baseKey = SYNC_BASE_KEY_PREFIX + namespace;
       const currentBases = newOwner ? null : this.readStoredJson(baseKey);

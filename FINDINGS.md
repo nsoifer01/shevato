@@ -1917,13 +1917,48 @@ direction between up-to-date clients and the direction "old copy writes
 online, new device reconnects" (the new device's transaction sees the moved
 entry), but NOT "old copy offline, reconnects later": its queued blind write
 still lands. Once deployed, an old copy's writes are refused
-(`permission-denied`, treated as permanent, its edit stays on that device and
-the engine of that era keeps a recovery copy), so an old copy that never
-reloads stops syncing until it does.
+(`permission-denied`, which that engine treats as permanent: one attempt, the
+key stays dirty, nothing is discarded), so an old copy that never reloads
+stops syncing until it does.
+
+**An old copy reloading onto this engine (found 2026-11-30, before merge).**
+When the old copy also hears the newer cloud value, its own conflict
+resolution runs first. Where its record tie-break picks this device's version
+it keeps that version live and dirty, records the CLOUD's value as the agreed
+base, and saves a recovery copy of its own version only: the cloud's version
+is kept nowhere on that device. The refused upload leaves that state on disk.
+On the first load of this engine the cloud equals that base, the verdict was
+`skip-agreed`, and the stale value was committed legitimately over the newer
+one (the sync emulator suite lost a 19-item import this way in about half the
+runs; the old engine on its own would publish it at once, so it is the old
+tie-break loss carried across the upgrade). Fix: this engine stamps its
+revision record (`engine: 2`, `REV_RECORD_ENGINE`), carried through
+`stampNamespaceOwner` and parked work; `restoreRevisions` drops the agreed
+base of any key left dirty under an unstamped record (and
+`restoreParkedLocalData` the base of a dirty unstamped parked entry), so that
+key goes through the conflict door with no base: the cloud's version stays
+where the two differ and this device's becomes a recovery copy. The cost: a
+pre-#697 device's unsynced edit is offered once as a recovery copy instead of
+being merged. Where that old engine instead took the cloud's version, its copy
+of this device's edit was announced only by a notice the "Back online" flash
+replaced, so on the first start from an unstamped record this engine shows the
+newest recovery copy kept for that app once (`announceLegacyCopies`), with
+**Download the saved copy**.
+
+**How the new client reaches devices.** `/sync-system/*`, `firebase-config.js`
+and every page are served `public, max-age=0, must-revalidate` (no rule in
+`netlify.toml` matches them), and the engine URL is not versioned, so a load
+after the deploy revalidates and runs the new engine. Exceptions: a tab
+already open keeps the engine it loaded until it reloads; Trip Planner's worker
+is network-first and serves its cached copy only offline; Gym Tracker's worker
+is stale-while-revalidate, so its first load after the deploy still runs the
+cached old engine and the next load the new one. Each of those is an "old copy"
+above, refused once the rules are deployed and safe when it reloads.
 
 **Rollout (owner's step, `firestore-rules-deploy.json` `awaitingDeploy`).**
 Merge and let Netlify publish the client first; confirm the new
-`storage-sync-robust.js` is what shevato.com serves; then deploy the rules
+`storage-sync-robust.js` is what shevato.com serves (it contains
+`REV_RECORD_ENGINE`); then deploy the rules
 (`npx -y firebase-tools@15.27.0 deploy --only firestore:rules --project
 shevato-site`) and record it (`node scripts/firestore-rules-status.mjs
 --record-deployed`). Deploying the rules first would refuse every write from
@@ -1947,7 +1982,10 @@ reconnecting after a 147-item import; a long disconnection across two commits
 and the 19-item Kyoto import; edits to different keys (no false conflict); an
 old copy offline and online under the new rules; and under the deployed
 rules, an old copy online while a new device is offline, then the rules
-switched on an existing document. `SYNC_EMULATOR_ENGINE=before
+switched on an existing document; and an old copy whose offline edit the
+rules refused, reloading after its own origin starts serving the new engine
+(its edit is on the server or in a recovery copy, the import is intact, and
+the page offers **Download the saved copy**). `SYNC_EMULATOR_ENGINE=before
 SYNC_EMULATOR_RULES=before` reproduces production as it was before PR #697 (the
 old engine on every device, the deployed ruleset); measured 2026-11-30, it
 fails the stale-reconnect scenarios: the 147-item import undone on every device
