@@ -2003,7 +2003,7 @@ function overallReasons(ctx, rec, o) {
   if (o.fromFunding) {
     out.push({
       code: 'funding_route',
-      text: `No route of one or two transfers pays for ${ctx.name}, so this one was built by selling the players who free the most money. It is the best route found, not shown to be the best there is.`,
+      text: `This route was built by selling the players who free the most money. It is the best route found, not shown to be the best there is.`,
       value: null,
       unit: 'text',
     });
@@ -2073,7 +2073,7 @@ function transferAnswer(ctx) {
     if (o.clubBlocked || sameClub >= ctx.rules.clubLimit) {
       blockers.push(reason(
         'club_limit',
-        `You already hold {v} players from ${clubOf(ctx.gameState, ctx.playerId)}, which is the limit, and no legal move inside ${k} transfers frees a place.`,
+        `You already hold {v} players from ${clubOf(ctx.gameState, ctx.playerId)}, which is the limit, so a route must also sell one of them, and no such route inside ${k} transfers can pay for him.`,
         sameClub,
         'count',
       ));
@@ -2098,15 +2098,21 @@ function transferAnswer(ctx) {
   const shortOfHitBar = margin > 0 && o.delta.objective > COUNTERFACTUAL_PARAMS.tieTolerance
     && o.delta.objective < margin;
   const verdict = shortOfHitBar ? 'worse' : verdictOf(o.delta.objective - margin);
+  // A funding-built route is the best FOUND (ledger 55), so a headline that
+  // compares it says so rather than speaking for every route containing him.
   const headline = shortOfHitBar
-    ? `${ctx.name}'s best route projects slightly more, but not by enough to justify its hit.`
+    ? (o.fromFunding
+      ? `The best route found with ${ctx.name} projects slightly more, but not by enough to justify its hit.`
+      : `${ctx.name}'s best route projects slightly more, but not by enough to justify its hit.`)
     : verdict === 'better'
       ? `${ctx.name} would improve the recommendation.`
       : verdict === 'level'
-        ? `${ctx.name} is level with the recommendation.`
+        ? (o.fromFunding ? `The best route found with ${ctx.name} is level with the recommendation.` : `${ctx.name} is level with the recommendation.`)
         : d && d.available && d.kind === 'replace'
           ? `${d.players.comparator.name} is the better buy than ${ctx.name} for ${d.players.out.name}'s place.`
-          : `${ctx.name} is a valid option, but the recommended plan projects higher.`;
+          : o.fromFunding
+            ? `${ctx.name} fits, but the recommended plan projects higher than the best route found with him.`
+            : `${ctx.name} is a valid option, but the recommended plan projects higher.`;
 
   const recSummary = routeSummary(ctx, rec);
   const bestSummary = routeSummary(ctx, best);

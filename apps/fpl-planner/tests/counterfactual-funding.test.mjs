@@ -191,6 +191,11 @@ test('Haaland: no legal route of two moves, a legal one of three, and the answer
   // answer must not call it the best there is.
   assert.ok(answer.rows.some((r) => r.code === 'alternative_total' && r.label === 'Best route found containing Haaland'));
   assert.ok(answer.reasons.some((r) => r.code === 'funding_route'));
+  // It says nothing about shorter routes (the funding search can itself find a
+  // two-move one, and one-move routes may exist beside it), and the headline
+  // compares the plan with the route FOUND, not with every route.
+  assert.ok(answer.reasons.every((r) => !/one or two transfers/.test(r.text)), answer.text);
+  assert.equal(answer.headline, 'Haaland fits, but the recommended plan projects higher than the best route found with him.');
 });
 
 test('every free-transfer count: "cannot fit" only when no legal route exists, and a legal route whenever one does', async () => {
@@ -318,4 +323,27 @@ test('his club already full: a route that sells a club mate is found when one ex
       else assert.equal(answer.verdict, 'impossible', `${e.web_name}: ${answer.text}`);
     }
   }
+});
+
+// What the club sentence may claim: a place can always be freed by selling a
+// club mate; what is proven is that no route doing so can pay for him.
+test('a full club and no money: the club sentence states what is proven, not that no move frees a place', async () => {
+  const bundle = await planned;
+  const heldClubs = new Map();
+  for (const id of HELD) heldClubs.set(RAW.get(id).team, (heldClubs.get(RAW.get(id).team) || 0) + 1);
+  const fullClub = [...heldClubs].find(([, n]) => n === CLUB_LIMIT)[0];
+  const target = BOOTSTRAP.elements.find((e) => e.team === fullClub && !HELD.includes(e.id) && !UNBUYABLE.has(e.status) && e.now_cost > 40).id;
+  const poor = withFt(bundle, 3);
+  poor.squadState = { ...poor.squadState, bankTenths: 0, picks: poor.squadState.picks.map((p) => ({ ...p, sellingTenths: 1 })) };
+  // Asked against the roll, as optimizer-reference does: the recommended moves
+  // would not be affordable at these prices, and the comparison needs a baseline.
+  poor.current = { ...poor.current, transfersOut: [], transfersIn: [], squad: HELD.slice() };
+  const selling = new Map(HELD.map((id) => [id, 1]));
+  assert.equal(oracle({ target, k: depthFor(3), bank: 0, selling }).feasible, false);
+  const answer = counterfactual(target, { planBundle: poor, gameState: GAME_STATE, rules });
+  assert.equal(answer.verdict, 'impossible', answer.text);
+  const club = answer.blockers.find((b) => b.code === 'club_limit');
+  assert.ok(club, answer.text);
+  assert.match(club.text, /which is the limit, so a route must also sell one of them, and no such route inside \d transfers can pay for him\./);
+  assert.doesNotMatch(answer.text, /frees a place/);
 });
