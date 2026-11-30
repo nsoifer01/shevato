@@ -69,6 +69,7 @@ column names the guard added so the whole category is covered, not the case.
 | 35 | The search's own club-limit check was unguarded; illegal plans could crowd the shortlist and a legal +15 upgrade be dropped for a roll | mutation-check (new) | R5 dead test | crowded-shortlist case in transfers.test |
 | 36 | One 403 backed the whole proxy off for 120 s (503s for every uncached path, the app's own retry defeated); the probe read once where the app retries; a red result then stood six hours (#616) | monitor (#616, 2026-10-17) | R6 ops path | corroborated backoff, `x-fpl-upstream`, probe re-read, hourly recheck while red; fpl.test, fpl-health.test; 5 mutants |
 | 37 | Both health probes judged FPL's routine update after a deadline as a failure: GitHub started the probe 5 s after GW8's deadline and every manager read 503'd (red, exit 2), and the Netlify 18:41 run would have opened an incident 11 min after GW10's 18:30 deadline | monitor (GitHub probe run 39995547754, 2026-10-23) | R6 ops path | `UPDATE_WINDOW_MS` / `updateWindowAt`: the CLI waits the window out, the Netlify run defers to the next hour, deferral counts as the scheduler running; probe-sample, fpl-health, probe-freshness; 6 mutants |
+| 55 | "Why not Haaland?" for the owner's GW13 squad (3 FT, 0.1m bank) answered "cannot be fitted into any legal squad" while selling Gonzalo, B.Fernandes and Rice for Haaland, Hughes and Schlager is legal, costs no hit and leaves 0.0m: routes of three moves and more grew only from LEGAL two-move routes, none existed, so none was searched. Its money sentence ("needs another 0.2m, even after selling the two players who raise the most") was the smallest shortfall among pairs that could not cover his price, before any refill was paid for | audit (2026-11-30, read-only end-to-end audit) | R2 search; R3 claim vs number | funding routes (`fundingPairs`, partials refilled at the cheapest legal price, completed by `replacementPool`) when no two-move route exists; "cannot fit" only when `affordabilityBound` proves it, otherwise verdict `unknown` ("not ruled out"); a funding-built route is labelled "Best route found" and the headline compares the plan with that route, not with every route; the club sentence states only what the bound proves. counterfactual-funding (8 tests, an exhaustive oracle written from the rules; 6 fail on the old code), gw13-2026 real fixture; 4 mutants `whynot-*`. Sweeps on identical inputs: GW13, 2,765 questions at 1 to 5 FT: only the 5 Haaland answers changed (4 false "cannot fit" to legal routes of 3 to 5 moves); GW7, 340 questions: 0 changed; plans identical |
 | 54 | The Netlify health run timed itself on the wall clock (`Date.now`) and the plan inside it on the monotonic clock (`performance.now`), so a time-sync step during the run stored a run about 0.5 s shorter than its own plan (`fpl-health.test.mjs` "the plan is inside the run": 2 of 40 and 3 of 60 local runs, and once under coverage on 2026-11-28; logging both clocks over the same span showed `Date.now` 518-561 ms behind in 4 of 50). A step back could also hide a run past the 30-second limit; the two "FPL answered in N ms" diagnostics had the same flaw | test failure under coverage, investigated (PR #694, 2026-11-28) | R6 ops path | the run and both diagnostics time on `performance.now`, rounded like the plan; fpl-health.test "a wall-clock step during the run does not change the run time it stores" (fails on the old code every time); 0 of 100 repeats of the original test fail; mutant `health-run-wall-clock` |
 | 53 | The release copy (`fpl-archive.yml`) failed on one 403 from FPL's bootstrap (run 45087799507, 2026-11-23 00:16 UTC): the script read FPL BEFORE the release or the staged snapshots, because the season label came from the bootstrap, so the refusal ended the run with nothing copied. Nothing was due and nothing was waiting (every staged entry was already on the release), so no data was lost; the next run passed. #665's tests rebuilt the production sequence by hand without the bootstrap read, so they could not see it. Reading the code found two more of the same kind: "the game is being updated" also ended the run before the copy, and on BOTH schedulers one capture FPL refused threw away another capture taken in the same run (a pre capture beside a refused `event/N/live`); and the log of a refusal kept only "HTTP 403", so the 403's origin cannot be named | CI (run 45087799507; GitHub emailed the owner); the other three by Claude reading the code while fixing it | R6 ops path; R5 test that skipped the failing step | `scripts/lib/archive-run.mjs` runs the whole sequence: an FPL that cannot be read costs only the gate's capture, the season comes from the export's list, the run exits 75 (warning) after a complete copy and 1 for a failed copy, a due capture that failed, or a requested one; captures independent on both sides; refusals log the edge headers and body start; the season is derived inside the bootstrap's error handling (review of #687). archive-release R1 to R14 drive `runArchive` with a fake FPL, plus the script as a process; fpl-archive-stage "a capture FPL refuses"; 9 mutants `archive-copy-waits-on-fpl` and siblings. Open follow-up: no check detects the copy workflow stopping or lagging, or an overdue live capture (section below). Old code reproduced against the real release and staging, FPL forced to 403: exit 1 before any read; new code: 96 staged entries compared, release up to date, exit 75 |
 | 52 | The GitHub probe's sample drew standings pages up to `floor(total_players / 50)`, but the overall league lists only RANKED managers, so its last pages answer 200, empty, `has_next: false`. On 2026-11-22 the deep page was 225810 with the standings ending at 225,236 (`total_players` 11.32M, ranked about 11.26M): its 3 managers were never candidates, 11 of 12 were read, and the run went red as UPSTREAM saying "0 empty, 0 unreadable". At that day's counts 114 of the next 20,000 slots draw such a page | monitor (GitHub probe run 44998635224, 2026-11-22), traced in session | R6 ops path | pages span the latest `ranked_count` (`rankedTotal`), which still overshot the measured end by about 4 pages, so a page past the end is drawn again in its own band below it (`PAGE_REDRAWS` 3, counted in the printed bound); an empty page that says more follow stays UPSTREAM. probe-sample; mutants `probe-sample-pages-by-total-players`, `probe-sample-no-page-redraw`, `probe-sample-empty-page-always-past-end` |
@@ -116,6 +117,65 @@ Categories, and the one guard that covers each WHOLE category:
 - **R6, operational failure paths**: fault-injected tests of each dependency
   failing realistically, and the readiness gate's upstream versus application
   classification (`evidence-probe.mjs --sample`).
+
+## "Cannot fit" from a search that stopped at two moves (found 30 November 2026)
+
+**What happened.** The owner asked "why not Haaland?" for his GW13 squad
+(three free transfers, 0.1m in the bank, Haaland 15.7m) and was told Haaland
+"cannot be fitted into any legal squad". An exhaustive enumeration of every set
+of up to three sales, refilled at the exact cheapest legal cost, finds no
+route of two moves (the best leaves 2.2m short) and several of three; the
+engine itself, asked afterwards, offers Gonzalo, B.Fernandes and Rice out for
+Haaland, Hughes and Schlager: no hit, 0.0m left, 202.9 xP against the plan's
+206.0.
+
+**Why.** `enumerateRoutes` builds one-move routes, then pairs, then grows
+routes of three moves and more from the best LEGAL routes of the depth below.
+A player only a third sale can pay for has no legal pair, so the frontier was
+empty and the deeper depths never ran; with no route, the answer reported a
+limit of the search as a rule of the game, which the README's contract
+forbids. The money sentence beside it took the smallest shortfall among pairs
+that could not cover his price, so it ignored the replacement the second sale
+needs: the two players who raise the most DO cover Haaland, and fail only
+because nothing is left for a midfielder.
+
+**Fix.** When no two-move route exists, the search also carries partial
+routes: a sale in his position plus sales refilled with the cheapest player
+the club limit allows, ranked by the money still missing; each depth sells one
+more, and a partial the new sale pays for is completed by `replacementPool`
+like every route (then upgraded by the existing depth step). Nothing of it
+runs when a pair exists, so those answers are byte-identical. With no route,
+"cannot fit" needs a proof: `affordabilityBound` is the most money any route
+of the searched depth could leave (the sales that free the most, each refilled
+by the cheapest player of its position, ignoring club limits and duplicate
+refills, so no real route leaves more), and a club-aware version when his club
+is full. Below zero, the answer is "cannot fit" and quotes that bound as "at
+least" the shortfall; otherwise the verdict is `unknown`, "No route containing
+him was found within N transfers, and one is not ruled out". A funding-built
+route is the best FOUND, so its row reads "Best route found containing him", a
+line says it is not shown to be the best there is, and a headline comparing it
+names it ("the recommended plan projects higher than the best route found with
+him"); none of it claims that no shorter route exists, because one may (the
+funding search can itself find a legal pair, and one-move routes may exist).
+When his club is full, the club sentence states what is proven, that a route
+must also sell a club mate and no such route inside N transfers can pay for
+him, not that no move frees a place (one always can).
+
+**Cost.** Measured on identical inputs, base and fix interleaved in one process
+(min of 5): the 119 most expensive other targets at 5 FT cost the same (-1.2%,
+noise), because the funding path runs only for a target no pair reaches;
+Haaland went from 1.9 ms (a wrong answer) to 45 ms. Across Haaland priced
+15.7m to 32.0m at 1 to 5 FT the slowest answer was 39 ms CPU, against a median
+of about 160 ms for an ordinary question. No memory retained (heap after GC
+unchanged; max RSS within run-to-run noise).
+
+**Known and left.** The bound can fail to prove an impossibility (two refills
+from one cheap player, a refill over the club limit): the answer is then
+`unknown`, never "cannot fit" and never a route. On the GW13 squad priced
+15.7m to 32.0m that happened twice in 275 questions, both genuinely
+infeasible. The funding route is a heuristic like the rest of the beam: in
+every sweep it found a route whenever one existed, but that is measured, not
+proven.
 
 ## A squad over the club limit by a transfer it never made (24 October 2026)
 
