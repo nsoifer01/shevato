@@ -88,11 +88,6 @@ function serve(port, { oldEngine }) {
   const server = http.createServer((req, res) => {
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const headers = { 'Cache-Control': 'no-store' };
-    // A same-origin page that runs no script, for seeding storage before the app boots.
-    if (p === '/__sync-emulator-blank.html') {
-      res.writeHead(200, { ...headers, 'Content-Type': 'text/html' });
-      return res.end('<!doctype html><meta charset="utf-8"><title>blank</title>');
-    }
     if (oldEngine && p === '/sync-system/storage-sync-robust.js') {
       res.writeHead(200, { ...headers, 'Content-Type': 'text/javascript' });
       return res.end(ENGINE_BEFORE);
@@ -202,20 +197,33 @@ const note = (title) => JSON.stringify([{ type: 'note', title, startDate: '2027-
 // A account with the seeded trip on A, and B signed in to it with the trip received.
 async function pair(tag, { legacyB = false, freshB = false } = {}) {
   const email = `sync-${tag}-${Date.now()}@emulator.test`;
-  // Seeded from a page that runs no script: seeding under the running app
-  // raced the app's own save of the empty trip it creates at boot, and the
-  // empty trip was what got uploaded.
-  const seeder = await newPage(CDP);
-  await goto(seeder, `http://127.0.0.1:${PORT_NEW}/__sync-emulator-blank.html`, { settle: 200 });
-  // evaluate() hands an exception back as a value: check it, never assume.
-  const seeded = await evaluate(seeder, `(localStorage.setItem(${JSON.stringify(LS_KEY)}, ${JSON.stringify(SEED_DB)}), localStorage.getItem(${JSON.stringify(LS_KEY)}).length)`);
-  await closePage(CDP, seeder);
-  if (seeded !== SEED_DB.length) throw new Error(`seeding A failed: ${JSON.stringify(seeded)}`);
+  // The trip is written INTO A's live session, the way a person's edit
+  // arrives: A signs up first, then the value is set through the engine's own
+  // storage hook while the app's in-memory copy (its empty boot trip) is kept
+  // from writing over it, and A reloads to read it back. Two earlier
+  // approaches were wrong: writing under the running app raced the app's own
+  // save of its boot trip, and writing from a blank page left a value with no
+  // provenance, which the first-sign-in rules may treat as an app default.
   const A = await device('A', `http://127.0.0.1:${PORT_NEW}`);
-  if ((await count(A)) !== BASE_COUNT) throw new Error(`A did not boot with the seeded trip: ${JSON.stringify(((await db(A)) || { trips: [] }).trips.map((t) => [t.id, t.items.length]))}`);
   await signIn(A, email, true);
-  if ((await count(A)) !== BASE_COUNT) throw new Error(`A lost the seeded trip at sign-up (${await count(A)} items)`);
   if (!(await until(() => idle(A)))) throw new Error('A never finished its first upload');
+  const seeded = await evaluate(A, `(() => {
+    const through = localStorage.setItem;
+    localStorage.setItem = function (k, v) { if (k === ${JSON.stringify(LS_KEY)} && !window.__seeding) return; return through.apply(this, arguments); };
+    window.__seeding = true;
+    localStorage.setItem(${JSON.stringify(LS_KEY)}, ${JSON.stringify(SEED_DB)});
+    window.__seeding = false;
+    return localStorage.getItem(${JSON.stringify(LS_KEY)}).length;
+  })()`);
+  // evaluate() hands an exception back as a value: check it, never assume.
+  if (seeded !== SEED_DB.length) throw new Error(`seeding A failed: ${JSON.stringify(seeded)}`);
+  if (!(await until(() => idle(A)))) throw new Error('A never uploaded the seeded trip');
+  await goto(A, `http://127.0.0.1:${PORT_NEW}/apps/trip-planner/?r=${Date.now()}`, { settle: 1200 });
+  await waitForExpr(A, '!!window.firebaseAuth && !!window.__TP_BUILD && !!window._debugSync && window.firebaseAuth.isSignedIn()', { timeout: 20000 });
+  await assertIsolated(A);
+  if (!(await until(async () => (await count(A)) === BASE_COUNT && (await idle(A)), 20000))) {
+    throw new Error(`A did not keep the seeded trip: ${JSON.stringify(((await db(A)) || { trips: [] }).trips.map((t) => [t.id, t.items.length]))}`);
+  }
   const B = await device(legacyB ? 'C (before PR #697)' : 'B', legacyB ? `http://127.0.0.1:${PORT_LEGACY}` : freshB ? `http://127.0.0.1:${PORT_FRESH}` : `http://localhost:${PORT_NEW}`);
   await signIn(B, email, false);
   if (!(await until(async () => (await count(B)) === BASE_COUNT && (await idle(B))))) {
