@@ -556,7 +556,7 @@ export async function run({ base, cdpPort }) {
     await clickSel(s, '#assistTierGroup input[value="copy"]');
     await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
     await setValue(s, '#assistPasteBox', REFUSED_REPLY);
-    await clickSel(s, '#assistPasteParse');
+    await clickSel(s, '#assistPasteReview');
     const carded = await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length === 1`, { timeout: 10000 }).catch(() => false);
     if (carded === false) { await t('TP-08: the canned reply produced a card', false, 'no card rendered', s); return; }
 

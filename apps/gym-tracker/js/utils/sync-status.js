@@ -77,6 +77,7 @@ let recoveryTimer = null;
 let writeFailure = null;
 let initFailed = false;
 let conflictNotice = null;
+let conflictCopies = [];
 
 /**
  * Pure classifier — exported for unit tests so we can assert state
@@ -157,6 +158,30 @@ export function reconnectMessage(state) {
  * out this device's own echo, but it cannot tell another tab from another
  * browser or another device, so "another session" is what is actually known.
  */
+/**
+ * The copy a conflict wrote (the newest for its key, and only when it wrote
+ * one: a clean merge writes none). Same rule as the shared widget.
+ */
+function conflictCopyIds(detail) {
+    const merged = detail && detail.resolution === 'merged';
+    const conflicted = merged && Array.isArray(detail.conflictedRecordIds) ? detail.conflictedRecordIds.length : 0;
+    const ofKey = (detail && Array.isArray(detail.copies) ? detail.copies : [])
+        .filter((c) => c && c.id && (!detail.key || c.key === detail.key));
+    return (!merged || conflicted) && ofKey.length ? [ofKey[ofKey.length - 1].id] : [];
+}
+
+/** "Download the saved copy": the engine hands the copy over as a file. */
+function conflictAction() {
+    if (!conflictCopies.length || typeof window.__shevatoDownloadConflictCopies !== 'function') return null;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'sync-banner__action';
+    button.textContent = 'Download the saved copy';
+    const ids = conflictCopies.slice();
+    button.addEventListener('click', () => window.__shevatoDownloadConflictCopies(ids));
+    return button;
+}
+
 function conflictMessage(detail) {
     const merged = detail && detail.resolution === 'merged';
     const conflicted = merged && Array.isArray(detail.conflictedRecordIds) ? detail.conflictedRecordIds.length : 0;
@@ -185,7 +210,7 @@ function clearRecoveryFlash() {
 }
 
 /** Render the banner with its label and a dismiss button, then place it. */
-function showBanner(state, text) {
+function showBanner(state, text, extra) {
     bannerEl.hidden = false;
     bannerEl.dataset.state = state;
     bannerEl.dataset.fading = 'false';
@@ -207,6 +232,7 @@ function showBanner(state, text) {
         bannerEl.dataset.fading = 'false';
     });
     bannerEl.appendChild(label);
+    if (extra) bannerEl.appendChild(extra);
     bannerEl.appendChild(close);
     placeBanner();
 }
@@ -238,7 +264,7 @@ function updateBanner(prev, next) {
 
     if (conflictNotice) {
         clearRecoveryFlash();
-        showBanner('conflict', conflictNotice);
+        showBanner('conflict', conflictNotice, conflictAction());
         return;
     }
 
@@ -394,6 +420,7 @@ export function mountSyncStatusPill() {
     window.addEventListener('syncConflict', safely((detail) => {
         if (!isGymEvent(detail)) return;
         conflictNotice = conflictMessage(detail);
+        conflictCopies = conflictCopyIds(detail);
         renderNow();
     }));
 }

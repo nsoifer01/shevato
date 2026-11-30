@@ -272,9 +272,13 @@ npm run test:coverage      # coverage report to .coverage/summary.md + per-area 
 npm run test:cross-browser # Firefox/WebKit smoke (needs: npm install && npx playwright install firefox webkit;
                            #   WebKit additionally needs system libs, so it runs fully only on CI)
 npm run test:arena:rules   # Firestore security-rules suite vs the local emulator
+npm run test:sync:emulator # real pages, sync engine and SDK in headless Chrome vs the Auth +
+                           #   Firestore emulators: stale devices, old app copies, conflicts
+                           #   (about six minutes; never reaches production, see root FINDINGS
+                           #   "Sync writes are revision-checked")
                            #   (both need Java 21 + a one-time firebase-tools download;
                            #   CI runs both in ci.yml's `rules` job on PRs and master pushes
-                           #   that can affect Arena, plus weekly)
+                           #   that can affect Arena or the sync layer, plus weekly)
 npm run test:<app>         # one app's unit suite (gym, football, fpl-planner, rising-shows, mario-kart,
                            #   arena, maptap, trip-planner); test:static, test:sync, test:analytics,
                            #   test:tp-assist-quota likewise

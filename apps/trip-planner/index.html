@@ -71,7 +71,7 @@
   <link rel="stylesheet" href="../../assets/css/main.css">
   <link rel="stylesheet" href="../../assets/css/sync-status.css">
   <link rel="stylesheet" href="/assets/css/back-to-top.css">
-  <link rel="stylesheet" href="css/styles.css?v=71">
+  <link rel="stylesheet" href="css/styles.css?v=72">
 
   <!-- Google Analytics. Loaded async + defer so it never blocks first paint;
        all tracking goes through the shared helper in analytics.js, which
@@ -445,7 +445,7 @@
         <div class="m-section-head"><h3>Notes</h3></div>
         <div class="field">
           <label for="inDetails">Details <small>(optional)</small></label>
-          <textarea id="inDetails" maxlength="500" placeholder="Hotel name, confirmation number, terminal, links..."></textarea>
+          <textarea id="inDetails" maxlength="5000" placeholder="Hotel name, confirmation number, terminal, links..."></textarea>
           <div class="detail-links" id="inDetailLinks" hidden></div>
         </div>
       </section>
@@ -902,7 +902,7 @@
     <button type="button" class="ah-btn" id="assistMinBtn" title="Minimize" aria-label="Minimize assistant" aria-expanded="true"><svg class="min-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg><svg class="max-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
     <button type="button" class="ah-btn" id="assistCloseBtn" title="Close" aria-label="Close assistant"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
   </div>
-  <div class="tp-assist-scroll">
+  <div class="tp-assist-scroll" data-back-to-top>
     <p class="assist-honesty" id="assistHonestyNote"><span class="ah-note-ico" aria-hidden="true">!</span><span>No live prices or availability. Star ratings come from Google Maps. Open a suggestion's link to check for yourself.</span></p>
     <div class="assist-setup" id="assistSetup">
       <section class="as-step" aria-labelledby="asStepPlanLbl">
@@ -1002,8 +1002,8 @@
     }
   </script>
 
-  <script src="js/trip-logic.js?v=59"></script>
-  <script src="js/app.js?v=88"></script>
+  <script src="js/trip-logic.js?v=60"></script>
+  <script src="js/app.js?v=89"></script>
   <script src="/assets/js/back-to-top.js" defer></script>
 </body>
 </html>

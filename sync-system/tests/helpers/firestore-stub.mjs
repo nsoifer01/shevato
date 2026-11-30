@@ -33,6 +33,11 @@ class StubFieldValue {
   }
 }
 
+/** A field path, as the engine names one entry under `data`. */
+export class FieldPath {
+  constructor(...segments) { this.segments = segments.map(String); }
+}
+
 export function serverTimestamp() {
   return new StubFieldValue('serverTimestamp');
 }
@@ -86,13 +91,109 @@ export function setDoc(docRef, payload, options) {
   // share) looked like it had wiped the document, and a test could not tell
   // the two apart. Nested merge is deliberately not modelled - nothing in
   // this repo relies on it, and a half-right merge would be worse than none.
-  if (options && options.merge && state.docs.has(docRef.path)) {
-    state.docs.set(docRef.path, { ...state.docs.get(docRef.path), ...payload });
-  } else {
-    state.docs.set(docRef.path, payload);
-  }
+  applyWrite(state, docRef.path, payload, options);
   const responder = state.setDocResponders.shift();
   return responder ? responder(call) : Promise.resolve();
+}
+
+// `{ merge: true }` merges NESTED maps, the way Firestore does: writing
+// `{ data: { k: entry } }` keeps every other key under `data`. The stub used
+// to merge only the top level, which was enough while every flush was a
+// blind write; the conditional flush reads the whole `data` map back, so a
+// top-level replace would hide exactly the entries it has to compare. Arrays
+// and sentinels are values, replaced whole, as in Firestore.
+const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof StubFieldValue);
+function mergeInto(base, patch) {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(patch)) out[k] = isMap(v) && isMap(out[k]) ? mergeInto(out[k], v) : v;
+  return out;
+}
+// `mergeFields` writes exactly the listed paths, each REPLACED whole with the
+// value at that path in the payload; every other field is left as it was.
+function readPath(obj, segments) { return segments.reduce((o, k) => (o == null ? undefined : o[k]), obj); }
+function writePath(obj, segments, value) {
+  const out = { ...obj };
+  let cur = out;
+  segments.forEach((k, i) => {
+    if (i === segments.length - 1) { cur[k] = value; return; }
+    cur[k] = isMap(cur[k]) ? { ...cur[k] } : {};
+    cur = cur[k];
+  });
+  return out;
+}
+function applyWrite(state, path, payload, options) {
+  state.docVersions = state.docVersions || new Map();
+  state.docVersions.set(path, (state.docVersions.get(path) || 0) + 1);
+  if (options && Array.isArray(options.mergeFields)) {
+    let next = state.docs.get(path) || {};
+    for (const fp of options.mergeFields) {
+      const segments = fp instanceof FieldPath ? fp.segments : String(fp).split('.');
+      next = writePath(next, segments, readPath(payload, segments));
+    }
+    state.docs.set(path, next);
+  } else if (options && options.merge && state.docs.has(path)) state.docs.set(path, mergeInto(state.docs.get(path), payload));
+  else state.docs.set(path, payload);
+}
+
+/**
+ * runTransaction, optimistic like Firestore's: reads record the version of
+ * each document they saw; at commit, a document written since (by anyone)
+ * makes the attempt start again, up to five attempts. Knobs a test can set:
+ *   - `offline = true`: the attempt fails with code 'unavailable', as the
+ *     SDK does when it cannot reach the server (transactions never queue);
+ *   - `beforeCommit(attempt)`: runs between the reads and the commit, which
+ *     is where a test plays "another device wrote just now";
+ *   - `transactionResponders`: FIFO of (attempt) => Promise, like the
+ *     setDoc responders, to fail or hold a specific commit.
+ * Every write a committed transaction makes is ALSO recorded in setDocCalls,
+ * so every existing assertion about what reached Firestore still holds.
+ */
+export async function runTransaction(_db, fn) {
+  const state = firestoreFakes();
+  state.transactionCalls = (state.transactionCalls || 0) + 1;
+  // Runs before the transaction's first read: what the watch stream delivers
+  // between the flush taking its values and the transaction starting.
+  if (typeof state.beforeTransaction === 'function') await state.beforeTransaction(state.transactionCalls);
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    if (state.offline) {
+      const err = new Error('Failed to get document because the client is offline.');
+      err.code = 'unavailable';
+      throw err;
+    }
+    state.docVersions = state.docVersions || new Map();
+    const seen = new Map();
+    const writes = [];
+    const tx = {
+      get(ref) {
+        seen.set(ref.path, state.docVersions.get(ref.path) || 0);
+        const stored = state.docs.get(ref.path);
+        return Promise.resolve({ exists: () => stored !== undefined, data: () => stored });
+      },
+      set(ref, payload, options) { writes.push({ ref, payload, options }); return tx; },
+    };
+    const result = await fn(tx);
+    if (typeof state.beforeCommit === 'function') await state.beforeCommit(attempt);
+    const responder = (state.transactionResponders || []).shift();
+    if (responder) await responder({ attempt, writes });
+    const moved = [...seen].some(([path, v]) => (state.docVersions.get(path) || 0) !== v);
+    if (moved) { state.transactionRetries = (state.transactionRetries || 0) + 1; continue; }
+    // Each write is recorded and answered by the setDoc responders in order,
+    // exactly as the separate setDoc calls were, so a test that fails, holds
+    // or counts a write keeps working. Nothing is applied unless every one of
+    // them succeeds: a commit is all or nothing.
+    const calls = writes.map((w) => ({ path: w.ref.path, payload: w.payload, options: w.options, transaction: true }));
+    const answers = calls.map((call) => {
+      state.setDocCalls.push(call);
+      const r = state.setDocResponders.shift();
+      return r ? r(call) : Promise.resolve();
+    });
+    await Promise.all(answers);
+    for (const w of writes) applyWrite(state, w.ref.path, w.payload, w.options);
+    return result;
+  }
+  const err = new Error('Transaction failed all retries.');
+  err.code = 'aborted';
+  throw err;
 }
 
 /**

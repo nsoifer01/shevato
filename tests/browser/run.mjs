@@ -59,6 +59,8 @@ const SUITES = [
   'apps/trip-planner/e2e/qa-fixes.mjs',
   'apps/trip-planner/e2e/audit-fixes.mjs',
   'apps/trip-planner/e2e/pwa.mjs',
+  // A whole pasted agenda through "Add the AI's reply" (2026-11-29).
+  'apps/trip-planner/e2e/agenda-import.mjs',
   'apps/gym-tracker/e2e/units-migration.mjs',
   'apps/fpl-planner/e2e/scenario.mjs',
   'apps/fpl-planner/e2e/lifecycle.mjs',
@@ -297,6 +299,9 @@ const SUITE_SECONDS = {
   // With the dataset present, which CI now always prepares.
   'apps/rising-shows/e2e/audit-2026-08.mjs': 34,
   'apps/trip-planner/e2e/share.mjs': 18,
+  // 89.9 s locally on 2026-11-29 after its third round (76 checks, a
+  // 2,000-item paste, four widths); no CI timing table holds it yet.
+  'apps/trip-planner/e2e/agenda-import.mjs': 90,
   'tests/browser/suites/pwa-gym.mjs': 12,
   'apps/fpl-planner/e2e/free-hit.mjs': 10,
   'apps/fpl-planner/e2e/roll-near-tie.mjs': 27,

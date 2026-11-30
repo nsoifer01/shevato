@@ -621,11 +621,13 @@ test('a focus reconcile does not downgrade a pending local edit to a clean one',
   await settle();
 
   assert.equal(h.conflicts.length, 1, 'the discovered edit is unacknowledged work and is defended');
-  assert.deepEqual(
-    JSON.parse(backingStore.get(k)),
-    { v: 'edited in another tab' },
-    'it is not silently replaced by the remote value'
-  );
+  // Not silently replaced: both edits changed `v`, so the cloud's version
+  // stays live (the one every other device already shows, PR #697) and the
+  // discovered edit is the announced recovery copy. Before the dirty-flag fix
+  // it was neither: overwritten with no conflict and no copy.
+  assert.deepEqual(JSON.parse(backingStore.get(k)), { v: 'from the other device' });
+  assert.deepEqual(h.copies().map((c) => JSON.parse(localStorage.getItem(c.id)).value), [{ v: 'edited in another tab' }],
+    'the discovered edit is kept as the recovery copy');
 });
 
 /* =========================================================================

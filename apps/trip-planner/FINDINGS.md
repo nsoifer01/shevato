@@ -33,6 +33,211 @@ then running `node apps/trip-planner/scripts/update-asset-pins.mjs` in the same
 change.
 
 
+## A whole agenda in one paste (2026-11-29)
+
+**What production did.** "Add the AI's reply" (`handleAssistPaste`) ran
+`extractTripActions`, which recognises ONE shape, `{"tripActions":[...]}`.
+Everything else (a Trip Planner export, a bare item list, `{"items":[...]}`)
+produced zero actions and was appended to the thread as prose (a 41 KB export
+became one chat message). A recognised reply became one card per action,
+accepted separately. Measured on `master`: one press on the 19-item Kyoto reply
+stored 0 items.
+
+**The pipeline now.** `findAgendaPayloads` (whole text, fences of any tag,
+balanced JSON in prose) -> `combineAgendaPayloads` -> `agendaNeedsReview`
+(a `group` or an `update`/`remove` keeps the card flow) -> `planAgendaImport`
+-> `applyAgendaImport`, which builds items through the file import's own
+`sanitizeItem` and commits them in ONE `save()` (one undo step; a failed write
+restores the previous `items` array). The summary is recomputed on input
+(200 ms debounce) and again at the press, never trusted from the preview.
+
+### What the owner review of round one found, and what each became
+
+Round one held conflicts and out-of-range items back and imported the rest,
+called that atomic, trusted every pasted `booked`/`cost`/`confirmation`, cut
+details at 500 characters with a collapsed note, and could delete on a date
+whose only entries were held back. Each is fixed by design, not patched:
+
+- **No partial import without approval of that exact outcome.**
+  `planAgendaImport` returns `ready`. Invalid input blocks everything. Exact
+  duplicates are skipped without asking. Anything else left out (conflict,
+  possible duplicate, outside the trip's dates) or shortened adds a line to
+  `approvalRequired`, and the import waits for the "Add the rest anyway" box.
+  The tick stores `agendaApprovalKey(plan)` (which items are left out, which
+  fields are cut); the press recomputes the plan and only a matching key
+  counts, so an approval never carries over to a different outcome. A refused
+  press adds nothing, files no undo step and writes nothing. The summary's
+  `finalCount` is what is stored (the browser suite compares them).
+- **AI agenda vs trusted restore.** A paste cannot prove where it came from,
+  so the default is "AI agenda": `booked` lands as `to-book`, a `cost` becomes
+  `estCost` (both given: the estimate wins and the other price moves into
+  details), a `confirmation` moves into details as "not verified", and `place`,
+  `payment`, `paidBy`, `splitAmounts` are left out, each change listed. Only a
+  payload in the app's own export shape offers the "This is my own Trip
+  Planner export" box, which keeps every field (`opts.trusted`).
+- **Replace never deletes without inserting.** A date is replaced only when
+  the import puts something on it (a new item, or an exact duplicate standing
+  for one already there). An existing item that a held-back entry points at
+  (the stay a new stay overlaps, the leg a flight may duplicate, the item a
+  possible duplicate may be) is never removed.
+- **A reused id never reaches outside the import's scope (round 3).** Add only
+  never modifies anything: a reused id is a conflict. In Replace, an unbooked
+  plan of the same type on one of the import's own dates is replaced; one on
+  ANOTHER date would be moved, which is held (`moves`) until its own "Move it"
+  box is ticked (`allowMoves`); a protected item or a change of type is a
+  conflict no box overrides; and a second entry claiming an id already claimed
+  in the same paste is a conflict that does NOT protect the item, or the first
+  entry's replacement went in beside the original (found by its unit test).
+  Replacement is by START date: an overnight import does not reach into the
+  next date, and an existing item spanning dates is judged by where it starts.
+- **Details are 5,000 characters, app-wide** (`DETAILS_MAX`: form maxlength,
+  `sanitizeItem`, both assistant paths; repair keeps up to `DETAILS_STORE_MAX`,
+  10,000, so a note joined after an old copy rewrote it is never cut). The 500
+  had no recorded reason: sync chunks values at 128K characters, the shared
+  assistant already trims details to fit its own request cap
+  (`fitAssistContext`), and the ICS/CSV writers take any length. Storage is the
+  real ceiling (localStorage, about 5M characters per origin in Chromium), and
+  a write that does not fit fails atomically with a message. The other caps
+  (title 120, location 80, cost note 80, maps query 200, confirmation 40) stay:
+  they match the form and the layouts. Over any cap, the summary quotes the
+  exact text that would be lost and the import needs approval.
+- **Old copies of the app can no longer cut long notes (round 3).** Build 88
+  and earlier cap `details` at 500 in `repairItemFields` on EVERY boot and
+  every delivery and write that back, which the sync engine accepts as an
+  ordinary newer write; and their item form rebuilds the item from known
+  fields (`trip.items[idx] = it`), dropping any new item field. So a note over
+  500 is STORED split (`packDetailsForStorage` / `unpackDetailsFromStorage`):
+  the first 500 on the item (never ending on whitespace, because the old form
+  saves `details` trimmed; never splitting a surrogate pair) and the rest at
+  TRIP level in `detailsOverflow: [{id, head, rest}]`, where `head` is a hash
+  of the part it continues. Old code edits trips in place and keeps unknown
+  trip keys, so the overflow survives its boots, deliveries and item edits.
+  New code packs at every storage write (`serializeDb`: save, the saved-state
+  marker the change handlers compare against, undo/redo restore) and unpacks
+  on load; matching is by item id, then by head hash (an old copy's
+  duplicated trip or item). If an old copy REWROTE the visible part, both
+  texts are kept (the continuation joined below a label) and a toast says so.
+  An old export (split) imports whole by file or paste. Verified against the
+  REAL build-88 source (`tests/fixtures/legacy`, `tests/legacy-long-notes.test.mjs`:
+  boot, delivery, edit of another field, rewrite, duplicate trip, delete, an
+  old tab watching) and over real sync (below). What stays possible: an old
+  copy SHOWS only the first 500 characters, and a trip duplicated, exported or
+  shared from an old copy carries the split form those copies understand.
+- **The bug the cross-version test found.** The rewritten-note counter was
+  declared after the first `loadDb()`; the reference threw inside `loadDb`'s
+  catch, which answers an EMPTY db, and boot saved a fresh "My trip" over
+  every trip. Fixed by declaration order, and the join is now isolated:
+  if it ever throws, the stored value is used as stored and its overflow is
+  carried back out unchanged. Pinned by the rewrite test (it fails on the old
+  order).
+- **Possible duplicates are decided one at a time (round 3)**: each has its
+  own "Add it as a separate item" box (`addPossible`), so a legitimate second
+  visit goes in under its own name and the others stay held. The approval key
+  covers the trip id and a hash of its items as well as the mode, the trust
+  choice and every per-item decision, so a change anywhere asks again.
+- **Duplicates in two tiers** (`agendaMatch`). Names are compared with the meal
+  prefix, accents, case, "&"/"and", punctuation and spaces removed. Exact (skip):
+  same type, date, city and start (or no start), and the same name, place ID
+  or maps query. Possible (hold, show, ask): same type, date and city, an
+  overlapping or within-60-minutes time, and one name inside the other, the
+  same maps query or place, or coordinates within 150 m. Repeat visits (another
+  day, or later the same day with no overlap) match nothing. Run-together
+  containment ("Kinkakuji" in "Kinkaku-ji Temple") never applies to a name
+  with a digit: the 2,000-item test caught "Stop 10" inside "Stop 100".
+- **Scheduling, said before anything is added** (`agendaScheduleCheck` in
+  app.js). The app's own `computeIssues` runs on the trip as it would be and
+  only the warnings the import ADDS are listed. `agendaScheduleClashes`
+  covers what that panel does not: spans that overlap, and anything timed
+  during a flight or train, in absolute minutes so an overnight leg covers the
+  right hours (identical start times are left to the panel's own warning).
+  Opening hours are judged only from Google data this session already holds
+  (`placesCache`), with no lookup. From coordinates the device already holds
+  (`placePoint`: a resolved place, the venue cache, the geocode cache), a stop
+  the travel alone cannot reach (`impossibleHops`, the assistant cards' own
+  check) and a stop over 150 km from that night's stay on a day with no
+  flight or transport are listed as straight-line estimates. Everything else
+  is stated as "not checked". "Check rating" is what fetches a place's Google
+  hours: it paints them on that Days-view activity row only, for its own date,
+  for the session; Timeline rows never show hours.
+- **The copy prompt is generated, not written.** `assistImportFields()` and
+  `assistImportFormat()` read `AGENDA_TYPES`, `MEAL_META` and
+  `AGENDA_TEXT_CAPS`; a test holds every offered field against `AGENDA_FIELDS`
+  and imports the prompt's own worked example. On the copy tier the picker
+  asks for ONE agenda (`buildPlanRequest(..., { agenda: true })`, package
+  mode `'agenda'`: no groups mechanic, no option counts, no `cost` schema),
+  because its reply is imported rather than picked from. The other two tiers
+  keep their option contract and the server prompt is unchanged.
+
+### Earlier decisions that still hold
+
+- **Fresh ids always.** AI ids ("1", "2") would collide across unrelated
+  imports. A pasted id matching an existing item with different details is a
+  conflict in Add only (which never modifies) and a replacement in Replace.
+- **Conflicts with bookings are detected, not trusted to the prompt**: AI
+  agendas routinely restate the traveller's flight under another title.
+- **The trip never silently grows**: items outside its current dates are held
+  unless ticked, because the trip's dates are derived from its items.
+- **Overnight**: an activity, local leg or note ending at an earlier clock
+  with no end date gets `endDate = startDate + 1` (noted). Flights and transport
+  keep what they were given (a same-day earlier landing is a time zone). The
+  real export holds Zojo-ji 22:00 to 01:30 with NO end date, which the old card
+  path stored; existing items are never rewritten.
+- **Ambiguity is refused**: identical repeated blocks collapse, blocks on
+  disjoint dates join, blocks sharing a date are refused, unreadable JSON next
+  to readable JSON blocks the import, a backup of several trips is refused.
+- **The card flow stays one press away.** The first full browser run of round
+  one failed 44 checks in seven suites that inject replies through the paste
+  box and expect cards. **Review one by one** (`#assistPasteReview`) runs the
+  old path unchanged and those suites press it.
+- **No network on the bulk path**, so no Places quota is spent.
+- **Limits**: 3,000,000 characters and 2,000 items, far above a 40-day trip at
+  15 a day. A truncated payload stops the bare scan after 50 unterminated
+  brackets.
+
+**Real sync, against the emulators.** Round 3 verified by hand (23 of 24
+checks) that an import reaches a second device whole (a 3,540-character
+note), build 88 receives it and keeps the overflow through its repair and an
+edit through its own form, Undo and Redo cross devices, sign-out and sign-in
+keep everything, and an offline import reads "Offline", never "Synced". The
+one failure was the shared engine's offline-replay overwrite, which round 4
+fixed in the engine and in `firestore.rules`; the account, the fix and the CI
+suite that now covers Trip Planner imports against stale devices
+(`npm run test:sync:emulator`) are in the root `FINDINGS.md`, "Sync writes are
+revision-checked". Concurrent edits to the same trip on two devices are one
+record (`trips`) to the engine: the cloud's version stays live and the late
+device's version is its recovery copy, with Download the saved copy; Import
+JSON reads that file.
+
+**Found on the way.** `sanitizeItem` and `repairTrips` tested
+`TYPE_META[raw.type]` / `STATUS_META[raw.status]`, which are truthy for
+`"constructor"`, `"toString"` and `"__proto__"`; both now use own-property
+checks, and the ignored-field tally is a Map for the same reason.
+
+**Traps.** main.css hides every radio and checkbox and paints `<strong>` #555,
+so the summary restores both under `.trip-planner-app .af-summary`. An error
+toast sits over the panel's buttons at 1280 px, so a refused press is
+explained beside the approval box and focuses it instead (the coordinate
+click in the browser suite hit the toast). The prompt guard in
+`trip-logic.test.js` bans "at most N" anywhere in a package, so limits read
+"120 characters or shorter". An e2e that pastes twice must clear the box and
+wait for the summary to hide, or it reads the previous summary through the
+debounce. In the e2e helpers, `evaluate` of an async probe returns the
+unawaited promise; use `evalAsync`.
+
+**Tests.** `tests/agenda-import.test.js` (pure logic), `tests/agenda-import-app.test.mjs`
+(the real app.js in the harness), `tests/legacy-long-notes.test.mjs` (build 88
+and the new build on the same storage), `tests/acceptance-files.test.mjs` (the
+owner's acceptance files and the copied prompt), `e2e/agenda-import.mjs` (the
+real paste in Chrome at 390, 768, 1280 and 1440). `tests/app-harness.mjs` can
+boot build 88 (`legacySources()`) and records clipboard writes. Fixtures: `tests/fixtures/synthetic-40-day-trip.json`
+(sanitized real export), `tests/fixtures/acceptance/kyoto-2027-10-21-22-reply.txt` (10
+items on Jan 14, 9 on Jan 15) and `tests/fixtures/ai-replies/` (hand-written
+Claude-, ChatGPT- and Gemini-style replies and a fabricated-booking reply; not
+captured from live services, see its README), plus `tests/fixtures/acceptance/`
+(the owner's acceptance files, see its README) and `tests/fixtures/legacy/`
+(build 88's app.js and trip-logic.js, gzipped). An ad-hoc mutation run of 26
+mutations of the planner was killed in full.
+
 ## The page carries its own explanation now (`.app-about`)
 
 Measured on production before 2026-09-04, this page rendered almost nothing but
