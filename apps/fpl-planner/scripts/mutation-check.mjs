@@ -491,6 +491,39 @@ export const MUTANTS = [
     tests: [T('inherited-club-limit')],
     guards: 'Every "why not" answer has the held squad, rolled, as a legal scored baseline even when it is over the limit (2026-10-24).',
   },
+  // ---- "why not" when only three or more sales pay for him (2026-11-30, ledger 55). ----
+  {
+    id: 'whynot-funding-search-off',
+    file: `${ENGINE}/counterfactual.js`,
+    find: 'const funding = proxies.length || depthMax < 3 ?',
+    replace: 'const funding = true ?',
+    tests: [T('counterfactual-funding')],
+    guards: 'A player only three or more sales pay for is reached by a route, not called "cannot fit" (Haaland, GW13 2026/27; 2026-11-30, ledger 55).',
+  },
+  {
+    id: 'whynot-cannot-fit-unproven',
+    file: `${ENGINE}/counterfactual.js`,
+    find: 'if (bound.money >= 0 && bound.clubMoney >= 0) {',
+    replace: 'if (false) {',
+    tests: [T('counterfactual-funding')],
+    guards: '"Cannot fit" is said only when the bound proves it; a route the search did not find is reported as not ruled out (2026-11-30, ledger 55).',
+  },
+  {
+    id: 'whynot-bound-ignores-refill',
+    file: `${ENGINE}/counterfactual.js`,
+    find: '.map(id => ({ id, h: (selling.get(id) || 0) - cheapest(players.get(id).position) }))',
+    replace: '.map(id => ({ id, h: (selling.get(id) || 0) }))',
+    tests: [T('counterfactual-funding')],
+    guards: 'The money a sale frees is its selling price less the cheapest refill, so a real shortfall is proven and stated (2026-11-30, ledger 55).',
+  },
+  {
+    id: 'whynot-bound-one-sale',
+    file: `${ENGINE}/counterfactual.js`,
+    find: '.slice(0, k - 1).map(x => x.h)',
+    replace: '.slice(0, 1).map(x => x.h)',
+    tests: [T('counterfactual-funding')],
+    guards: 'The proof counts every sale the searched depth allows; a tighter count would call a reachable player "cannot fit" (2026-11-30, ledger 55).',
+  },
   // ---- request pacing on the monotonic clock (2026-10-25). ----
   {
     id: 'probe-pacing-on-wall-clock',
@@ -842,6 +875,7 @@ export const FILE_COST_SECONDS = {
   transfers: 20, 'manager-state-properties': 15, 'inherited-club-limit': 14,
   'probe-refusal-waiver': 1, 'archive-release': 2, 'fpl-archive-stage': 1, 'search-work': 30, 'manager-state-lag': 7, 'ui-club-limit-notice': 4, 'plan-history-scope': 3,
   squad: 2, validate: 1, rules: 1, fpl: 1, 'transfer-state': 1, 'transfer-state-real': 1,
+  'counterfactual-funding': 25,
 };
 
 const fileCostName = (test) => path.basename(test, '.test.mjs');
