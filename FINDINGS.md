@@ -1951,8 +1951,10 @@ and every page are served `public, max-age=0, must-revalidate` (no rule in
 after the deploy revalidates and runs the new engine. Exceptions: a tab
 already open keeps the engine it loaded until it reloads; Trip Planner's worker
 is network-first and serves its cached copy only offline; Gym Tracker's worker
-is stale-while-revalidate, so its first load after the deploy still runs the
-cached old engine and the next load the new one. Each of those is an "old copy"
+is stale-while-revalidate, so its first load after a deploy can run the cached
+old engine for one more load (measured once on 2026-11-30 after PR #697 went
+live, the first load already had the new worker active and ran the new engine;
+slower timing can still serve the old one). Each of those is an "old copy"
 above, refused once the rules are deployed and safe when it reloads.
 
 **Rollout (owner's step, `firestore-rules-deploy.json` `awaitingDeploy`).**
