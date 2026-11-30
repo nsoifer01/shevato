@@ -315,6 +315,26 @@ export async function updateDoc(path, data, token, { deleteFields = [] } = {}) {
     return res.status;
 }
 
+/**
+ * PATCH with an explicit update mask, the way the client SDK sends a
+ * `setDoc(..., { merge: true })` or `{ mergeFields }`: only the listed field
+ * paths are written. Segments are backtick-quoted, so a sync key such as
+ * `trip-planner:v1` is one segment. `fieldPaths` are arrays of segments.
+ */
+export async function patchDoc(path, data, token, fieldPaths, { mustExist = true } = {}) {
+    const quote = (seg) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(seg) ? seg : '`' + seg.replace(/[`\\]/g, '\\$&') + '`');
+    const mask = fieldPaths
+        .map((segs) => `updateMask.fieldPaths=${encodeURIComponent(segs.map(quote).join('.'))}`)
+        .join('&');
+    const exists = mustExist ? 'currentDocument.exists=true&' : '';
+    const res = await fetch(`${DOCS_BASE}/${path}?${exists}${mask}`, {
+        method: 'PATCH',
+        headers: headers(token),
+        body: JSON.stringify({ fields: toFields(data) }),
+    });
+    return res.status;
+}
+
 export async function getDoc(path, token) {
     const res = await fetch(`${DOCS_BASE}/${path}`, { headers: headers(token) });
     return res.status;
