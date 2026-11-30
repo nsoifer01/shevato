@@ -95,6 +95,11 @@ if (useEmulators) {
 }
 // firebase-firestore.js connects Firestore through the same decision.
 export const firebaseEmulatorsEnabled = useEmulators;
+// What a test harness checks BEFORE it signs in or writes anything: the
+// destination this page actually chose, not the flag it was meant to read.
+// tests/sync-emulator refuses to continue unless this is exactly true.
+// Inert in production: it is false there, and nothing reads it but tests.
+try { if (typeof window !== 'undefined') window.__shevatoFirebaseEmulators = useEmulators === true; } catch (_) { /* no window */ }
 
 // Adapter for non-module callers.
 let currentUser = null;
