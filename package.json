@@ -34,6 +34,7 @@
     "test:trip-planner": "node --test \"apps/trip-planner/tests/**/*.test.*\"",
     "test:tp-assist-quota": "node --test netlify/functions/tests/tp-assist-quota.test.mjs",
     "test:sync": "node --test \"sync-system/tests/**/*.test.*\"",
+    "test:sync:emulator": "node --experimental-websocket tests/sync-emulator/run.mjs",
     "test:analytics": "node --test \"assets/js/tests/**/*.test.*\"",
     "sync:mario-kart-courses": "node apps/mario-kart/scripts/sync-courses.mjs",
     "build:trip-planner:airports": "node apps/trip-planner/scripts/build-airports.mjs",

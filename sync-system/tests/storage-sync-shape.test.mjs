@@ -128,11 +128,13 @@ test('storage-sync-robust stores oversized values out of line instead of raising
     assert.match(SRC, /const MAX_FLUSH_BYTES = 700 \* 1024;/);
     assert.match(SRC, /MAX_INLINE_VALUE_CHARS/);
     assert.match(SRC, /CHUNK_COLLECTION = 'chunks'/);
-    // Parts are written before the manifest that points at them.
-    const partsWrite = SRC.indexOf('await Promise.all(chunkWrites.map');
-    const manifestWrite = SRC.indexOf('const { batches, oversized } = planFlushBatches');
+    // Parts are written before the manifest that points at them, and since
+    // 2026-11-30 in the SAME transaction, so a reader can never see the
+    // manifest without its parts.
+    const partsWrite = SRC.indexOf('transaction.set(ref, body)');
+    const manifestWrite = SRC.indexOf('transaction.set(docRef, {');
     assert.ok(partsWrite > -1 && manifestWrite > partsWrite,
-        'part documents must be written before the inline manifest');
+        'part documents must be written before the inline manifest, in the same commit');
     // Reassembly funnels back into the one apply path.
     assert.match(SRC, /applyChunkedRemoteChange/);
     assert.match(SRC, /this\.applyRemoteChange\(key, \{/);

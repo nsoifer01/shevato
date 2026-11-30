@@ -1,0 +1,102 @@
+**Kyoto: January 14-15, 2027**
+
+**Day 1: Temples and Tea**
+
+* Morning at Tōfuku-ji, then a tea ceremony in Gion.
+
+**Day 2: Day trip to Nara**
+
+* Deer park and Tōdai-ji, back to Kyoto for dinner.
+
+```JSON
+{
+    "tripActions": [
+        {
+            "op": "add",
+            "item": {
+                "type": "activity",
+                "title": "Tōfuku-ji",
+                "location": "Kyoto",
+                "startDate": "2027-01-14",
+                "startTime": "09:00",
+                "endTime": "10:30",
+                "mapsQuery": "Tofuku-ji Higashiyama Kyoto",
+                "estCost": 600,
+                "estCostCurrency": "JPY",
+                "details": "Tōfuku-ji is one of Kyoto's five great Zen temples (the Kyoto Gozan). In January the famous Tsūten-kyō bridge has no autumn leaves, so the crowds are thin and the Hōjō gardens are the highlight: Mirei Shigemori's 1939 checkerboard moss garden on the north side is the one to photograph, and the stone garden on the south side shows the Isles of the Immortals in raked gravel. Allow 60 to 90 minutes. Admission is charged separately for the Hōjō gardens and for the Tsūten-kyō bridge and Kaisan-dō; buy the combined ticket at the gate if it is offered. Hours to check: 9:00 to 16:00 from December to March (last entry 15:30); the temple can close for ceremonies, so check the official website the week before. Getting there: JR Nara line or Keihan line to Tōfukuji station, then an 8 minute walk. Tip: the Ryōgin-an sub-temple nearby has three more Shigemori gardens and opens only on certain days, so check before planning around it. 🍵"
+            }
+        },
+        {
+            "op": "add",
+            "item": {
+                "type": "activity",
+                "title": "Tea ceremony at Camellia Garden",
+                "location": "Kyoto",
+                "startDate": "2027-01-14",
+                "startTime": "11:30",
+                "endTime": "12:30",
+                "mapsQuery": "Camellia Garden tea ceremony Kyoto",
+                "estCost": 4000,
+                "estCostCurrency": "JPY",
+                "details": "Book online in advance; English-speaking host."
+            }
+        },
+        {
+            "op": "add",
+            "item": {
+                "type": "transport",
+                "title": "Kyoto to Nara",
+                "startDate": "2027-01-15",
+                "startTime": "08:30",
+                "endTime": "09:20",
+                "estCost": 720,
+                "estCostCurrency": "JPY",
+                "details": "Kintetsu Kyoto line limited express from Kyoto station."
+            }
+        },
+        {
+            "op": "add",
+            "item": {
+                "type": "activity",
+                "title": "Tōdai-ji and Nara Park",
+                "location": "Nara",
+                "startDate": "2027-01-15",
+                "startTime": "09:45",
+                "endTime": "12:30",
+                "mapsQuery": "Todai-ji Nara",
+                "estCost": 800,
+                "estCostCurrency": "JPY"
+            }
+        },
+        {
+            "op": "add",
+            "item": {
+                "type": "transport",
+                "title": "Nara to Kyoto",
+                "startDate": "2027-01-15",
+                "startTime": "15:00",
+                "endTime": "15:50",
+                "estCost": 720,
+                "estCostCurrency": "JPY"
+            }
+        },
+        {
+            "op": "add",
+            "item": {
+                "type": "activity",
+                "meal": "dinner",
+                "title": "Menbakaichidai (Fire Ramen)",
+                "location": "Kyoto",
+                "startDate": "2027-01-15",
+                "startTime": "18:00",
+                "endTime": "19:00",
+                "mapsQuery": "Menbakaichidai Fire Ramen Kyoto",
+                "estCost": 1500,
+                "estCostCurrency": "JPY"
+            }
+        }
+    ]
+}
+```
+
+I hope you have a wonderful time in Kyoto!

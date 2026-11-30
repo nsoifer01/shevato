@@ -47,24 +47,39 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, write: if isRegistered() && request.auth.uid == userId;
 
-      // Recursive rule for all subcollections and documents
-      match /{document=**} {
-        allow read, write: if isRegistered() && request.auth.uid == userId;
+      // SYNC DOCUMENTS (users/{uid}/apps/{namespace}), revision-checked since
+      // 2026-11-30 (PR #697). Every write must advance meta.writeRev by
+      // EXACTLY one. sync-system/storage-sync-robust.js commits inside a
+      // transaction that read the current document, so only a writer that saw
+      // the latest state can produce the next number. A write that did not
+      // read it - a copy of the app from before that change, or a write
+      // replayed from a device's offline queue - is refused here instead of
+      // silently overwriting a newer edit made elsewhere. A document written
+      // before the change has no writeRev and counts as 0.
+      match /apps/{namespace} {
+        allow read, delete: if isRegistered() && request.auth.uid == userId;
+        allow create: if isRegistered() && request.auth.uid == userId
+          && request.resource.data.get('meta', {}).get('writeRev', 0) == 1;
+        allow update: if isRegistered() && request.auth.uid == userId
+          && request.resource.data.get('meta', {}).get('writeRev', 0)
+             == resource.data.get('meta', {}).get('writeRev', 0) + 1;
+
+        // Out-of-line parts of large values: immutable, versioned documents
+        // the manifest names. Writing one never changes what anyone reads.
+        match /chunks/{chunkId} {
+          allow read, write: if isRegistered() && request.auth.uid == userId;
+        }
       }
-    }
 
-    // Alternative: More granular control per namespace. NOTE — this rule
-    // is shadowed by the recursive /users/{userId}/{document=**} match
-    // above; Firestore unions allow rules so the permissive parent
-    // disables the validation here. Kept in sync with the deployed
-    // ruleset so a CLI deploy from this file doesn't drift.
-    match /users/{userId}/apps/{namespace} {
-      allow read: if isRegistered() && request.auth.uid == userId;
-
-      allow write: if isRegistered()
-        && request.auth.uid == userId
-        && request.resource.data.keys().hasAll(['data', 'meta'])
-        && request.resource.data.meta.keys().hasAll(['lastUpdated']);
+      // Everything else under the user's document (Arena's profile lives on
+      // the document itself, above) keeps the owner rule. Spelled out per
+      // collection because a recursive owner rule would also match the sync
+      // documents, and Firestore unions allow rules: the check above would be
+      // shadowed, as a granular rule here once was.
+      match /{collection}/{docId}/{rest=**} {
+        allow read, write: if isRegistered() && request.auth.uid == userId
+          && collection != 'apps';
+      }
     }
 
     // ---------- Trivia Arena ----------

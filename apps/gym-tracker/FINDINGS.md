@@ -1639,6 +1639,14 @@ failure is in, which Gym's, speaking only for Gym, has no need to):
   acknowledges it. A pending conflict notice survives later state changes: the
   old code hid the banner on every state transition it did not recognise, which
   would have swallowed a conflict at the next queue flush.
+- **Download the saved copy (PR #697).** A conflict that kept a recovery copy
+  offers it as a file. The file is made by the engine
+  (`downloadConflictCopies`, reached as `window.__shevatoDownloadConflictCopies`)
+  so this widget and the shared one cannot drift; only the copy THIS conflict
+  wrote is offered (`conflictCopyIds`), never an older copy of the same key.
+  The shared widget gained the standing notice this one already had: its
+  "Back online" flash used to replace a conflict notice, and reconnecting is
+  when conflicts happen.
 - **Desktop shows failure and conflict banners.** CSS hid the banner at >= 768px
   because the pill is the desktop surface, but a conflict has no pill state and a
   failure has a sentence the pill cannot hold, so the media query now exempts

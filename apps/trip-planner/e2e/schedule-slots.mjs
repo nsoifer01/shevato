@@ -261,7 +261,7 @@ async function planAndPaste(s, reply, cards) {
   await clickSel(s, '[data-plan-send]', { settle: 300 });
   await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
   await setValue(s, '#assistPasteBox', reply);
-  await clickSel(s, '#assistPasteParse', { settle: 400 });
+  await clickSel(s, '#assistPasteReview', { settle: 400 });
   if (cards != null) {
     await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length === ${cards}`, { timeout: 15000 });
   }
@@ -496,7 +496,7 @@ export async function run({ base, cdpPort }) {
         if (r && !r.checked) r.click(); return 1})()`);
       await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
       await setValue(s, '#assistPasteBox', NAMED);
-      await clickSel(s, '#assistPasteParse', { settle: 500 });
+      await clickSel(s, '#assistPasteReview', { settle: 500 });
       await sleep(800);
       const titles = await evaluate(s, `[...document.querySelectorAll('#assistMessages .assist-proposal')]
         .map(c => (c.querySelector('.ap-title') || {}).textContent || '')`);

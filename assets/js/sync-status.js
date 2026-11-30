@@ -164,7 +164,12 @@
         bannerEl.style.top = bottom + 'px';
     }
 
-    function showBanner(state, text) {
+    // A conflict notice STANDS until it is dismissed. It used to be replaced
+    // by the next status change - and the most common moment for a conflict
+    // is a device coming back online, whose "Back online" flash then hid it.
+    let standingConflict = null;
+
+    function showBanner(state, text, extra) {
         bannerEl.hidden = false;
         bannerEl.dataset.state = state;
         bannerEl.dataset.fading = 'false';
@@ -179,10 +184,12 @@
         close.addEventListener('click', function () {
             clearTimeout(recoveryTimer);
             recoveryTimer = null;
+            if (state === 'conflict') standingConflict = null;
             bannerEl.hidden = true;
             bannerEl.dataset.fading = 'false';
         });
         bannerEl.appendChild(label);
+        if (extra) bannerEl.appendChild(extra);
         bannerEl.appendChild(close);
         placeBanner();
     }
@@ -206,6 +213,13 @@
             clearTimeout(recoveryTimer);
             recoveryTimer = null;
             showBanner('offline', 'You\u2019re offline, changes saved on this device');
+            return;
+        }
+
+        if (standingConflict) {
+            clearTimeout(recoveryTimer);
+            recoveryTimer = null;
+            paintConflict();
             return;
         }
 
@@ -256,13 +270,39 @@
         recoveryTimer = null;
         const merged = detail && detail.resolution === 'merged';
         const conflicted = merged && detail.conflictedRecordIds && detail.conflictedRecordIds.length;
-        showBanner('conflict', merged
+        // The copy THIS conflict wrote: the newest one for the key, and only
+        // when the conflict wrote one (a clean merge writes none, and the
+        // event's list can still carry an older copy of the same key).
+        const ofKey = (detail && Array.isArray(detail.copies) ? detail.copies : [])
+            .filter(function (c) { return c && c.id && (!detail.key || c.key === detail.key); });
+        const copies = (!merged || conflicted) && ofKey.length ? [ofKey[ofKey.length - 1]] : [];
+        const text = merged
             ? (conflicted
                 ? 'Changes from another session were merged; ' + conflicted
                   + ' item' + (conflicted === 1 ? '' : 's') + ' differed and a copy of yours was saved on this device'
                 : 'Changes from another session were merged in')
-            : 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.');
+            : 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.';
+        standingConflict = { text: text, copies: copies };
+        paintConflict();
     }
+
+    function paintConflict() {
+        const c = standingConflict;
+        let action = null;
+        // The copies live in this browser; the engine hands them over as a
+        // file (downloadConflictCopies). No engine on the page, no button.
+        if (c.copies.length && typeof window.__shevatoDownloadConflictCopies === 'function') {
+            action = document.createElement('button');
+            action.type = 'button';
+            action.className = 'sync-banner__action';
+            action.textContent = 'Download the saved copy';
+            action.addEventListener('click', function () {
+                window.__shevatoDownloadConflictCopies(c.copies.map(function (x) { return x.id; }));
+            });
+        }
+        showBanner('conflict', c.text, action);
+    }
+
 
     /**
      * Record a sync failure and paint it immediately.

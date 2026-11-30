@@ -373,8 +373,9 @@ jobs:
     needs: plan
     if: ${{ !cancelled() && (github.event_name != 'push' || needs.plan.result != 'success' || needs.plan.outputs.run == 'true') }}
     runs-on: ubuntu-24.04
-    # The rules suite, plus a cold firebase-tools download on a cache miss.
-    timeout-minutes: 15
+    # The rules suite, the sync emulator suite (about six minutes), plus a
+    # cold firebase-tools download on a cache miss.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -440,10 +441,16 @@ jobs:
           #                          permissions) and the rules-shard and rules jobs, which
           #                          are the last two in the file. A change elsewhere in it
           #                          (another job) cannot move the outcome (2026-10-17).
-          # The suite drives the rules over the emulator's REST API and loads no
-          # page, so firebase-config.js, firebase-firestore.js and sync-system/
-          # stopped being inputs with the multiplayer e2e (2026-10-17).
-          INPUTS='^(firestore\.rules|firebase\.json|package\.json|\.nvmrc|apps/arena/|\.github/workflows/ci\.yml)'
+          # The sync emulator suite (tests/sync-emulator, PR #697) loads real
+          # pages, so what those pages run is an input too:
+          #   firebase-config.js, firebase-firestore.js, sync-system/*.js|mjs (not its tests),
+          #   assets/js/sync-status.js
+          #                          the engine, the SDK wiring and the conflict notice
+          #   tests/sync-emulator/, tests/browser/cdp.mjs|third-party.mjs|vendor/
+          #                          the suite, its fixtures, the CDP helpers and the SDK mirror
+          #   apps/trip-planner/ index.html, sw.js, js/, css/
+          #                          the app the scenarios drive (its docs and tests are not)
+          INPUTS='^(firestore\.rules|firebase\.json|package\.json|\.nvmrc|apps/arena/|\.github/workflows/ci\.yml|firebase-config\.js|firebase-firestore\.js|sync-system/[^/]+\.m?js$|assets/js/sync-status\.js|tests/sync-emulator/|tests/browser/(cdp|third-party)\.mjs$|tests/browser/vendor/|apps/trip-planner/(index\.html|sw\.js|js/|css/))'
 
           # The workflow's arena part: everything before `jobs:`, then
           # rules-shard to the end of the file. Compared against the merge
@@ -514,6 +521,30 @@ jobs:
           ARENA_RULES_REQUIRE: '1'
         run: npm run test:arena:rules
 
+      - name: Resolve browser
+        if: steps.scope.outputs.run == '1'
+        run: |
+          set -e
+          for c in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$c" >/dev/null 2>&1; then
+              echo "CHROME_BIN=$c" >> "$GITHUB_ENV"
+              echo "Using $c: $("$c" --version)"
+              exit 0
+            fi
+          done
+          echo "::error::INFRASTRUCTURE: no Chrome/Chromium on the runner image." >&2
+          exit 1
+
+      # Real pages, the real sync engine and SDK, against the Auth and
+      # Firestore emulators (tests/sync-emulator/run.mjs). It refuses to run
+      # a page that is not on the emulators; SYNC_EMULATOR_REQUIRE=1 makes an
+      # unavailable emulator a failure instead of a skip.
+      - name: Run the sync emulator suite
+        if: steps.scope.outputs.run == '1'
+        env:
+          SYNC_EMULATOR_REQUIRE: '1'
+        run: npm run test:sync:emulator
+
 
   # The rules suite's verdict, under the name branch protection requires.
   # `if: always()` for the same reason as `browser`: a failed or cancelled
@@ -537,6 +568,6 @@ jobs:
           fi
           echo "rules-shard result: $SHARDS"
           if [ "$SHARDS" != success ]; then
-            echo "::error::the Arena rules suite did not pass ($SHARDS)"
+            echo "::error::the rules suite or the sync emulator suite did not pass ($SHARDS)"
             exit 1
           fi

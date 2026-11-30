@@ -342,7 +342,22 @@ a detached throwaway worktree of the head (up to date with `origin/master`) on
 Node 22 (`.nvmrc`): `npm ci --omit=dev && npm run build:site`, then, with
 `netlify status` showing the account that owns the `shevato` project,
 `netlify deploy --no-build --dir dist --functions netlify/functions --site
-fe5f021f-f41b-4b5a-b553-a03729fe4f6d`. Never `--prod`, and never `--alias`:
+fe5f021f-f41b-4b5a-b553-a03729fe4f6d`. Since 2026-11-29 `build:site` reads
+the Rising Shows build data from the PRIVATE `nsoifer01/rising-shows-data`
+release, and only CI and Netlify hold a token for it
+(`apps/rising-shows/DATA_README.md`, "Where the build data lives"), so on the
+owner's machine put the pinned pair in place first with the owner's own `gh`
+login: download `data-<releaseId>.json.gz` and
+`show-modal-extras-<releaseId>.json.gz` (the id is in
+`apps/rising-shows/data-release.json`) with `gh release download
+rising-shows-data -R nsoifer01/rising-shows-data`, check each `sha256sum`
+against that manifest (a mismatch means stop), and gunzip them to
+`apps/rising-shows/data.json` and `apps/rising-shows/data/show-modal-extras.json`;
+`fetch-data.js` then finds the pair and does not download. Never copy a token
+out of Netlify or GitHub for this, and the files leave with the worktree.
+Skipping the Rising Shows steps instead gives a PARTIAL DEV (no Rising Shows
+show pages), which is only good for checking other apps and must be named as
+partial. Never `--prod`, and never `--alias`:
 measured 2026-09-17, an aliased upload is a `branch-deploy` served with NO
 `x-robots-tag` on pages that say `index, follow`, so it is a crawlable copy of
 the site, while the plain draft permalink is served `x-robots-tag: noindex`.
