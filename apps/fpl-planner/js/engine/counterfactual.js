@@ -76,7 +76,9 @@ export const COUNTERFACTUAL_PARAMS = Object.freeze({
   // the planner itself would search. See `maxRouteTransfers(ctx)`.
   maxRouteTransfers: 2,
   // Routes of three moves and more are grown from the best this many routes
-  // of the depth below, by the same additive proxy as the two-move routes.
+  // of the depth below, by the same additive proxy as the two-move routes,
+  // and (when no two-move route exists) from this many partial routes, those
+  // missing the least money (`fundingPairs`).
   routeBeamWidth: 4,
   // Routes of each depth from three up that get an exact evaluation.
   deepRouteShortlist: 4,
@@ -623,6 +625,26 @@ function unavailableBlocker(ctx) {
   );
 }
 
+// No route found and none ruled out (2026-11-30, ledger 55): said as exactly
+// that, never as "cannot fit".
+function notEstablished(ctx, blockers, k) {
+  const headline = `No route containing ${ctx.name} was found within ${k} transfers, and one is not ruled out.`;
+  return {
+    playerId: ctx.playerId,
+    name: ctx.name,
+    mode: 'transfer',
+    verdict: 'unknown',
+    headline,
+    rows: [],
+    reasons: [],
+    result: null,
+    blockers,
+    alternatives: [],
+    deltaHorizon: null,
+    text: `${headline} ${blockers.map(b => b.text).join(' ')}`,
+  };
+}
+
 function impossible(ctx, blockers, { mode }) {
   return {
     playerId: ctx.playerId,
@@ -987,7 +1009,6 @@ function enumerateRoutes(ctx) {
   const held = new Set(ids);
   const target = ctx.target;
   const routes = [];
-  let bestShortfall = Infinity;
   let clubBlocked = false;
 
   const sameClubHeld = ids.filter(id => {
@@ -1000,11 +1021,7 @@ function enumerateRoutes(ctx) {
     const outPlayer = ctx.gameState.players.get(outId);
     if (!outPlayer || outPlayer.position !== target.position) continue;
     const funds = bank + (selling.get(outId) || 0);
-    const shortfall = target.nowCost - funds;
-    if (shortfall > 0) {
-      bestShortfall = Math.min(bestShortfall, shortfall);
-      continue;
-    }
+    if (target.nowCost > funds) continue;
     const squad = ids.filter(id => id !== outId).concat(ctx.playerId);
     if (!legalSquad(ctx, squad)) {
       if (clubRoomNeeded) clubBlocked = true;
@@ -1024,10 +1041,7 @@ function enumerateRoutes(ctx) {
       const b = ctx.gameState.players.get(outB);
       if (!b) continue;
       const funds = bank + (selling.get(outA) || 0) + (selling.get(outB) || 0);
-      if (funds < target.nowCost) {
-        bestShortfall = Math.min(bestShortfall, target.nowCost - funds);
-        continue;
-      }
+      if (funds < target.nowCost) continue;
       const exclude = new Set([...held, ctx.playerId]);
       for (const cand of replacementPool(ctx, b.position, exclude, funds - target.nowCost)) {
         const squad = ids.filter(id => id !== outA && id !== outB).concat(ctx.playerId, cand.id);
@@ -1052,15 +1066,38 @@ function enumerateRoutes(ctx) {
   const byProxy = (a, b) => b.proxy - a.proxy || routeKey(a).localeCompare(routeKey(b));
   routes.push(...proxies.slice(0, COUNTERFACTUAL_PARAMS.exactRouteShortlist));
 
+  // FUNDING ROUTES (2026-11-30, ledger 55). The depths below grow only from
+  // LEGAL two-move routes, so a player that only a third, fourth or fifth sale
+  // can pay for was never reached: no pair funded him, the frontier stayed
+  // empty, and the answer said he "cannot be fitted into any legal squad"
+  // while the manager's own free transfers could fit him (Haaland at 15.7m for
+  // the owner's GW13 squad: three sales, 0.0m left). So when no two-move route
+  // exists, the search also carries PARTIAL routes: a sale in his position
+  // plus sales that do not pay for him yet, each refilled with the cheapest
+  // player the club limit allows (the most money that sale can free), ranked
+  // by the money still missing. Each depth sells one more player; a partial
+  // the new sale pays for is completed with the best replacements the money
+  // buys (`replacementPool`, as every route), and the next depth may upgrade
+  // it as above. Same beam, shortlist and scorer, and nothing runs when a
+  // two-move route exists, so every answer a pair already reaches is unchanged.
+  const depthMax = maxRouteTransfers(ctx);
+  const funding = proxies.length || depthMax < 3 ? { partials: [], complete: [] } : fundingPairs(ctx, { ids, selling, bank, held });
+  funding.complete.sort(byProxy);
+  routes.push(...funding.complete.slice(0, COUNTERFACTUAL_PARAMS.exactRouteShortlist));
+  let partials = funding.partials;
+  // Routes the funding search built or grew, kept apart so every other
+  // route object keeps the shape it always had.
+  const fundingRoutes = new WeakSet(funding.complete);
+
   // Three moves and more, as deep as the planner searches: each depth grows
   // the best routes of the one below by one more upgrade, on the same proxy.
   // A free transfer the manager holds is a move the planner would make, so a
   // route that needs it to fit him in, or to spend the money he frees, is a
   // fair answer to "why not him?".
-  const depthMax = maxRouteTransfers(ctx);
-  let frontier = proxies;
-  const seenRoutes = new Set(proxies.map(routeKey));
-  for (let depth = 3; depth <= depthMax && frontier.length; depth++) {
+  let frontier = proxies.length ? proxies : funding.complete;
+  const seenRoutes = new Set(proxies.concat(funding.complete).map(routeKey));
+  const seenPartials = new Set(partials.map(routeKey));
+  for (let depth = 3; depth <= depthMax && (frontier.length || partials.length); depth++) {
     const next = [];
     for (const r of frontier.slice(0, COUNTERFACTUAL_PARAMS.routeBeamWidth)) {
       const inSquad = new Set([...held, ...r.in]);
@@ -1083,16 +1120,174 @@ function enumerateRoutes(ctx) {
           const key = routeKey(route);
           if (seenRoutes.has(key)) continue;
           seenRoutes.add(key);
+          if (fundingRoutes.has(r)) fundingRoutes.add(route);
           next.push(route);
         }
+      }
+    }
+    const nextPartials = [];
+    for (const r of partials.slice(0, COUNTERFACTUAL_PARAMS.routeBeamWidth)) {
+      const inSquad = new Set([...held, ...r.in]);
+      for (const outId of ids) {
+        if (r.out.includes(outId)) continue;
+        const p = ctx.gameState.players.get(outId);
+        if (!p) continue;
+        const funds = r.bank + (selling.get(outId) || 0);
+        const rest = r.squad.filter(id => id !== outId);
+        // This sale pays for him: complete the route with what the money buys.
+        for (const cand of replacementPool(ctx, p.position, inSquad, funds)) {
+          const squad = rest.concat(cand.id);
+          if (!legalSquad(ctx, squad)) {
+            if (clubRoomNeeded) clubBlocked = true;
+            continue;
+          }
+          const route = {
+            transfers: depth,
+            out: r.out.concat(outId),
+            in: r.in.concat(cand.id),
+            squad,
+            bank: funds - cand.nowCost,
+            proxy: r.proxy + horizonXp(ctx, cand.id) - horizonXp(ctx, outId),
+          };
+          const key = routeKey(route);
+          if (seenRoutes.has(key)) continue;
+          seenRoutes.add(key);
+          fundingRoutes.add(route);
+          next.push(route);
+        }
+        // Still short after the cheapest refill: carry it one sale deeper.
+        if (depth === depthMax) continue;
+        const filler = cheapestFiller(ctx, p.position, rest, inSquad);
+        if (!filler || filler.nowCost >= (selling.get(outId) || 0) || funds - filler.nowCost >= 0) continue;
+        const partial = {
+          transfers: depth,
+          out: r.out.concat(outId),
+          in: r.in.concat(filler.id),
+          squad: rest.concat(filler.id),
+          bank: funds - filler.nowCost,
+          proxy: r.proxy + horizonXp(ctx, filler.id) - horizonXp(ctx, outId),
+        };
+        const key = routeKey(partial);
+        if (seenPartials.has(key)) continue;
+        seenPartials.add(key);
+        nextPartials.push(partial);
       }
     }
     next.sort(byProxy);
     routes.push(...next.slice(0, COUNTERFACTUAL_PARAMS.deepRouteShortlist));
     frontier = next;
+    partials = nextPartials.sort(byMoney);
   }
 
-  return { routes, bestShortfall, clubBlocked, sameClubHeld };
+  const fundingKeys = new Set(routes.filter(r => fundingRoutes.has(r)).map(r => squadKey(r.squad)));
+  return { routes, clubBlocked, sameClubHeld, fundingKeys };
+}
+
+// Partial routes rank by the money they still miss, least first.
+const byMoney = (a, b) => b.bank - a.bank || routeKey(a).localeCompare(routeKey(b));
+
+// Buyable players of one position, cheapest first (ties: higher projection),
+// excluding the held squad and the player asked about. Built once per question.
+function byPrice(ctx, position) {
+  if (!ctx.byPrice) {
+    ctx.byPrice = new Map();
+    const held = new Set(heldIdsOf(ctx));
+    for (const p of ctx.gameState.players.values()) {
+      if (held.has(p.id) || p.id === ctx.playerId || UNBUYABLE_STATUSES.has(p.status)) continue;
+      if (!ctx.byPrice.has(p.position)) ctx.byPrice.set(p.position, []);
+      ctx.byPrice.get(p.position).push(p);
+    }
+    for (const list of ctx.byPrice.values()) {
+      list.sort((a, b) => a.nowCost - b.nowCost || horizonXp(ctx, b.id) - horizonXp(ctx, a.id) || a.id - b.id);
+    }
+  }
+  return ctx.byPrice.get(position) || [];
+}
+
+// The cheapest player for a slot that keeps his club inside the limit in
+// `squad` (the squad without the slot), or null.
+function cheapestFiller(ctx, position, squad, exclude) {
+  const clubs = new Map();
+  for (const id of squad) {
+    const t = ctx.gameState.players.get(id).teamId;
+    clubs.set(t, (clubs.get(t) || 0) + 1);
+  }
+  for (const p of byPrice(ctx, position)) {
+    if (exclude.has(p.id) || squad.includes(p.id)) continue;
+    if ((clubs.get(p.teamId) || 0) + 1 > ctx.rules.clubLimit) continue;
+    return p;
+  }
+  return null;
+}
+
+// The two-move seeds of the funding search: a sale in his position plus one
+// more, the second slot refilled with its cheapest legal player. A pair that
+// then pays for him and is legal is a two-move route the replacement pool's
+// value cut did not reach (`complete`); one still short is a partial.
+function fundingPairs(ctx, { ids, selling, bank, held }) {
+  const target = ctx.target;
+  const exclude = new Set([...held, ctx.playerId]);
+  const partials = [];
+  const complete = [];
+  for (const outA of ids) {
+    const a = ctx.gameState.players.get(outA);
+    if (!a || a.position !== target.position) continue;
+    for (const outB of ids) {
+      if (outB === outA) continue;
+      const b = ctx.gameState.players.get(outB);
+      if (!b) continue;
+      const rest = ids.filter(id => id !== outA && id !== outB).concat(ctx.playerId);
+      const filler = cheapestFiller(ctx, b.position, rest, exclude);
+      if (!filler || filler.nowCost >= (selling.get(outB) || 0)) continue;
+      const route = {
+        transfers: 2,
+        out: [outA, outB],
+        in: [ctx.playerId, filler.id],
+        squad: rest.concat(filler.id),
+        bank: bank + (selling.get(outA) || 0) + (selling.get(outB) || 0) - target.nowCost - filler.nowCost,
+        proxy: (horizonXp(ctx, ctx.playerId) - horizonXp(ctx, outA)) + (horizonXp(ctx, filler.id) - horizonXp(ctx, outB)),
+      };
+      if (route.bank < 0) partials.push(route);
+      else if (legalSquad(ctx, route.squad)) complete.push(route);
+    }
+  }
+  return { partials: partials.sort(byMoney), complete };
+}
+
+// THE PROOF BEHIND "CANNOT FIT" (2026-11-30, ledger 55). An upper bound on the
+// money any route of at most `k` moves can leave after buying him: a sale in
+// his position, plus the k - 1 other sales that free the most, each refilled
+// by the cheapest player of that position anywhere in the game. It ignores
+// club limits on the refills and lets one cheap player fill several slots, so
+// no real route can leave more; below zero is therefore a proof that money
+// rules him out within k moves. `clubMoney` is the same bound when his club is
+// already full: the sales must then include enough of his club mates (a sale
+// in his position counts when it is one) to make room.
+function affordabilityBound(ctx, k) {
+  const { ids, selling, bank } = heldState(ctx);
+  const target = ctx.target;
+  const players = ctx.gameState.players;
+  const cheapest = pos => (byPrice(ctx, pos)[0] || { nowCost: Infinity }).nowCost;
+  const isMate = id => players.get(id).teamId === target.teamId;
+  const need = Math.max(0, ids.filter(isMate).length + 1 - ctx.rules.clubLimit);
+  const sum = xs => xs.reduce((s, x) => s + x, 0);
+  let money = -Infinity;
+  let clubMoney = -Infinity;
+  for (const a of ids) {
+    if (players.get(a).position !== target.position) continue;
+    const base = bank + (selling.get(a) || 0) - target.nowCost;
+    const head = ids.filter(id => id !== a)
+      .map(id => ({ id, h: (selling.get(id) || 0) - cheapest(players.get(id).position) }))
+      .sort((x, y) => y.h - x.h);
+    money = Math.max(money, base + sum(head.filter(x => x.h > 0).slice(0, k - 1).map(x => x.h)));
+    const still = Math.max(0, need - (isMate(a) ? 1 : 0));
+    if (still > k - 1) continue;
+    const forced = head.filter(x => isMate(x.id)).slice(0, still);
+    const forcedIds = new Set(forced.map(x => x.id));
+    const extra = head.filter(x => !forcedIds.has(x.id) && x.h > 0).slice(0, k - 1 - still);
+    clubMoney = Math.max(clubMoney, base + sum(forced.map(x => x.h)) + sum(extra.map(x => x.h)));
+  }
+  return { money, clubMoney };
 }
 
 /* ------------------------------------------- in season: one scorer for all */
@@ -1740,7 +1935,7 @@ function overallComparison(ctx, rec, d) {
     seen.add(key);
     candidates.push(s);
   };
-  const { routes, bestShortfall, clubBlocked, sameClubHeld } = enumerateRoutes(ctx);
+  const { routes, clubBlocked, sameClubHeld, fundingKeys } = enumerateRoutes(ctx);
   for (const r of routes) add(scenarioOf(ctx, { transfersOut: r.out, transfersIn: r.in }));
   if (d && d.available) add(d.alt);
   if (ctx.plan.chip === 'wildcard' || ctx.plan.chip === 'freehit') {
@@ -1748,7 +1943,7 @@ function overallComparison(ctx, rec, d) {
     add(chipRebuild(ctx, seeds.map(c => c.squad)));
   }
   candidates.sort((a, b) => b.points - a.points || a.transfers - b.transfers);
-  if (!candidates.length) return { best: null, candidates, bestShortfall, clubBlocked, sameClubHeld };
+  if (!candidates.length) return { best: null, candidates, clubBlocked, sameClubHeld };
 
   const best = candidates[0];
   const sameAsDirect = !!(d && d.available && squadKey(best.squad) === squadKey(d.alt.squad));
@@ -1766,6 +1961,9 @@ function overallComparison(ctx, rec, d) {
     best,
     candidates,
     sameAsDirect,
+    // Built by the funding search: the best route FOUND, not shown to be the
+    // best route there is, and the answer says so.
+    fromFunding: fundingKeys.has(squadKey(best.squad)),
     applesToApples,
     onlyInBest,
     onlyInRec,
@@ -1798,6 +1996,14 @@ function overallReasons(ctx, rec, o) {
     out.push({
       code: 'overall_route',
       text: `There is no like-for-like swap, so the comparison is between whole routes: ${movesText(ctx, best)} against ${movesText(ctx, rec)}.`,
+      value: null,
+      unit: 'text',
+    });
+  }
+  if (o.fromFunding) {
+    out.push({
+      code: 'funding_route',
+      text: `No route of one or two transfers pays for ${ctx.name}, so this one was built by selling the players who free the most money. It is the best route found, not shown to be the best there is.`,
       value: null,
       unit: 'text',
     });
@@ -1848,29 +2054,36 @@ function transferAnswer(ctx) {
   const o = rec.scored ? overallComparison(ctx, rec, d) : { best: null };
 
   if (!o.best) {
+    // No route was found. "Cannot fit" is said only when the bound PROVES it
+    // (affordabilityBound); a route the search did not find is not a rule of
+    // the game, so otherwise the answer says it is not established.
+    const k = maxRouteTransfers(ctx);
+    const bound = affordabilityBound(ctx, k);
     const blockers = d && d.blockers.length ? d.blockers.slice() : [];
-    if (o.clubBlocked || (o.sameClubHeld && o.sameClubHeld.length >= ctx.rules.clubLimit)) {
+    if (bound.money >= 0 && bound.clubMoney >= 0) {
+      blockers.push(reason(
+        'search_limit',
+        `On money alone a route of up to {v} transfers could pay for him, but none of the routes the search tried is legal, so this is not a rule of the game.`,
+        k,
+        'count',
+      ));
+      return notEstablished(ctx, blockers, k);
+    }
+    const sameClub = (o.sameClubHeld || []).length;
+    if (o.clubBlocked || sameClub >= ctx.rules.clubLimit) {
       blockers.push(reason(
         'club_limit',
-        `You already hold {v} players from ${clubOf(ctx.gameState, ctx.playerId)}, which is the limit, and no legal move inside ${maxRouteTransfers(ctx)} transfers frees a place.`,
-        o.sameClubHeld.length,
+        `You already hold {v} players from ${clubOf(ctx.gameState, ctx.playerId)}, which is the limit, and no legal move inside ${k} transfers frees a place.`,
+        sameClub,
         'count',
       ));
     }
-    if (Number.isFinite(o.bestShortfall)) {
+    if (bound.money < 0) {
       blockers.push(reason(
         'budget',
-        `Buying ${ctx.name} needs another {v}, even after selling the two players who raise the most.`,
-        o.bestShortfall,
+        `Within ${k} transfers he cannot be afforded: selling the players who free the most money and refilling each place with the cheapest player in the game still leaves at least {v} short.`,
+        -bound.money,
         'tenths',
-      ));
-    }
-    if (!blockers.length) {
-      blockers.push(reason(
-        'squad',
-        `No legal squad inside {v} transfers ends the gameweek holding him.`,
-        maxRouteTransfers(ctx),
-        'count',
       ));
     }
     return impossible(ctx, blockers, { mode: 'transfer' });
@@ -1900,7 +2113,7 @@ function transferAnswer(ctx) {
 
   const rows = [
     row('baseline_total', 'Recommended plan', `${recSummary.text}: ${fmt(rec.points)} xP over ${ctx.horizon} ${ctx.horizon === 1 ? 'gameweek' : 'gameweeks'}, ${recSummary.costText}`, rec.points),
-    row('alternative_total', `Best plan containing ${ctx.name}`, `${bestSummary.text}: ${fmt(best.points)} xP, ${bestSummary.costText}`, best.points),
+    row('alternative_total', `${o.fromFunding ? 'Best route found' : 'Best plan'} containing ${ctx.name}`, `${bestSummary.text}: ${fmt(best.points)} xP, ${bestSummary.costText}`, best.points),
     row('route', 'Its route', `${best.transfers} ${best.transfers === 1 ? 'transfer' : 'transfers'}, ${bestSummary.text}`, best.transfers, 'count'),
   ];
   if ((ctx.plan.transfersOut || []).length) {
