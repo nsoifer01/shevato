@@ -968,13 +968,25 @@ number in the model):
   him, shown as a two-column table of the two players and the two squads; and
   **(B) the best overall plan containing him** (routes as deep as the planner
   searches for the free transfers held, up to five, plus the direct swap), with its full route, a "like for like?" line, and the gap split
-  into "the player swap" and "its other moves". Every scenario is scored by the
+  into "the player swap" and "its other moves". When no route of two moves
+  exists (a player only three or more sales pay for, such as Haaland for a
+  squad with 0.1m in the bank), the routes are also grown from partial ones:
+  sales refilled with the cheapest player the club limit allows until one more
+  sale pays for him, then completed with the best replacement the money buys.
+  Such a route is labelled "Best route found containing him", with a line
+  saying it is the best found and not shown to be the best there is.
+  Every scenario is scored by the
   planner's own `scoreCandidate` under the options the plan was built with
   (`bundle.planOptions`), so hits, chip points and the rolled-transfer value are
   counted once, and the verdict follows the planner's rule, including the risk
   profile's hit margin. "Cannot fit" is only ever a claim about the game
   (unavailable, budget-impossible, club limit, unfillable position), never about
-  the search. Answers carry a `basis` (`js/engine/plan-basis.js`) and the worker
+  the search: when no route is found, it is said only if an upper bound on
+  the money any route of the searched depth can leave (the sales that free the
+  most, each refilled by the cheapest player of its position) is below zero,
+  and the shortfall stated is that bound's, so never more than the real one.
+  Otherwise the verdict is "Unknown": no route was found within that many
+  transfers, and one is not ruled out. Answers carry a `basis` (`js/engine/plan-basis.js`) and the worker
   holds plans per role (`plan`, `scenario`), so an answer is only ever shown
   under the plan it was computed against. Under a Bench Boost or Triple Captain
   plan each scenario is credited with the chip's NET value only when the chip's
@@ -1269,7 +1281,7 @@ prevention: the defect ledger"; the rules are in the repository `CLAUDE.md`):
   shipped dashboard code in worker threads; the surfaces must agree with the
   numbers and each other, and a copy lint runs over every rendered line.
 - `scripts/mutation-check.mjs` (`npm run test:mutation:fpl`, and weekly in
-  `scheduled.yml`, in four shards): breaks 61 critical rules one at a time in a
+  `scheduled.yml`, in four shards): breaks 92 critical rules one at a time in a
   temporary copy and requires the mapped tests to fail, after those tests pass
   on the unmutated copy; `--shard i/n` runs one share, and each kill names the
   test that made it. `tests/mutation-check.test.mjs` keeps the table in step

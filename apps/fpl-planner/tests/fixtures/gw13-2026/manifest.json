@@ -1,0 +1,12 @@
+{
+  "source": "public FPL API, 2026-11-30 (before the GW13 deadline 2026-12-01T18:30Z)",
+  "derivedBy": "scripts/derive-gw7-fixtures.mjs",
+  "pool": 675,
+  "sha256": {
+    "bootstrap": "9001815621e3ccd573b9cca5d0c72e514059c279de9bb18e5d836d6125794aae",
+    "fixtures": "42647c6e6e99f636eba62838342730f9e8549f11ca249ab6db90bfe17240f853"
+  },
+  "entries": [
+    "owner"
+  ]
+}
