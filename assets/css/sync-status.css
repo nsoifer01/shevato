@@ -101,6 +101,24 @@
     outline: 2px solid #fff;
     outline-offset: 1px;
 }
+/* The one action a conflict notice offers: the saved copy, as a file. */
+.sync-banner__action {
+    flex: none;
+    min-height: 28px;
+    padding: 4px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    border-radius: 999px;
+    background: transparent;
+    color: #fff !important; /* main.css paints button text #555 !important; pin ours */
+    font: inherit;
+    cursor: pointer;
+}
+.sync-banner__action:hover,
+.sync-banner__action:focus-visible {
+    background: rgba(255, 255, 255, 0.2);
+    outline: 2px solid #fff;
+    outline-offset: 1px;
+}
 @media (prefers-reduced-motion: reduce) {
     .sync-status-pill, .sync-banner { transition: none; }
 }

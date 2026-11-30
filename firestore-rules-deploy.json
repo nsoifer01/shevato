@@ -1,10 +1,10 @@
 {
   "comment": "Firestore rules are NOT deployed by CI, by a Netlify build, or by merging a PR. This file is the repo's record of what has actually been released, so the gap between the two cannot be held silently. tests/static/firestore-rules-deploy.test.mjs enforces it; scripts/firestore-rules-status.mjs prints and updates it.",
-  "digest": "750c9d13e71e1e12fa51c29f3c28c530bcd936cbf1d96ca96fbbf308b23717bb",
+  "digest": "cbb2228169862cd64dfaa7120d230e66dbf3ce26696b8683ed6f3a2a99dec5b7",
   "lastConfirmedDeploy": {
     "digest": "750c9d13e71e1e12fa51c29f3c28c530bcd936cbf1d96ca96fbbf308b23717bb",
     "on": "2026-09-16",
     "how": "npx -y firebase-tools@15.27.0 deploy --only firestore:rules --project shevato-site"
   },
-  "awaitingDeploy": null
+  "awaitingDeploy": "PR #697 (2026-11-30): users/{uid}/apps/{namespace} now requires every write to advance meta.writeRev by exactly one, so a copy of the app from before PR #697, or a write replayed from an offline queue, is refused instead of silently overwriting a newer edit. Deploy ONLY AFTER the PR #697 client is live on shevato.com (deploying it first would block every current client). Until it is deployed, revision checking protects writes between up-to-date clients only."
 }

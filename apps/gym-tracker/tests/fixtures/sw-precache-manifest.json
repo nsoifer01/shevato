@@ -1,10 +1,10 @@
 {
-  "cacheVersion": "1.16.5",
+  "cacheVersion": "1.16.6",
   "files": {
     "./": "9b9b42e10bbdbd2e",
     "./manifest.webmanifest": "6c315a53fd6b2577",
     "./offline/index.html": "b76ee50b6ff0b8b5",
-    "./css/gym-tracker.css": "308648aa6603d20f",
+    "./css/gym-tracker.css": "466fb42d31c9cc5f",
     "./css/refresh.css": "d760b2a08a39ce43",
     "./data/exercises-db.js": "c1f1c8a6d7b50754",
     "./data/exercises-db.json": "add8daa820e058e3",
@@ -37,7 +37,7 @@
     "./js/utils/rest-cues.js": "98872a94853f22d7",
     "./js/utils/session-merge.js": "fabc568b0242d564",
     "./js/utils/paginator.js": "81446f236c15b20b",
-    "./js/utils/sync-status.js": "0445011e3b029830",
+    "./js/utils/sync-status.js": "73c68cb9b3d46386",
     "./js/utils/active-workout.js": "3dacfac7189e065c",
     "./js/utils/data-migrations.js": "cb40ba6ff898cd04",
     "./js/utils/exercise-search.js": "bddaca3253bb9789",

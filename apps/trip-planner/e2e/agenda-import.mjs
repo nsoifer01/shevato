@@ -1,0 +1,363 @@
+// Trip Planner E2E: a whole pasted agenda through "Add the AI's reply".
+//
+// The real browser workflow, end to end: open the assistant from a day card,
+// paste a reply into "Bring the reply back" (CDP Input.insertText, the same
+// path a paste takes), read the summary, press "Add the AI's reply" ONCE, and
+// read localStorage back. Seeded with the sanitized 60-item Japan + Thailand
+// export, so "protected items unchanged" is a byte comparison of every stored
+// item before and after. Counts come from the fixtures (10 Kyoto items on
+// 2027-01-14, 9 on 2027-01-15), not from the app.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import {
+  recorder, openApp, readDb, tpErrors, closePage, evaluate, evalAsync, waitForExpr, clickSel,
+  switchView, toastText, sleep,
+} from './helpers.mjs';
+
+const FIX = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
+const EXPORT = JSON.parse(readFileSync(path.join(FIX, 'synthetic-40-day-trip.json'), 'utf8'));
+const KYOTO = readFileSync(path.join(FIX, 'acceptance', 'kyoto-2027-10-21-22-reply.txt'), 'utf8');
+const KYOTO_COUNT = 19;
+const TIER_KEY = 'trip-planner:assist:tier';
+
+const seedDb = (extra = []) => {
+  const trip = structuredClone(EXPORT.trip);
+  trip.items.push(...extra);
+  return { version: 1, activeTripId: trip.id, trips: [trip] };
+};
+
+async function openCopyTier(s, fromDay) {
+  if (fromDay) {
+    await switchView(s, 'days');
+    await clickSel(s, `#daysList .day-card[data-date="${fromDay}"] [data-act="ask-day"]`, { settle: 600 });
+  } else {
+    await clickSel(s, '#assistBtn', { settle: 600 });
+  }
+  await waitForExpr(s, `!!document.querySelector('#assistTierGroup')`, { timeout: 8000 });
+  await evaluate(s, `(()=>{const r=document.querySelector('#assistTierGroup input[value="copy"]');
+    if (r && !r.checked) r.click(); return 1})()`);
+  await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 8000 });
+}
+
+// A real paste: focus the box and insert the text the way the clipboard does.
+async function paste(s, text) {
+  // empty the box first and wait for the summary to clear, so the one read
+  // below can only be the summary of THIS paste
+  await evaluate(s, `(()=>{const b=document.querySelector('#assistPasteBox'); b.value='';
+    b.dispatchEvent(new Event('input',{bubbles:true})); b.focus(); return 1})()`);
+  await waitForExpr(s, `document.querySelector('#assistPasteSummary').hidden`, { timeout: 5000 });
+  await s.send('Input.insertText', { text });
+  await waitForExpr(s, `!document.querySelector('#assistPasteSummary').hidden`, { timeout: 5000 });
+}
+
+const summaryText = (s) => evaluate(s, `(document.querySelector('#assistPasteSummary')||{}).textContent||''`);
+const itemsOf = async (s) => ((await readDb(s)) || { trips: [{ items: [] }] }).trips[0].items;
+
+export async function run({ base, cdpPort }) {
+  const R = [];
+  const t = recorder(R);
+
+  const withPage = async (label, opts, fn) => {
+    let s = null;
+    try {
+      s = await openApp(cdpPort, base, opts);
+      await fn(s);
+      await t(`${label}: no page errors`, tpErrors(s).length === 0, tpErrors(s).slice(0, 2).join(' | '), s);
+    } catch (e) {
+      await t(`${label}: block ran`, false, String(e && e.message).slice(0, 200), s);
+    } finally {
+      if (s) try { await closePage(cdpPort, s); } catch { /* gone */ }
+    }
+  };
+
+  /* ===== 1. Kyoto Jan 14-15 from a different day's card: one press, all items, nothing else touched ===== */
+  await withPage('kyoto', { db: seedDb(), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const before = await itemsOf(s);
+    await t('kyoto: seeded with the 60-item export', before.length === 60, String(before.length), s);
+    await openCopyTier(s, '2027-01-02');
+    await paste(s, KYOTO);
+    const sum = await summaryText(s);
+    await t('kyoto: summary counts 19 items across 2 days, Jan 14 to Jan 15',
+      /19 items in the JSON, across 2 days \(Jan 14, 2027 to Jan 15, 2027\)/.test(sum), sum.slice(0, 300), s);
+    await t('kyoto: summary says 19 new, 0 duplicates, 0 conflicts, 0 invalid, and predicts 79 items',
+      /19 new items to add/.test(sum) && /0 exact duplicates skipped/.test(sum) && /0 conflicts/.test(sum) && /0 invalid/.test(sum) && /the trip goes from 60 items to 79 items/.test(sum), sum.slice(0, 400), s);
+    await clickSel(s, '#assistPasteParse', { settle: 700 });
+    const after = await itemsOf(s);
+    await t('kyoto: one press stored all 19', after.length === 60 + KYOTO_COUNT, String(after.length), s);
+    const was = new Map(before.map((it) => [it.id, JSON.stringify(it)]));
+    const changed = before.filter((it) => JSON.stringify(after.find((x) => x.id === it.id)) !== was.get(it.id)).map((it) => it.title);
+    await t('kyoto: every existing item (stays, flights, transport, confirmations) is byte-identical', changed.length === 0, changed.join(', '), s);
+    const added = after.filter((it) => !was.has(it.id));
+    const on14 = added.filter((it) => it.startDate === '2027-01-14').length;
+    const on15 = added.filter((it) => it.startDate === '2027-01-15').length;
+    await t('kyoto: 10 on Jan 14 and 9 on Jan 15, none on the day the panel was opened from',
+      on14 === 10 && on15 === 9 && !added.some((it) => it.startDate === '2027-01-02'), `${on14}/${on15}`, s);
+    const db = await readDb(s);
+    await t('kyoto: trip name, currency, budget and visa list unchanged',
+      db.trips[0].name === EXPORT.trip.name && db.trips[0].currency === EXPORT.trip.currency
+      && db.trips[0].budget === EXPORT.trip.budget && JSON.stringify(db.trips[0].visaExtras) === JSON.stringify(EXPORT.trip.visaExtras), '', s);
+    const toast = await toastText(s);
+    await t('kyoto: the toast reports what was added', /Added 19 items across 2 days/.test(toast), toast, s);
+
+    // the Days view draws them on their own dates
+    await evaluate(s, `document.querySelector('#assistCloseBtn').click(), 1`);
+    await switchView(s, 'days');
+    const rows = await evaluate(s, `(()=>{const c=d=>document.querySelector('#daysList .day-card[data-date="'+d+'"]');
+      const t=d=>(c(d)||{}).textContent||''; return {a:t('2027-01-14'), b:t('2027-01-15')}})()`);
+    await t('kyoto: Days view shows Fushimi Inari on Jan 14 and Kinkaku-ji on Jan 15',
+      /Fushimi Inari Taisha/.test(rows.a) && /Kinkaku-ji/.test(rows.b) && !/Kinkaku-ji/.test(rows.a), '', s);
+
+    // undo is one step for the whole import, redo brings it all back
+    await clickSel(s, '#undoBtn', { settle: 600 });
+    const undone = await itemsOf(s);
+    await t('kyoto: ONE undo removes all 19 and restores the exact original', JSON.stringify(undone) === JSON.stringify(before), String(undone.length), s);
+    await clickSel(s, '#redoBtn', { settle: 600 });
+    await t('kyoto: redo brings all 19 back', (await itemsOf(s)).length === 79, '', s);
+
+    // persistence across a real reload
+    await evaluate(s, 'location.reload(), 1');
+    await sleep(1500, 'reload');
+    await waitForExpr(s, `!!window.__TP_BUILD`, { timeout: 10000 });
+    await t('kyoto: after a reload all 79 items are still stored', (await itemsOf(s)).length === 79, '', s);
+
+    // the same reply again adds nothing
+    await openCopyTier(s, null);
+    await paste(s, KYOTO);
+    const again = await summaryText(s);
+    await t('kyoto: pasting it again reads as 19 duplicates, 0 new', /0 new items to add/.test(again) && /19 exact duplicates skipped/.test(again), again.slice(0, 300), s);
+    await clickSel(s, '#assistPasteParse', { settle: 600 });
+    await t('kyoto: and pressing Add changes nothing', (await itemsOf(s)).length === 79, '', s);
+
+  });
+
+  /* ===== 1b. "Review one by one" is still the old card flow ===== */
+  await withPage('review', { db: seedDb(), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const before = JSON.stringify(await readDb(s));
+    await openCopyTier(s, null);
+    await paste(s, KYOTO);
+    await clickSel(s, '#assistPasteReview', { settle: 800 });
+    const cards = await evaluate(s, `document.querySelectorAll('#assistMessages .assist-proposal').length`);
+    await t('review: the reply opens as review cards', cards > 0, String(cards), s);
+    await t('review: nothing is stored until a card is accepted', JSON.stringify(await readDb(s)) === before, '', s);
+  });
+
+  /* ===== 2. Replace unbooked agenda: only eligible targeted items go ===== */
+  const plans = [
+    { id: 'old-1', type: 'activity', title: 'Old lunch idea', location: 'Kyoto', startDate: '2027-01-14', startTime: '12:00', endDate: '', endTime: '', status: 'to-book', cost: null, costNote: '', details: '', createdAt: '2026-11-01T00:00:00.000Z' },
+    { id: 'old-2', type: 'note', title: 'Maybe rest', location: '', startDate: '2027-01-15', startTime: '', endDate: '', endTime: '', status: 'decide', cost: null, costNote: '', details: '', createdAt: '2026-11-01T00:00:00.000Z' },
+    { id: 'show', type: 'activity', title: 'Booked kabuki seats', location: 'Kyoto', startDate: '2027-01-14', startTime: '20:00', endDate: '', endTime: '', status: 'booked', cost: 9000, costCurrency: 'JPY', confirmation: 'TESTCONF9', costNote: '', details: '', createdAt: '2026-11-01T00:00:00.000Z' },
+  ];
+  await withPage('replace', { db: seedDb(plans), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const before = await itemsOf(s);
+    await openCopyTier(s, null);
+    await paste(s, KYOTO);
+    await clickSel(s, '#assistPasteSummary input[name="agendaMode"][value="replace"]', { settle: 400 });
+    const sum = await summaryText(s);
+    await t('replace: summary names 2 unbooked plans replaced', /2 unbooked plans removed and replaced/.test(sum), sum.slice(0, 400), s);
+    await clickSel(s, '#assistPasteParse', { settle: 700 });
+    const after = await itemsOf(s);
+    const ids = new Set(after.map((it) => it.id));
+    await t('replace: the two unbooked plans are gone', !ids.has('old-1') && !ids.has('old-2'), '', s);
+    const kept = before.filter((it) => !['old-1', 'old-2'].includes(it.id));
+    const drift = kept.filter((it) => JSON.stringify(after.find((x) => x.id === it.id)) !== JSON.stringify(it)).map((it) => it.title);
+    await t('replace: the booked show and all 60 export items are byte-identical', drift.length === 0, drift.join(', '), s);
+    await t('replace: 19 added', after.length === before.length - 2 + KYOTO_COUNT, String(after.length), s);
+  });
+
+  /* ===== 3. Invalid and partly invalid pastes change nothing and say why ===== */
+  await withPage('invalid', { db: seedDb(), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const before = JSON.stringify(await readDb(s));
+    await openCopyTier(s, null);
+    await paste(s, '```json\n{"tripActions":[{"op":"add","item":{"type":"activity",}}]}\n```');
+    const e1 = await summaryText(s);
+    await t('invalid: broken JSON names the line and column', /could not be read: .*line 1, column \d+/.test(e1), e1, s);
+    await clickSel(s, '#assistPasteParse', { settle: 500 });
+    await t('invalid: nothing stored', JSON.stringify(await readDb(s)) === before, '', s);
+    const broken = KYOTO.replace(/("title": "Kinkaku-ji",\s*"location": "Kyoto",\s*"startDate": )"2027-01-15"/, '$1"2027-15-01"');
+    await paste(s, broken);
+    const e2 = await summaryText(s);
+    await t('invalid: the bad item is named by number, title and field', /Item 15 "Kinkaku-ji": startDate/.test(e2) && /nothing was added/.test(e2), e2.slice(0, 300), s);
+    await clickSel(s, '#assistPasteParse', { settle: 500 });
+    await t('invalid: not one of the 18 good items was added', JSON.stringify(await readDb(s)) === before, '', s);
+    await t('invalid: the pasted text stays in the box to fix', (await evaluate(s, `document.querySelector('#assistPasteBox').value.length`)) > 100, '', s);
+  });
+
+  /* ===== 4. 500 items over 40 days, minified, wrapped in commentary, with a hostile title ===== */
+  await withPage('large', { db: { version: 1, activeTripId: 'big', trips: [{ id: 'big', name: 'Big', currency: 'USD', items: [] }] }, stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const items = [];
+    for (let i = 0; i < 500; i++) {
+      const d = new Date(Date.UTC(2027, 0, 1 + (i % 40)));
+      items.push({ type: 'activity', title: i === 0 ? '<img src=x onerror="window.__xss=1">' : `Stop ${i + 1}`, location: 'Kyoto',
+        startDate: d.toISOString().slice(0, 10), startTime: `${String(6 + Math.floor(i / 40)).padStart(2, '0')}:00`,
+        estCost: 10, estCostCurrency: 'JPY', details: 'd'.repeat(200) });
+    }
+    const text = 'Here is the full trip.\n' + JSON.stringify({ tripActions: items.map((item) => ({ op: 'add', item })) }) + '\nEnjoy!';
+    await t('large: the payload is over 100 KB', text.length > 100 * 1024, String(text.length), s);
+    await openCopyTier(s, null);
+    await paste(s, text);
+    const sum = await summaryText(s);
+    await t('large: summary reads 500 items across 40 days', /500 items in the JSON, across 40 days/.test(sum), sum.slice(0, 200), s);
+    const t0 = Date.now();
+    await clickSel(s, '#assistPasteParse', { settle: 300 });
+    await waitForExpr(s, `JSON.parse(localStorage.getItem('trip-planner:v1')).trips[0].items.length === 500`, { timeout: 10000 });
+    const ms = Date.now() - t0;
+    await t('large: all 500 stored in one press', true, `${ms} ms`, s);
+    const stored = await itemsOf(s);
+    await t('large: no detail truncated', stored.every((it) => it.details.length === 200), '', s);
+    await t('large: the hostile title is stored as text and never runs',
+      (await evaluate(s, `window.__xss === undefined && !document.querySelector('#board img[src="x"]')`)) === true, '', s);
+  });
+
+  /* ===== 5. A mixed payload: refused without approval, exact result with it ===== */
+  const MIXED = JSON.stringify([
+    { type: 'activity', title: "Philosopher's Path", location: 'Kyoto', startDate: '2027-01-14', startTime: '10:00' },
+    { type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-01-15', startTime: '14:15', endTime: '15:15' },
+    { type: 'stay', title: 'Second Kyoto hotel', location: 'Kyoto', startDate: '2027-01-14', endDate: '2027-01-15' },
+    { type: 'flight', title: 'Flight to Bangkok', startDate: '2027-01-16', startTime: '11:00' },
+    { type: 'activity', title: 'Far later', startDate: '2027-03-01' },
+  ]);
+  await withPage('mixed', { db: seedDb(), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const before = JSON.stringify(await readDb(s));
+    await openCopyTier(s, null);
+    await paste(s, MIXED);
+    const sum = await summaryText(s);
+    await t('mixed: the summary names all three held-back items and predicts 62 items',
+      /Second Kyoto hotel/.test(sum) && /Flight to Bangkok/.test(sum) && /Far later/.test(sum) && /the trip goes from 60 items to 62 items/.test(sum), sum.slice(0, 500), s);
+    await clickSel(s, '#assistPasteParse', { settle: 600 });
+    await t('mixed: without approval nothing is stored', JSON.stringify(await readDb(s)) === before, '', s);
+    await t('mixed: and no undo step exists', (await evaluate(s, `document.querySelector('#undoBtn').disabled`)) === true, '', s);
+    const why = await evaluate(s, `(()=>{const n=document.querySelector('#agendaRefused'); return { text: n ? n.textContent : '', focus: document.activeElement && document.activeElement.id, toasts: document.querySelectorAll('#toasts .toast').length }})()`);
+    await t('mixed: the refusal says why beside the approval box, focuses it, and covers nothing',
+      /Nothing was added: 3 items are left out/.test(why.text) && why.focus === 'agendaApprove' && why.toasts === 0, JSON.stringify(why), s);
+    await clickSel(s, '#agendaApprove', { settle: 400 });
+    await clickSel(s, '#assistPasteParse', { settle: 700 });
+    const db = await readDb(s);
+    const items = db.trips[0].items;
+    await t('mixed: with approval exactly the 2 valid items are stored (62)', items.length === 62
+      && items.some(i => i.title === "Philosopher's Path") && items.some(i => i.title === 'Kinkaku-ji'), String(items.length), s);
+    const orig = JSON.parse(before).trips[0];
+    const drift = orig.items.filter(it => JSON.stringify(items.find(x => x.id === it.id)) !== JSON.stringify(it)).map(i => i.title);
+    await t('mixed: every original item (hotels, flights, confirmations) is byte-identical', drift.length === 0, drift.join(', '), s);
+    const meta = ['name', 'currency', 'budget', 'visaExtras', 'id'].every(k => JSON.stringify(db.trips[0][k]) === JSON.stringify(orig[k]));
+    await t('mixed: trip metadata is unchanged', meta, '', s);
+  });
+
+  /* ===== 6. Trusted restore of the traveller's own export ===== */
+  await withPage('trusted', { db: { version: 1, activeTripId: 'e', trips: [{ id: 'e', name: 'Empty', currency: 'USD', items: [] }] }, stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    await openCopyTier(s, null);
+    await paste(s, JSON.stringify(EXPORT));
+    const sum = await summaryText(s);
+    await t('trusted: an export is read as an AI agenda until the traveller says otherwise', /Read as an AI agenda/.test(sum), sum.slice(0, 300), s);
+    await clickSel(s, '#agendaTrusted', { settle: 400 });
+    const sum2 = await summaryText(s);
+    await t('trusted: ticking it reads the export as their own data', /Read as your own Trip Planner data/.test(sum2), sum2.slice(0, 300), s);
+    await clickSel(s, '#assistPasteParse', { settle: 900 });
+    const items = await itemsOf(s);
+    const booked = items.filter(i => i.status === 'booked').length;
+    const want = EXPORT.trip.items.filter(i => i.status === 'booked').length;
+    const codes = items.filter(i => i.confirmation).length;
+    await t('trusted: all 60 restored with their booked status and confirmation codes', items.length === 60 && booked === want && codes === 2, `${items.length} ${booked}/${want} ${codes}`, s);
+  });
+
+  /* ===== 7. Claude-, ChatGPT- and Gemini-style replies (hand-written fixtures, not live AI output) ===== */
+  for (const [file, n] of [['claude-kyoto.txt', 9], ['chatgpt-kyoto.txt', 8], ['gemini-kyoto.txt', 6]]) {
+    const text = readFileSync(path.join(FIX, 'ai-replies', file), 'utf8');
+    await withPage(`style ${file}`, { db: seedDb(), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+      await openCopyTier(s, null);
+      await paste(s, text);
+      await clickSel(s, '#assistPasteParse', { settle: 700 });
+      const items = await itemsOf(s);
+      await t(`style ${file}: one press stores all ${n}`, items.length === 60 + n, String(items.length), s);
+    });
+  }
+
+  /* ===== 8. The documented maximum: 2,000 items in one paste ===== */
+  await withPage('max', { db: { version: 1, activeTripId: 'big', trips: [{ id: 'big', name: 'Big', currency: 'USD', items: [] }] }, stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const items = [];
+    for (let i = 0; i < 2000; i++) {
+      const d = new Date(Date.UTC(2027, 0, 1 + (i % 40)));
+      items.push({ type: 'activity', title: `Stop ${i + 1}`, location: 'Kyoto', startDate: d.toISOString().slice(0, 10),
+        startTime: `${String(Math.floor(i / 40) % 24).padStart(2, '0')}:${i % 2 ? '30' : '00'}`, details: 'd'.repeat(300) });
+    }
+    await openCopyTier(s, null);
+    await paste(s, JSON.stringify(items));
+    const t0 = Date.now();
+    await clickSel(s, '#assistPasteParse', { settle: 200 });
+    await waitForExpr(s, `JSON.parse(localStorage.getItem('trip-planner:v1')).trips[0].items.length === 2000`, { timeout: 30000 });
+    const ms = Date.now() - t0;
+    await t('max: all 2,000 stored in one press', true, `${ms} ms`, s);
+    const one = await evalAsync(s, `(async()=>{const t=performance.now(); await new Promise(r=>setTimeout(r,0)); return performance.now()-t})()`);
+    await t('max: the page answers again right after', typeof one === 'number' && one < 1000, String(one), s);
+    const over = JSON.stringify([...items, { type: 'activity', title: 'One too many', startDate: '2027-01-02' }]);
+    await paste(s, over);
+    const sum = await summaryText(s);
+    await t('max: 2,001 items is refused in words', /2001 items, more than the 2000/.test(sum), sum.slice(0, 200), s);
+  });
+
+  /* ===== 9. A phone: everything in the summary is reachable and nothing overflows ===== */
+  await withPage('phone', { db: seedDb(), stores: { [TIER_KEY]: 'copy' }, viewport: [390, 844] }, async (s) => {
+    await openCopyTier(s, '2027-01-14');
+    await paste(s, MIXED);
+    const geo = await evaluate(s, `(()=>{const r=e=>e.getBoundingClientRect();
+      const sum=document.querySelector('#assistPasteSummary'), ap=document.querySelector('#agendaApprove'),
+        add=document.querySelector('#assistPasteParse'), rev=document.querySelector('#assistPasteReview');
+      return { over: document.documentElement.scrollWidth > innerWidth, sumRight: r(sum).right, vw: innerWidth,
+        ap: [r(ap).width, r(ap).height], add: r(add).right <= innerWidth, rev: r(rev).right <= innerWidth }})()`);
+    await t('phone: no horizontal overflow, summary and both buttons inside 390px',
+      geo && !geo.over && geo.sumRight <= geo.vw && geo.add && geo.rev, JSON.stringify(geo), s);
+    await clickSel(s, '#agendaApprove', { settle: 300 });
+    await clickSel(s, '#assistPasteParse', { settle: 700 });
+    await t('phone: the approval checkbox and the button work by tap', (await itemsOf(s)).length === 62, '', s);
+  });
+
+  /* ===== 10. One possible duplicate resolved on its own, by its own box ===== */
+  const fushimi = { id: 'mine-f', type: 'activity', title: 'Fushimi Inari', location: 'Kyoto', startDate: '2027-01-14', startTime: '08:00', endDate: '', endTime: '', status: 'to-book', cost: null, costNote: '', details: '', createdAt: '2026-11-01T00:00:00.000Z' };
+  await withPage('possible', { db: seedDb([fushimi]), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    await openCopyTier(s, null);
+    await paste(s, JSON.stringify([
+      { type: 'activity', title: 'Fushimi Inari Taisha', location: 'Kyoto', startDate: '2027-01-14', startTime: '08:10' },
+      { type: 'activity', title: 'Gion walk', location: 'Kyoto', startDate: '2027-01-14', startTime: '19:00' },
+    ]));
+    const sum = await summaryText(s);
+    await t('possible: the near-duplicate is named and offered on its own', /may be "Fushimi Inari", already in the trip/.test(sum)
+      && (await evaluate(s, `!!document.querySelector('#assistPasteSummary input[data-agenda-possible="0"]')`)), sum.slice(0, 400), s);
+    await clickSel(s, '#assistPasteSummary input[data-agenda-possible="0"]', { settle: 400 });
+    const sum2 = await summaryText(s);
+    await t('possible: ticking it makes it a new item and needs no other approval',
+      /2 new items to add/.test(sum2) && !(await evaluate(s, `!!document.querySelector('#agendaApprove')`)), sum2.slice(0, 400), s);
+    await clickSel(s, '#assistPasteParse', { settle: 700 });
+    const items = await itemsOf(s);
+    await t('possible: both stored under their own names, the existing one untouched',
+      items.length === 63 && items.some(i => i.title === 'Fushimi Inari Taisha') && JSON.stringify(items.find(i => i.id === 'mine-f')) === JSON.stringify(fushimi), String(items.length), s);
+  });
+
+  /* ===== 11. A long summary at four widths: the box and the button are really reachable ===== */
+  const LONG = JSON.stringify([
+    ...JSON.parse(MIXED),
+    ...Array.from({ length: 30 }, (_, i) => ({ type: 'activity', title: `After the trip ${i + 1}`, startDate: '2027-03-01', startTime: `${String(8 + (i % 12)).padStart(2, '0')}:00` })),
+    { type: 'activity', title: 'Long notes', location: 'Kyoto', startDate: '2027-01-14', startTime: '16:00', details: 'Detail. '.repeat(700) },
+  ]);
+  for (const [w, h] of [[390, 844], [768, 1024], [1280, 900], [1440, 900]]) {
+    await withPage(`width ${w}`, { db: seedDb(), stores: { [TIER_KEY]: 'copy' }, viewport: [w, h] }, async (s) => {
+      await openCopyTier(s, w < 900 ? '2027-01-14' : null);
+      await paste(s, LONG);
+      const hit = sel => evaluate(s, `(()=>{const el=document.querySelector(${JSON.stringify(sel)}); if(!el) return 'missing';
+        el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); const x=r.left+r.width/2, y=r.top+r.height/2;
+        const top=document.elementFromPoint(x,y); return top===el||el.contains(top)||(top&&top.closest&&top.closest('label')&&top.closest('label').contains(el)) ? 'ok' : (top ? (top.id||top.className||top.tagName) : 'none')})()`);
+      const end = await evaluate(s, `(()=>{const sc=document.querySelector('.tp-assist-scroll'); sc.scrollTop=sc.scrollHeight; return 1})()`);
+      await sleep(400, 'scroll');
+      const lastBtn = await evaluate(s, `(()=>{const b=document.querySelector('#assistPasteReview'); const r=b.getBoundingClientRect(); const top=document.elementFromPoint(r.left+r.width/2, r.top+r.height/2); return top===b ? 'ok' : (top ? (top.id||top.className||top.tagName) : 'none')})()`);
+      const approve = await hit('#agendaApprove');
+      const add = await hit('#assistPasteParse');
+      const over = await evaluate(s, `document.documentElement.scrollWidth > innerWidth`);
+      await t(`width ${w}: approval box, Add and Review are on top where they are, nothing overflows`,
+        end === 1 && approve === 'ok' && add === 'ok' && lastBtn === 'ok' && over === false, JSON.stringify({ approve, add, lastBtn, over }), s);
+      await clickSel(s, '#agendaApprove', { settle: 300 });
+      await clickSel(s, '#assistPasteParse', { settle: 800 });
+      await t(`width ${w}: the approved import stored exactly the 3 valid items`, (await itemsOf(s)).length === 63, '', s);
+    });
+  }
+
+  return R;
+}

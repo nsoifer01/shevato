@@ -217,7 +217,7 @@ async function paste(s, reply, phone = false) {
     if (r && !r.checked) r.click(); return 1})()`);
   await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 8000 });
   await setValue(s, '#assistPasteBox', reply);
-  await clickSel(s, '#assistPasteParse', { settle: 600 });
+  await clickSel(s, '#assistPasteReview', { settle: 600 });
 }
 
 // Everything a traveller can read off the rendered cards.

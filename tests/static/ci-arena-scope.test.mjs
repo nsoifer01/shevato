@@ -163,6 +163,14 @@ const RUNS = {
   'the node version it runs them on': ['.nvmrc'],
   'the arena job in the workflow': ['.github/workflows/ci.yml'],
   'one arena file among many unrelated ones': ['index.html', 'apps/gym-tracker/js/app.js', 'apps/arena/README.md'],
+  // The sync emulator suite (PR #697) loads real pages: what they run is an input.
+  'the sync engine': ['sync-system/storage-sync-robust.js'],
+  'the client-side Firebase seams': ['firebase-config.js'],
+  'the Firestore module': ['firebase-firestore.js'],
+  'the conflict notice': ['assets/js/sync-status.js'],
+  'the sync emulator suite or its fixtures': ['tests/sync-emulator/run.mjs'],
+  'the CDP helpers the suite drives Chrome with': ['tests/browser/cdp.mjs'],
+  'the Trip Planner code the scenarios drive': ['apps/trip-planner/js/app.js'],
 };
 
 for (const [what, files] of Object.entries(RUNS)) {
@@ -181,10 +189,10 @@ const SKIPS = {
     'netlify/functions/quotescout.mjs',
     'sync-system/tests/app-naming-consistency.test.mjs',
   ],
-  // The suite drives the rules over the emulator's REST API and loads no
-  // page; these were inputs only while the multiplayer e2e ran (removed
-  // 2026-10-17). The required browser estate boots the arena page with them.
-  'the client-side Firebase seams and the sync layer': ['firebase-config.js', 'firebase-firestore.js', 'sync-system/storage-sync-robust.js'],
+  // Neither suite reads these: the sync emulator suite loads Trip Planner,
+  // and a test or a document cannot change what a page runs.
+  'Trip Planner documentation and unit tests': ['apps/trip-planner/README.md', 'apps/trip-planner/tests/agenda-import.test.js'],
+  'another browser suite': ['tests/browser/suites/a11y.mjs'],
   'a shared script, stylesheet or partial the arena page loads': ['assets/js/main.js', 'assets/css/main.css', 'partials/header.html'],
 };
 

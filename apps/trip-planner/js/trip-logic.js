@@ -4030,6 +4030,897 @@ const TripLogic = (() => {
     return { actions, cleanedText: cleaned.replace(/\n{3,}/g, '\n\n').trim() };
   }
 
+  // ---------- agenda import: a whole pasted agenda in one operation ----------
+  //
+  // The copy/paste tier's "Add the AI's reply" used to read ONLY the
+  // {"tripActions":[...]} shape and turn every action into its own card, so a
+  // complete agenda meant one press per item, and a native export, a bare item
+  // array or {"items":[...]} was not recognised at all (the whole text landed
+  // in the thread as prose). These functions are the pure half of the bulk
+  // path: find the JSON, validate every item strictly, and work out what an
+  // import would add, skip and replace. app.js builds the stored items through
+  // the same sanitizeItem the file import uses and commits them in ONE save.
+  //
+  // Pasted text is untrusted data. It is only ever JSON.parse'd, never
+  // evaluated; every field is read off an allowlist into a fresh object, so a
+  // "__proto__" or "constructor" key is reported as ignored and never copied.
+
+  // Safety limits, both far above a real trip: a 40-day trip planned at fifteen
+  // entries a day is 600 items and about 300 KB of pretty-printed JSON.
+  // The longest free-text `details` an item may carry, everywhere: the form,
+  // the import sanitizer, repair on load and both assistant paths.
+  const DETAILS_MAX = 5000;
+
+  // ---------- details longer than 500: stored so older app copies keep them ----------
+  //
+  // Every copy of the app before build 89 caps `details` at 500 characters in
+  // repairItemFields on EVERY boot and every remote delivery, and writes the
+  // cut value back; the sync engine then accepts that as an ordinary newer
+  // write and every device loses the rest. Its item form also REBUILDS the
+  // item from known fields on save (`trip.items[idx] = it`), so a new field on
+  // the item would be dropped by any edit there. Neither can be changed: that
+  // code is already running wherever a tab was left open.
+  //
+  // So nothing an old copy reads is ever over its limit. In storage an item
+  // keeps the first 500 characters in `details`, and the rest rides at TRIP
+  // level in `detailsOverflow: [{ id, head, rest }]`: old code edits trips in
+  // place (`t.name = ...`) and never rebuilds one, and its repair keeps unknown
+  // trip keys, so the overflow survives its boots, its deliveries and its
+  // item edits. `head` is a hash of the 500 characters the rest continues, so a
+  // later reader can tell "the old copy left the notes alone" (join them) from
+  // "the old copy rewrote the visible part" (keep both, labelled). New code
+  // packs at the storage boundary and unpacks on load, so everything in
+  // memory sees the whole text.
+  const LEGACY_DETAILS_MAX = 500;
+  // What repair keeps in memory. DETAILS_MAX bounds what a person or an
+  // import may enter; a note an old copy rewrote can come back slightly
+  // longer than that once its kept continuation is joined on, and that must
+  // not be cut either.
+  const DETAILS_STORE_MAX = DETAILS_MAX * 2;
+  const OVERFLOW_JOIN = '\n\n(Continued from the longer notes saved before this was edited elsewhere:) ';
+  function textHash(str) {
+    let h = 0x811c9dc5;
+    const t = String(str);
+    for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return `${t.length}:${(h >>> 0).toString(16)}`;
+  }
+  function detailsCut(text) {
+    let cut = LEGACY_DETAILS_MAX;
+    const c = text.charCodeAt(cut - 1);
+    if (c >= 0xd800 && c <= 0xdbff) cut -= 1; // never split a surrogate pair
+    // ...and never end the stored part on whitespace: the old item form saves
+    // `details` TRIMMED, so a head ending in a space would come back one
+    // character shorter after an untouched edit there and read as rewritten
+    // (found by the build-88 harness test). The space moves to the rest.
+    while (cut > 1 && /\s/.test(text[cut - 1])) cut -= 1;
+    return cut;
+  }
+  /** A copy of the db as it is STORED: no item over 500 in `details`. */
+  function packDetailsForStorage(db) {
+    if (!db || !Array.isArray(db.trips)) return db;
+    let any = false;
+    const trips = db.trips.map(t => {
+      if (!t || !Array.isArray(t.items)) return t;
+      const overflow = [];
+      const items = t.items.map(it => {
+        const d = it && typeof it.details === 'string' ? it.details : '';
+        if (d.length <= LEGACY_DETAILS_MAX) return it;
+        const cut = detailsCut(d);
+        const head = d.slice(0, cut);
+        overflow.push({ id: String(it.id), head: textHash(head), rest: d.slice(cut) });
+        return { ...it, details: head };
+      });
+      // Overflow still held in memory exists only if joining it failed on
+      // load; it goes back out unchanged rather than being dropped.
+      const held = Array.isArray(t.detailsOverflow) ? t.detailsOverflow.filter(e => isPlainObject(e) && !overflow.some(x => x.id === e.id)) : [];
+      if (!overflow.length && !held.length && !own(t, 'detailsOverflow')) return t;
+      any = true;
+      const out = { ...t, items };
+      if (overflow.length || held.length) out.detailsOverflow = [...held, ...overflow]; else delete out.detailsOverflow;
+      return out;
+    });
+    return any ? { ...db, trips } : db;
+  }
+  /**
+   * Joins stored overflow back onto its items, in place, and removes the
+   * trip-level field. Matches by item id, then by the hash of the text it
+   * continues (a trip or item an old copy DUPLICATED carries the same head
+   * under a new id). Returns the number of notes whose visible part had been
+   * rewritten elsewhere, which keep both texts.
+   */
+  function unpackDetailsFromStorage(db) {
+    let rewritten = 0;
+    if (!db || !Array.isArray(db.trips)) return rewritten;
+    for (const t of db.trips) {
+      if (!t || typeof t !== 'object' || !own(t, 'detailsOverflow')) continue;
+      const list = Array.isArray(t.detailsOverflow) ? t.detailsOverflow.filter(e => isPlainObject(e)
+        && typeof e.id === 'string' && typeof e.head === 'string' && typeof e.rest === 'string') : [];
+      delete t.detailsOverflow;
+      if (!list.length || !Array.isArray(t.items)) continue;
+      const byId = new Map(list.map(e => [e.id, e]));
+      const byHead = new Map(list.map(e => [e.head, e]));
+      for (const it of t.items) {
+        if (!it || typeof it !== 'object') continue;
+        const d = typeof it.details === 'string' ? it.details : '';
+        const h = textHash(d);
+        const entry = byId.get(String(it.id)) || byHead.get(h);
+        if (!entry) continue;
+        if (entry.head === h) it.details = d + entry.rest;
+        else { it.details = d + OVERFLOW_JOIN + entry.rest; rewritten++; }
+      }
+    }
+    return rewritten;
+  }
+  const AGENDA_MAX_CHARS = 3000000;
+  const AGENDA_MAX_ITEMS = 2000;
+  // A truncated payload makes every opening bracket scan to the end of the
+  // text. Past this many of those the scan stops, which keeps a broken 3 MB
+  // paste from freezing the tab.
+  const AGENDA_MAX_OPEN_SCANS = 50;
+
+  const AGENDA_TYPES = ['flight', 'transport', 'local', 'activity', 'stay', 'note'];
+  const AGENDA_STATUSES = ['booked', 'to-book', 'decide', 'cancelled'];
+  const AGENDA_STATUS_WORDS = { 'booked': 'booked', 'to book': 'to-book', 'to-book': 'to-book', 'decide': 'decide', 'decide later': 'decide', 'cancelled': 'cancelled', 'canceled': 'cancelled' };
+  const AGENDA_PAYMENTS = ['cash', 'card', 'prepaid'];
+  // Every field an item can store. Anything else is reported as ignored.
+  const AGENDA_FIELDS = ['id', 'type', 'title', 'location', 'startDate', 'endDate', 'startTime', 'endTime',
+    'status', 'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'details', 'mapsQuery',
+    'meal', 'place', 'bookBy', 'confirmation', 'createdAt', 'payment', 'paidBy', 'travelers', 'splitAmounts', 'order'];
+  // The same caps the item form and sanitizeItem apply.
+  // The same caps the item form, sanitizeItem and repairItemFields apply.
+  // `details` was 500 until 2026-11-29 and is now DETAILS_MAX (5,000).
+  const AGENDA_TEXT_CAPS = { title: 120, location: 80, costNote: 80, details: DETAILS_MAX, mapsQuery: 200, confirmation: 40 };
+  // Types whose existing entries a "Replace unbooked agenda" import may remove.
+  const AGENDA_REPLACEABLE_TYPES = ['activity', 'local', 'note'];
+  const AGENDA_REPLACEABLE_STATUSES = ['to-book', 'decide'];
+
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const isPlainObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+
+  // Index of the bracket closing the one at openIdx, respecting JSON strings.
+  // -1 when the text ends first (a truncated payload).
+  function matchBracket(str, openIdx) {
+    const stack = [];
+    let inStr = false, esc = false;
+    for (let i = openIdx; i < str.length; i++) {
+      const c = str[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === '{' || c === '[') stack.push(c);
+      else if (c === '}' || c === ']') {
+        const open = stack.pop();
+        if ((c === '}') !== (open === '{')) return -1;
+        if (!stack.length) return i;
+      }
+    }
+    return -1;
+  }
+
+  // What a parsed JSON value holds, in the shapes this app writes or asks for:
+  //   {"tripActions":[...]}           the assistant contract
+  //   {"version":1,"trip":{"items"}}  a Trip Planner export (trip metadata ignored)
+  //   {"trips":[one trip]}            a backup holding exactly one trip
+  //   {"items":[...]}, [...]          a bare list of items or of add actions
+  //   {...one item...}                a single item
+  // null when the value is not an agenda at all (a stray object in prose).
+  function agendaShapeOf(val) {
+    const entriesOf = (list) => {
+      const out = [];
+      for (const el of list) {
+        if (!isPlainObject(el)) return null;
+        if (typeof el.op === 'string') {
+          out.push({ op: el.op, item: el.item, group: el.group != null ? el.group : (isPlainObject(el.item) ? el.item.group : undefined), action: el });
+        } else out.push({ op: 'add', item: el, group: el.group, action: null });
+      }
+      return out;
+    };
+    if (Array.isArray(val)) {
+      const entries = entriesOf(val);
+      return entries ? { shape: 'list', entries } : null;
+    }
+    if (!isPlainObject(val)) return null;
+    if (Array.isArray(val.tripActions)) {
+      const entries = entriesOf(val.tripActions);
+      return entries ? { shape: 'tripActions', entries } : null;
+    }
+    if (Array.isArray(val.trips)) {
+      const trips = val.trips.filter(isPlainObject);
+      if (trips.length !== 1) return { shape: 'backup', entries: [], error: `This is a backup holding ${trips.length} trips. Export the one trip you want (Trip menu, Export trip) and paste that instead.` };
+      if (own(trips[0], 'detailsOverflow')) unpackDetailsFromStorage({ trips: [trips[0]] });
+      const entries = Array.isArray(trips[0].items) ? entriesOf(trips[0].items) : null;
+      return entries ? { shape: 'backup', entries } : null;
+    }
+    if (isPlainObject(val.trip) && Array.isArray(val.trip.items)) {
+      // an export written by an older copy of the app carries long notes split
+      // (see packDetailsForStorage); read them whole
+      if (own(val.trip, 'detailsOverflow')) unpackDetailsFromStorage({ trips: [val.trip] });
+      const entries = entriesOf(val.trip.items);
+      return entries ? { shape: 'export', entries } : null;
+    }
+    if (Array.isArray(val.items)) {
+      const entries = entriesOf(val.items);
+      return entries ? { shape: 'items', entries } : null;
+    }
+    if (typeof val.type === 'string' && (own(val, 'startDate') || own(val, 'title'))) {
+      return { shape: 'item', entries: [{ op: 'add', item: val, group: val.group, action: null }] };
+    }
+    return null;
+  }
+
+  // The message JSON.parse gave, in words a traveller can act on. V8 states
+  // the character position; this adds the line and column it falls on.
+  function jsonErrorText(err, text) {
+    const msg = String((err && err.message) || 'it is not valid JSON');
+    const m = /position (\d+)/.exec(msg);
+    const base = msg.replace(/\s+in JSON at position[\s\S]*$/, '').replace(/\s*\(line \d+ column \d+\)$/, '');
+    if (!m) return base;
+    const pos = Number(m[1]);
+    const before = text.slice(0, pos);
+    const line = before.split('\n').length;
+    const col = pos - before.lastIndexOf('\n');
+    return `${base} (line ${line}, column ${col} of the JSON)`;
+  }
+
+  /**
+   * Every agenda JSON payload in a pasted reply, in order. Tries the whole
+   * text first (raw, minified or pretty JSON), then fenced code blocks of any
+   * language tag, then balanced JSON sitting in prose. Never throws.
+   * Returns { payloads: [{ shape, entries, start, end, error? }], parseError, tooLarge }.
+   */
+  function findAgendaPayloads(text) {
+    const src = String(text == null ? '' : text);
+    if (src.length > AGENDA_MAX_CHARS) return { payloads: [], parseError: '', tooLarge: true };
+    const payloads = [];
+    let parseError = '';
+    // Reported only when nothing else is found: raw JSON followed by a
+    // sentence fails as a whole and is still read by the scan below.
+    let wholeError = '';
+    const trimmed = src.trim();
+    if (!trimmed) return { payloads, parseError, tooLarge: false };
+
+    if (trimmed[0] === '{' || trimmed[0] === '[') {
+      try {
+        const shape = agendaShapeOf(JSON.parse(trimmed));
+        if (shape) return { payloads: [{ ...shape, start: 0, end: src.length }], parseError: '', tooLarge: false };
+      } catch (err) { wholeError = jsonErrorText(err, trimmed); }
+    }
+
+    const taken = []; // spans already read, so the bare scan skips them
+    const fence = /```[ \t]*([A-Za-z0-9_+-]*)[ \t]*\r?\n([\s\S]*?)```/g;
+    let m;
+    while ((m = fence.exec(src)) !== null) {
+      const body = m[2].trim();
+      taken.push([m.index, m.index + m[0].length]);
+      if (body[0] !== '{' && body[0] !== '[') continue;
+      try {
+        const shape = agendaShapeOf(JSON.parse(body));
+        if (shape) payloads.push({ ...shape, start: m.index, end: m.index + m[0].length });
+      } catch (err) {
+        if (!parseError) parseError = jsonErrorText(err, body);
+      }
+    }
+
+    const inTaken = i => taken.some(([a, b]) => i >= a && i < b);
+    let openScans = 0;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c !== '{' && c !== '[') continue;
+      if (inTaken(i)) continue;
+      // JSON-looking starts only: `{"`, `[{` or `[]`-style, after whitespace
+      let j = i + 1;
+      while (j < src.length && /\s/.test(src[j])) j++;
+      const next = src[j];
+      if (c === '{' ? next !== '"' : (next !== '{' && next !== ']')) continue;
+      const end = matchBracket(src, i);
+      if (end < 0) {
+        if (++openScans > AGENDA_MAX_OPEN_SCANS) break;
+        if (!parseError) parseError = 'the JSON ends before it is complete (it may have been cut off when copying)';
+        continue;
+      }
+      const chunk = src.slice(i, end + 1);
+      let parsed;
+      try { parsed = JSON.parse(chunk); } catch (err) {
+        if (!parseError && chunk.length > 40) parseError = jsonErrorText(err, chunk);
+        continue;
+      }
+      const shape = agendaShapeOf(parsed);
+      if (shape) payloads.push({ ...shape, start: i, end: end + 1 });
+      i = end;
+    }
+    payloads.sort((a, b) => a.start - b.start);
+    if (!payloads.length && !parseError) parseError = wholeError;
+    return { payloads, parseError, tooLarge: false };
+  }
+
+  // Several payloads are only read as one agenda when they cannot be two
+  // versions of the same thing: identical copies collapse to one, and blocks
+  // covering DIFFERENT dates join (an AI that wrote one block per day).
+  // Blocks that share a date are ambiguous and nothing is imported.
+  function combineAgendaPayloads(payloads) {
+    const list = Array.isArray(payloads) ? payloads : [];
+    const backupError = list.find(p => p.error);
+    if (backupError) return { ok: false, entries: [], blocks: list.length, error: backupError.error };
+    const seen = new Map();
+    for (const p of list) {
+      const key = JSON.stringify(p.entries.map(e => e.action || e.item));
+      if (!seen.has(key)) seen.set(key, p);
+    }
+    const distinct = [...seen.values()];
+    if (distinct.length > 1) {
+      const owner = new Map();
+      for (let b = 0; b < distinct.length; b++) {
+        for (const e of distinct[b].entries) {
+          const d = isPlainObject(e.item) ? e.item.startDate : '';
+          if (typeof d !== 'string' || !d) continue;
+          if (owner.has(d) && owner.get(d) !== b) {
+            return {
+              ok: false, entries: [], blocks: distinct.length,
+              error: `The reply holds ${distinct.length} separate JSON blocks and more than one of them covers ${d}, so it is not clear which to add. Paste only the block you want, or ask the AI to send everything as one block.`,
+            };
+          }
+          owner.set(d, b);
+        }
+      }
+    }
+    return { ok: true, entries: distinct.flatMap(p => p.entries), blocks: distinct.length, error: '' };
+  }
+
+  // Does this set of entries need the traveller's choice (alternatives to pick
+  // between, or edits to existing items)? Then it belongs on the card flow.
+  function agendaNeedsReview(entries) {
+    return (entries || []).some(e => e.op !== 'add'
+      || (e.group != null && String(e.group).trim() !== ''));
+  }
+
+  const agendaPad = t => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(t).trim());
+    return m ? `${m[1].padStart(2, '0')}:${m[2]}` : String(t).trim();
+  };
+  const AGENDA_CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  /**
+   * One pasted item, checked field by field. Returns
+   * { ok, raw, errors: [{field, message}], notes: [text], adjusted: [text],
+   *   shortened: [{field, cap, length, lost}], ignored: [keys] }
+   * where `raw` holds only allowlisted keys in their checked form, ready for
+   * the app's sanitizeItem. Nothing is guessed: a value that cannot be stored
+   * as given is an error naming the field, never a silent default.
+   *
+   * opts.trusted marks the paste as the traveller's own Trip Planner data
+   * (chosen explicitly in the summary). Without it the item is an AI
+   * agenda entry, and the four facts only the traveller can know are never
+   * taken from it as given (each change is reported in `adjusted`):
+   *   - status "booked" lands as "to-book": a reply cannot confirm a booking;
+   *   - a `cost` becomes the estimate (`estCost`) it really is;
+   *   - a `confirmation` code moves into `details`, labelled unverified;
+   *   - a `place` (Google place ID) and payment facts are left out.
+   */
+  function validateAgendaItem(input, tripCurrency, opts = {}) {
+    const trusted = opts.trusted === true;
+    const errors = [];
+    const notes = [];
+    const adjusted = [];
+    const shortened = [];
+    const ignored = [];
+    const err = (field, message) => errors.push({ field, message });
+    if (!isPlainObject(input)) {
+      return { ok: false, raw: null, errors: [{ field: 'item', message: 'is not an object with fields' }], notes, adjusted, shortened, ignored };
+    }
+    for (const k of Object.keys(input)) if (!AGENDA_FIELDS.includes(k) && k !== 'group') ignored.push(k);
+    const raw = {};
+    const str = (k) => (own(input, k) && input[k] != null ? input[k] : undefined);
+
+    const type = str('type');
+    if (typeof type !== 'string' || !AGENDA_TYPES.includes(type.trim().toLowerCase())) {
+      err('type', `must be one of ${AGENDA_TYPES.join(', ')}${type == null ? ' (it is missing)' : ` (got "${String(type).slice(0, 30)}")`}`);
+    } else raw.type = type.trim().toLowerCase();
+
+    const title = str('title');
+    if (typeof title !== 'string' || !title.trim()) err('title', 'is required');
+    else raw.title = title.trim();
+
+    for (const k of ['location', 'costNote', 'details', 'mapsQuery', 'confirmation', 'paidBy']) {
+      const v = str(k);
+      if (v === undefined) continue;
+      if (typeof v !== 'string') { err(k, 'must be text'); continue; }
+      raw[k] = v.trim();
+    }
+
+    const start = str('startDate');
+    if (!isIsoDate(start)) err('startDate', start == null || start === '' ? 'is required (YYYY-MM-DD)' : `"${String(start).slice(0, 20)}" is not a real date (YYYY-MM-DD)`);
+    else if (!isDateInRange(start)) err('startDate', `${start} is outside ${DATE_MIN} to ${DATE_MAX}`);
+    else raw.startDate = start;
+
+    const end = str('endDate');
+    if (end !== undefined && end !== '') {
+      if (!isIsoDate(end)) err('endDate', `"${String(end).slice(0, 20)}" is not a real date (YYYY-MM-DD)`);
+      else if (!isDateInRange(end)) err('endDate', `${end} is outside ${DATE_MIN} to ${DATE_MAX}`);
+      else raw.endDate = end;
+    }
+    if (raw.type === 'stay') {
+      if (!raw.endDate) { if (!errors.some(e => e.field === 'endDate')) err('endDate', 'a stay needs its check-out date'); }
+      else if (raw.startDate && diffDays(raw.startDate, raw.endDate) <= 0) err('endDate', 'check-out must be after check-in');
+    } else if (raw.endDate && raw.startDate && diffDays(raw.startDate, raw.endDate) < 0) {
+      err('endDate', 'is before the start date');
+    }
+
+    for (const k of ['startTime', 'endTime']) {
+      const v = str(k);
+      if (v === undefined || v === '') continue;
+      const t = typeof v === 'string' ? agendaPad(v) : '';
+      if (!AGENDA_CLOCK.test(t)) err(k, `"${String(v).slice(0, 10)}" is not a 24-hour time (HH:MM)`);
+      else raw[k] = t;
+    }
+    if (raw.type === 'stay' && raw.startTime) delete raw.startTime;
+    // Ending at an earlier clock than it starts, on no stated end date, is an
+    // overnight activity (a New Year's Eve temple visit, 22:00 to 01:30). A
+    // flight or a train may land at an earlier LOCAL clock the same day, so
+    // those two keep exactly what they were given.
+    if (['activity', 'local', 'note'].includes(raw.type) && raw.startTime && raw.endTime
+      && raw.endTime < raw.startTime && !raw.endDate && raw.startDate) {
+      raw.endDate = addDays(raw.startDate, 1);
+      notes.push(`ends at ${raw.endTime}, before its ${raw.startTime} start, so it is read as ending the next day (${raw.endDate})`);
+    }
+
+    const status = str('status');
+    if (status !== undefined && status !== '') {
+      const s = typeof status === 'string' ? AGENDA_STATUS_WORDS[status.trim().toLowerCase()] : undefined;
+      if (!s) err('status', `must be one of ${AGENDA_STATUSES.join(', ')} (got "${String(status).slice(0, 20)}")`);
+      else raw.status = s;
+    }
+
+    for (const [amount, cur] of [['cost', 'costCurrency'], ['estCost', 'estCostCurrency']]) {
+      const v = str(amount);
+      if (v !== undefined) {
+        const parsed = parseMoney(v);
+        if (!parsed.ok) err(amount, parsed.reason);
+        else if (parsed.value != null) raw[amount] = parsed.value;
+      }
+      const c = str(cur);
+      if (c !== undefined && c !== '') {
+        if (typeof c !== 'string' || !/^[A-Za-z]{3}$/.test(c.trim())) err(cur, `"${String(c).slice(0, 10)}" is not a 3-letter currency code`);
+        else raw[cur] = c.trim().toUpperCase();
+      }
+      if (raw[amount] != null && !raw[cur] && !errors.some(e => e.field === cur)) {
+        raw[cur] = tripCurrency || 'USD';
+        notes.push(`${amount} has no currency, so it is read as ${raw[cur]} (the trip's currency)`);
+      }
+    }
+
+    const meal = str('meal');
+    if (meal !== undefined && meal !== '') {
+      if (!isMealKind(meal)) err('meal', `must be one of ${Object.keys(MEAL_META).join(', ')}`);
+      else if (raw.type && raw.type !== 'activity') err('meal', 'only applies to an activity');
+      else raw.meal = meal;
+    }
+    // "Dinner: Saba" is the assistant's wire contract; the stored shape is
+    // meal:'dinner' + title:'Saba', as on every other entry path (see
+    // normalizeMealItem). A meal named outright wins over the prefix.
+    const split = raw.type === 'activity' && raw.title ? splitMealTitle(raw.title) : null;
+    if (split) {
+      raw.title = split.title;
+      if (!raw.meal && !errors.some(e => e.field === 'meal')) raw.meal = split.meal;
+    }
+
+    const bookBy = str('bookBy');
+    if (bookBy !== undefined && bookBy !== '') {
+      if (!isDateInRange(bookBy)) err('bookBy', `"${String(bookBy).slice(0, 20)}" is not a real date (YYYY-MM-DD)`);
+      else if (raw.startDate && diffDays(bookBy, raw.startDate) < 0) err('bookBy', 'must be on or before the item date');
+      else raw.bookBy = bookBy;
+    }
+
+    const payment = str('payment');
+    if (payment !== undefined && payment !== '') {
+      if (!AGENDA_PAYMENTS.includes(payment)) err('payment', `must be one of ${AGENDA_PAYMENTS.join(', ')}`);
+      else raw.payment = payment;
+    }
+
+    const created = str('createdAt');
+    if (typeof created === 'string' && !Number.isNaN(Date.parse(created))) raw.createdAt = created;
+    if (Number.isInteger(input.order)) raw.order = input.order;
+    if (Array.isArray(input.travelers)) raw.travelers = input.travelers.filter(n => typeof n === 'string');
+    if (isPlainObject(input.splitAmounts)) {
+      const amounts = {};
+      for (const [k, v] of Object.entries(input.splitAmounts)) Object.defineProperty(amounts, k, { value: v, enumerable: true, writable: true, configurable: true });
+      raw.splitAmounts = amounts;
+    }
+    if (isPlainObject(input.place)) raw.place = input.place;
+    if (typeof input.id === 'string' && input.id.trim()) raw.id = input.id.trim();
+
+    if (!trusted) {
+      if (raw.status === 'booked') {
+        raw.status = 'to-book';
+        adjusted.push('was marked booked; added as To book, because a pasted reply cannot confirm a booking');
+      }
+      if (raw.cost != null) {
+        const was = `${raw.cost} ${raw.costCurrency || ''}`.trim();
+        if (raw.estCost == null) {
+          raw.estCost = raw.cost;
+          raw.estCostCurrency = raw.costCurrency;
+          adjusted.push(`gave ${was} as a confirmed cost; it is kept as an estimate, not counted as spent`);
+        } else {
+          raw.details = [raw.details, `Price given in the pasted reply (not confirmed): ${was}`].filter(Boolean).join('\n');
+          adjusted.push(`gave both a confirmed cost (${was}) and an estimate; the estimate is kept and the other price moves into details`);
+        }
+        delete raw.cost;
+        delete raw.costCurrency;
+      }
+      if (raw.confirmation) {
+        raw.details = [raw.details, `Reference given in the pasted reply (not verified): ${raw.confirmation}`].filter(Boolean).join('\n');
+        adjusted.push(`carried a confirmation code (${raw.confirmation.slice(0, 40)}); it is kept in details as unverified, not as a booking reference`);
+        delete raw.confirmation;
+      }
+      if (raw.place) {
+        adjusted.push('carried a Google place ID; it is left out, because the app looks places up itself');
+        delete raw.place;
+      }
+      for (const k of ['payment', 'paidBy', 'splitAmounts']) {
+        if (raw[k] !== undefined) {
+          adjusted.push(`carried "${k}", a fact about money already paid; it is left out`);
+          delete raw[k];
+        }
+      }
+    }
+
+    // Measured after the trusted/AI pass, which can move text into details.
+    for (const [k, cap] of Object.entries(AGENDA_TEXT_CAPS)) {
+      if (typeof raw[k] === 'string' && raw[k].length > cap) {
+        shortened.push({ field: k, cap, length: raw[k].length, lost: raw[k].slice(cap) });
+      }
+    }
+
+    return { ok: errors.length === 0, raw, errors, notes, adjusted, shortened, ignored };
+  }
+
+  // ---------- is this the same plan? ----------
+  // A name is compared after the meal prefix, accents, case, "&"/"and" and
+  // every punctuation mark and space are taken out, so "Senso-ji", "Sensō-ji"
+  // and "SENSOJI" are one name. Two entries are an EXACT duplicate (skipped
+  // without asking) when they are the same type, on the same day, at the same
+  // start time when both give one, in the same city when both name one, over
+  // the same nights for a stay, AND one of: the same name, the same Google
+  // place ID, or the same maps query. They are a POSSIBLE duplicate (shown
+  // and held for the traveller's decision, never silently dropped) when the
+  // type, day and city fit and the times overlap or start within an hour of
+  // each other (or either has no time), and one name contains the other
+  // ("Fushimi Inari" / "Fushimi Inari Taisha"), the maps queries or place
+  // IDs agree, or both carry coordinates within 150 m. The same venue on
+  // another day, or later the same day with no overlap, is a repeat visit and
+  // matches nothing.
+  const AGENDA_NEAR_MIN = 60;
+  const AGENDA_NEAR_KM = 0.15;
+  function agendaNameKey(text) {
+    const t = String(text == null ? '' : text);
+    const split = splitMealTitle(t);
+    return (split ? split.title : t).normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase()
+      .replace(/&/g, ' and ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  }
+  const agendaCompact = k => k.replace(/ /g, '');
+  const agendaLocKey = l => agendaCompact(agendaNameKey(l));
+  const agendaMin = t => (AGENDA_CLOCK.test(String(t || '')) ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null);
+
+  // 'same' | 'near' | 'apart' | 'unknown' for two entries on one day
+  function agendaTimeRelation(a, b) {
+    const sa = agendaMin(a.startTime), sb = agendaMin(b.startTime);
+    if (sa == null || sb == null) return 'unknown';
+    if (sa === sb) return 'same';
+    const ea = agendaMin(a.endTime), eb = agendaMin(b.endTime);
+    const endA = ea != null && ea > sa ? ea : sa, endB = eb != null && eb > sb ? eb : sb;
+    if (Math.abs(sa - sb) <= AGENDA_NEAR_MIN || (sa < endB && sb < endA)) return 'near';
+    return 'apart';
+  }
+
+  function agendaNamesContain(ka, kb) {
+    if (!ka || !kb) return false;
+    const [short, long] = ka.length <= kb.length ? [ka, kb] : [kb, ka];
+    const ts = short.split(' '), tl = new Set(long.split(' '));
+    if (agendaCompact(short).length >= 5 && ts.every(w => tl.has(w))) return true;
+    // Run-together spellings ("Kinkakuji" inside "Kinkaku-ji Temple") count
+    // too, but never for a name carrying a number: "Stop 10" is not "Stop 100",
+    // and "Gate 1" is not "Gate 12".
+    return !/\d/.test(short) && agendaCompact(short).length >= 6 && agendaCompact(long).includes(agendaCompact(short));
+  }
+
+  const agendaPlaceId = it => (it && isPlainObject(it.place) && typeof it.place.id === 'string' && it.place.id.trim()) ? it.place.id.trim() : '';
+  function agendaCoordsNear(a, b) {
+    const pa = a && a.place, pb = b && b.place;
+    if (!isPlainObject(pa) || !isPlainObject(pb) || !validCoord(pa.lat, pa.lon) || !validCoord(pb.lat, pb.lon)) return false;
+    return distKm({ lat: Number(pa.lat), lon: Number(pa.lon) }, { lat: Number(pb.lat), lon: Number(pb.lon) }) <= AGENDA_NEAR_KM;
+  }
+
+  /** null, or { kind: 'exact' | 'possible', reason } */
+  function agendaMatch(a, b) {
+    if (!a || !b || a.type !== b.type || a.startDate !== b.startDate) return null;
+    if (a.type === 'stay' && (a.endDate || '') !== (b.endDate || '')) return null;
+    const pa = agendaPlaceId(a), pb = agendaPlaceId(b);
+    const samePlace = !!pa && pa === pb;
+    const la = agendaLocKey(a.location), lb = agendaLocKey(b.location);
+    if (la && lb && la !== lb && !samePlace) return null;
+    const time = agendaTimeRelation(a, b);
+    if (time === 'apart') return null;
+    const ka = agendaNameKey(a.title), kb = agendaNameKey(b.title);
+    const sameName = !!ka && agendaCompact(ka) === agendaCompact(kb);
+    const qa = agendaCompact(agendaNameKey(a.mapsQuery)), qb = agendaCompact(agendaNameKey(b.mapsQuery));
+    const sameQuery = !!qa && qa === qb;
+    const certain = time === 'same' || time === 'unknown';
+    if (certain && (sameName || samePlace || sameQuery)) {
+      return { kind: 'exact', reason: sameName ? 'the same name' : (samePlace ? 'the same Google place' : 'the same maps search') };
+    }
+    if (sameName || samePlace || sameQuery || agendaNamesContain(ka, kb) || agendaCoordsNear(a, b)) {
+      const why = sameName ? 'the same name' : samePlace ? 'the same Google place' : sameQuery ? 'the same maps search'
+        : agendaCoordsNear(a, b) ? 'a place within 150 m' : 'a name inside the other';
+      return { kind: 'possible', reason: `${why}${time === 'near' ? ', at a nearby time' : ''}` };
+    }
+    return null;
+  }
+  const sameAgendaEntry = (a, b) => { const m = agendaMatch(a, b); return !!m && m.kind === 'exact'; };
+
+  // What a "Replace unbooked agenda" import may remove: plans, never bookings.
+  // Stays, flights and between-city transport are never eligible, and neither
+  // is anything Booked, Cancelled (kept on purpose, often as a refund
+  // reminder) or carrying a confirmation code.
+  function isReplaceableAgendaItem(it) {
+    return !!it && AGENDA_REPLACEABLE_TYPES.includes(it.type)
+      && AGENDA_REPLACEABLE_STATUSES.includes(it.status || 'to-book')
+      && !String(it.confirmation || '').trim();
+  }
+
+  const agendaLabel = (raw, index) => `Item ${index + 1}${raw && typeof raw.title === 'string' && raw.title.trim() ? ` "${raw.title.trim().slice(0, 60)}"` : ''}`;
+  const agendaItemName = it => `"${String((it && it.title) || '').slice(0, 60)}"`;
+
+  /**
+   * The whole import worked out against the trip, without touching it.
+   * opts: { mode: 'add' | 'replace', includeOutside, trusted, approved,
+   *         addPossible: [entry index], allowMoves: [entry index] }
+   * Returns {
+   *   ok, error, ready,
+   *   invalid: [{index, label, field, message}],          blocks everything
+   *   add: [{index, raw}],                                items to create
+   *   removeIds: [id],                                    existing items a replace removes
+   *   duplicates: [{index, label, reason}],               exact; skipped, no approval needed
+   *   possible, conflicts, moves, outside: [{index, label, reason}],
+   *   shortened: [{index, label, field, cap, length, lost}],
+   *   adjusted, notes: [text], ignored: [[field, count]],
+   *   approvalRequired: [text],    what the traveller must accept first
+   *   finalCount, detected, days, start, end, range
+   * }
+   * `ready` is the one answer the app acts on: valid, and either nothing is
+   * left out or shortened, or the traveller approved exactly that.
+   */
+  function planAgendaImport(trip, entries, opts = {}) {
+    const mode = opts.mode === 'replace' ? 'replace' : 'add';
+    const items = (trip && Array.isArray(trip.items)) ? trip.items : [];
+    const list = Array.isArray(entries) ? entries : [];
+    const res = {
+      ok: false, ready: false, error: '', mode, trusted: opts.trusted === true,
+      invalid: [], add: [], removeIds: [], duplicates: [], possible: [], conflicts: [], moves: [], outside: [],
+      shortened: [], adjusted: [], notes: [], ignored: [], approvalRequired: [],
+      finalCount: items.length, detected: list.length, days: 0, start: '', end: '', range: null,
+    };
+    // a Map, so a pasted "__proto__" or "constructor" key is only ever counted
+    const ignored = new Map();
+    if (!list.length) { res.error = 'The JSON holds no agenda items.'; return res; }
+    if (list.length > AGENDA_MAX_ITEMS) {
+      res.error = `The JSON holds ${list.length} items, more than the ${AGENDA_MAX_ITEMS} one import can take. Split it into two pastes.`;
+      return res;
+    }
+    const currency = (trip && /^[A-Z]{3}$/.test(trip.currency || '')) ? trip.currency : 'USD';
+    const checked = [];
+    list.forEach((e, index) => {
+      if (e.op !== 'add') {
+        res.invalid.push({ index, label: agendaLabel(null, index), field: 'op', message: `"${String(e.op).slice(0, 20)}" is not an add, so it needs to be reviewed as a card` });
+        return;
+      }
+      const v = validateAgendaItem(e.item, currency, { trusted: res.trusted });
+      for (const k of v.ignored) ignored.set(k, (ignored.get(k) || 0) + 1);
+      if (!v.ok) {
+        for (const x of v.errors) res.invalid.push({ index, label: agendaLabel(e.item, index), field: x.field, message: x.message });
+        return;
+      }
+      checked.push({ index, raw: v.raw, notes: v.notes, adjusted: v.adjusted, shortened: v.shortened });
+    });
+
+    res.ignored = [...ignored];
+    const dates = [...new Set(checked.map(c => c.raw.startDate))].sort();
+    res.days = dates.length;
+    res.start = dates[0] || '';
+    res.end = checked.reduce((m, c) => {
+      const e = c.raw.endDate && c.raw.endDate > c.raw.startDate ? c.raw.endDate : c.raw.startDate;
+      return e > m ? e : m;
+    }, '');
+    if (res.invalid.length) {
+      res.error = `${res.invalid.length === 1 ? 'One problem' : `${res.invalid.length} problems`} in the JSON, so nothing was added. Fix ${res.invalid.length === 1 ? 'it' : 'them'} and paste again.`;
+      return res;
+    }
+
+    // The trip's own dates, from the items it already holds. An import never
+    // stretches them without being asked.
+    const stats = tripStats({ items });
+    res.range = (isIsoDate(stats.start) && isIsoDate(stats.end)) ? { start: stats.start, end: stats.end } : null;
+    const active = items.filter(it => it && it.status !== 'cancelled');
+    const accepted = [];
+    // per-item decisions the traveller made in the summary, by entry index
+    const addPossible = new Set(Array.isArray(opts.addPossible) ? opts.addPossible : []);
+    const moveOk = new Set(Array.isArray(opts.allowMoves) ? opts.allowMoves : []);
+    const importDates = new Set(dates);
+    const claimedIds = new Map(); // existing id -> the entry index that claimed it
+    const matched = new Set();     // existing items an exact duplicate stands for: kept
+    const referenced = new Set();  // existing items a held-back entry points at: kept
+    const reused = new Set();      // existing items whose id an accepted entry carries
+    for (const c of checked) {
+      const r = c.raw;
+      const label = agendaLabel(r, c.index);
+      const twin = accepted.find(a => sameAgendaEntry(a.raw, r));
+      if (twin) {
+        res.duplicates.push({ index: c.index, label, reason: `appears twice in the pasted JSON (same as item ${twin.index + 1})` });
+        continue;
+      }
+      const same = active.find(it => sameAgendaEntry(it, r));
+      if (same) {
+        matched.add(same.id);
+        res.duplicates.push({ index: c.index, label, reason: `is already in the trip as ${agendaItemName(same)}` });
+        continue;
+      }
+      // A REUSED ID. Add only never modifies anything, so it is a conflict.
+      // Replace may update an unbooked plan of the same type when that plan
+      // sits on one of THIS import's dates (in scope); one on another date
+      // would be MOVED, which only a per-item "Move it" tick authorises.
+      // Protected items, a change of type, and a second entry claiming an id
+      // already claimed in this paste are conflicts.
+      const byId = r.id ? items.find(it => it.id === r.id) : null;
+      if (byId) {
+        const claimed = claimedIds.get(byId.id);
+        let why = '';
+        if (claimed !== undefined) why = `reuses the id that item ${claimed + 1} in this paste already uses`;
+        else if (mode !== 'replace') why = `has the id of ${agendaItemName(byId)}, which is already in the trip with different details; Add only never changes an existing item${isReplaceableAgendaItem(byId) ? ' (Replace unbooked agenda can update it)' : ''}`;
+        else if (!isReplaceableAgendaItem(byId)) why = `has the id of ${agendaItemName(byId)}, which is protected (booked, cancelled, a stay or travel, or with a confirmation code)`;
+        else if (byId.type !== r.type) why = `has the id of ${agendaItemName(byId)} but a different type (${byId.type} there, ${r.type} here)`;
+        if (why) {
+          // The existing item is kept untouched, EXCEPT when an earlier entry
+          // in this paste already claimed it: then its replacement is going in
+          // and protecting it would leave the old and the new side by side.
+          if (claimed === undefined) referenced.add(byId.id);
+          res.conflicts.push({ index: c.index, label, reason: why });
+          continue;
+        }
+        claimedIds.set(byId.id, c.index);
+        if (!importDates.has(byId.startDate) && !moveOk.has(c.index)) {
+          referenced.add(byId.id);
+          res.moves.push({ index: c.index, label, reason: `would move ${agendaItemName(byId)} from ${byId.startDate}, a date this import does not cover, to ${r.startDate}` });
+          continue;
+        }
+        reused.add(byId.id);
+      }
+      if (r.type === 'stay') {
+        const clash = active.find(it => it.type === 'stay' && isIsoDate(it.startDate) && isIsoDate(it.endDate)
+          && r.startDate < it.endDate && it.startDate < r.endDate);
+        if (clash) {
+          referenced.add(clash.id);
+          res.conflicts.push({ index: c.index, label, reason: `overlaps the nights of ${agendaItemName(clash)} (${clash.startDate} to ${clash.endDate})` });
+          continue;
+        }
+      }
+      if (r.type === 'flight' || r.type === 'transport') {
+        const clash = active.find(it => (it.type === 'flight' || it.type === 'transport') && it.startDate === r.startDate
+          && (!it.startTime || !r.startTime || it.startTime === r.startTime));
+        if (clash) {
+          referenced.add(clash.id);
+          res.conflicts.push({ index: c.index, label, reason: `may be the same leg as ${agendaItemName(clash)} on ${clash.startDate}` });
+          continue;
+        }
+      }
+      const near = active.map(it => ({ it, m: agendaMatch(it, r) })).find(x => x.m && x.m.kind === 'possible' && !reused.has(x.it.id));
+      const nearNew = !near && accepted.map(a => ({ a, m: agendaMatch(a.raw, r) })).find(x => x.m && x.m.kind === 'possible');
+      if ((near || nearNew) && !addPossible.has(c.index)) {
+        if (near) referenced.add(near.it.id);
+        res.possible.push({
+          index: c.index, label,
+          reason: near ? `may be ${agendaItemName(near.it)}, already in the trip (${near.m.reason})`
+            : `may be the same as item ${nearNew.a.index + 1} ${agendaItemName(nearNew.a.raw)} in this paste (${nearNew.m.reason})`,
+        });
+        continue;
+      }
+      if (near) referenced.add(near.it.id);
+      const lastDay = r.endDate && r.endDate > r.startDate ? r.endDate : r.startDate;
+      if (res.range && (r.startDate < res.range.start || lastDay > res.range.end) && !opts.includeOutside) {
+        res.outside.push({ index: c.index, label, reason: `is on ${r.startDate}, outside the trip's dates` });
+        continue;
+      }
+      accepted.push(c);
+    }
+    res.add = accepted.map(c => ({ index: c.index, raw: c.raw }));
+    for (const c of accepted) {
+      const label = agendaLabel(c.raw, c.index);
+      for (const s of c.shortened) res.shortened.push({ index: c.index, label, ...s });
+      for (const a of c.adjusted) res.adjusted.push(`${label} ${a}`);
+      for (const n of c.notes) res.notes.push(`${label}: ${n}`);
+    }
+    if (mode === 'replace') {
+      // A date is replaced only when this import actually puts something on
+      // it (a new item, or an exact duplicate that stands for one already
+      // there). A date whose every entry was held back keeps what it has, so
+      // nothing is ever deleted without its replacement going in.
+      const covered = new Set([
+        ...accepted.map(c => c.raw.startDate),
+        ...items.filter(it => matched.has(it.id)).map(it => it.startDate),
+      ]);
+      // A reused id is removed only because its replacement goes in: in scope
+      // (one of this import's dates) or a move the traveller ticked.
+      res.removeIds = items.filter(it => isReplaceableAgendaItem(it)
+        && (covered.has(it.startDate) || reused.has(it.id))
+        && !matched.has(it.id) && !referenced.has(it.id)).map(it => it.id);
+    }
+    const held = res.conflicts.length + res.possible.length + res.moves.length + res.outside.length;
+    if (held) res.approvalRequired.push(`${held} item${held === 1 ? ' is' : 's are'} left out (listed above)`);
+    if (res.shortened.length) res.approvalRequired.push(`${res.shortened.length} field${res.shortened.length === 1 ? ' is' : 's are'} shortened (the text that would be lost is shown above)`);
+    res.finalCount = items.length - res.removeIds.length + res.add.length;
+    res.ok = true;
+    res.ready = !res.approvalRequired.length || opts.approved === true;
+    return res;
+  }
+
+  // What the traveller approves: everything that would be left out or cut,
+  // by item and field. The app stores this at the tick and re-checks it at
+  // the press, so an approval never carries over to a different outcome.
+  function agendaApprovalKey(plan) {
+    if (!plan || !plan.ok) return '';
+    return JSON.stringify([
+      plan.mode, plan.trusted, plan.add.map(x => x.index), plan.removeIds,
+      plan.conflicts.map(x => x.index), plan.possible.map(x => x.index), plan.moves.map(x => x.index), plan.outside.map(x => x.index),
+      plan.shortened.map(x => [x.index, x.field, x.length]),
+    ]);
+  }
+
+  // ---------- scheduling overlaps the app's warnings do not cover ----------
+  // The issues panel flags two items at the SAME clock time, not two whose
+  // spans overlap, nor an activity booked while a flight is in the air. For an
+  // import those are worth saying before anything is added. Timed items only
+  // (a stay, a note or an untimed entry has no span), in absolute minutes so a
+  // flight that lands the next day still covers the right hours. Only pairs
+  // involving something the import adds, and never an item it removes.
+  function agendaSpan(it) {
+    if (!it || it.status === 'cancelled' || it.type === 'stay' || it.type === 'note') return null;
+    const s = agendaMin(it.startTime);
+    if (s == null || !isIsoDate(it.startDate)) return null;
+    const day0 = diffDays(DATE_MIN, it.startDate) * 1440;
+    const start = day0 + s;
+    const e = agendaMin(it.endTime);
+    let end = start;
+    if (e != null) {
+      const endDay = isIsoDate(it.endDate) && it.endDate >= it.startDate ? diffDays(DATE_MIN, it.endDate) * 1440 : day0;
+      end = Math.max(start, endDay + e);
+    }
+    return { start, end };
+  }
+  function agendaScheduleClashes(existing, added, removeIds) {
+    const gone = new Set(removeIds || []);
+    const olds = (existing || []).filter(it => it && !gone.has(it.id)).map(it => ({ it, span: agendaSpan(it), isNew: false }));
+    const news = (added || []).map(it => ({ it, span: agendaSpan(it), isNew: true }));
+    const all = [...olds, ...news].filter(x => x.span);
+    const out = [];
+    const travel = it => it.type === 'flight' || it.type === 'transport';
+    const when = x => `${x.it.startTime}${x.span.end > x.span.start ? `-${x.it.endTime}` : ''}`;
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const a = all[i], b = all[j];
+        if (!a.isNew && !b.isNew) continue;
+        if (a.span.start === b.span.start) continue; // the issues panel's own "same time" warning
+        const overlap = (a.span.end > a.span.start || b.span.end > b.span.start)
+          && a.span.start < Math.max(b.span.end, b.span.start + 1) && b.span.start < Math.max(a.span.end, a.span.start + 1);
+        if (!overlap) continue;
+        const [first, second] = a.span.start <= b.span.start ? [a, b] : [b, a];
+        const text = travel(first.it) && !travel(second.it)
+          ? `${agendaItemName(second.it)} (${second.it.startDate} ${when(second)}) is scheduled while ${agendaItemName(first.it)} is under way (${when(first)})`
+          : `${agendaItemName(second.it)} (${second.it.startDate} ${when(second)}) starts before ${agendaItemName(first.it)} ends (${when(first)})`;
+        out.push({ ids: [first.it.id, second.it.id], text });
+      }
+    }
+    return out;
+  }
+
   // ---------- a plan that never arrived is not an answer ----------
   //
   // THE SHAPE: a guided plan request answered with a paragraph - "Here is a
@@ -4151,8 +5042,12 @@ const TripLogic = (() => {
     };
   }
 
-  function buildPlanRequest(prefs, trip) {
+  // opts.agenda (the copy/paste tier): ask for ONE stop per slot, because
+  // that reply is imported as it stands rather than picked from as cards.
+  function buildPlanRequest(prefs, trip, opts = {}) {
     const p = prefs || {};
+    const agendaOnly = opts.agenda === true;
+    const choose = n => (agendaOnly ? '' : `, and give me ${n} options for each one`);
     const meals = p.meals || {};
     const styles = p.styles || {};
     const mealNames = ['breakfast', 'lunch', 'dinner'].filter(k => meals[k] !== false);
@@ -4184,15 +5079,15 @@ const TripLogic = (() => {
 
     if (activities) {
       const s = stylePhrase(styles.activities);
-      lines.push(`I would like ${activities} activities${s ? `, leaning ${s}` : ''}, and give me 2 options for each one.`);
+      lines.push(`I would like ${activities} activities${s ? `, leaning ${s}` : ''}${choose(2)}.`);
     }
     if (mealNames.length) {
       const s = stylePhrase(styles.meals);
-      lines.push(`Plan ${joinWords(mealNames, 'and')}${s ? `, leaning ${s}` : ''}, and give me 3 options for each one.`);
+      lines.push(`Plan ${joinWords(mealNames, 'and')}${s ? `, leaning ${s}` : ''}${choose(3)}.`);
     }
     if (drinks) {
       const s = stylePhrase(styles.drinks);
-      lines.push(`Include ${drinks} ${s ? `${s} drinks` : 'drinks'} stops, and give me 3 options for each one.`);
+      lines.push(`Include ${drinks} ${s ? `${s} drinks` : 'drinks'} stops${choose(3)}.`);
     }
     // Silence reads as permission: with no exclusion the model fills a "plan my
     // day" request with the slots the traveller switched off. Skipped types are
@@ -4208,6 +5103,7 @@ const TripLogic = (() => {
       lines.push(`${only}Do not suggest ${joinWords(off, 'or')}.`);
     }
 
+    if (agendaOnly) lines.push('Give me one complete agenda: a single choice for every stop, no alternatives.');
     if (budgetSel.length) {
       lines.push(`Keep the whole day ${joinWords(budgetSel.map(n => PLAN_BUDGETS[n]), 'or')}.`);
     }
@@ -8035,14 +8931,20 @@ const TripLogic = (() => {
     // deliberate act by the person paying. Positive prices are unaffected, and
     // a traveller's own refund on an existing item is never touched (an update
     // reads that back off the item, not off the model).
-    if (raw.cost != null && raw.cost !== '') {
-      const parsed = parseMoney(raw.cost).value;
+    // The copy/paste package asks for a guessed price as `estCost`, the field
+    // an item stores it in. A model's `cost` was always read as a guess here
+    // anyway, so an estCost is the same number under its honest name.
+    const priced = (raw.cost == null || raw.cost === '') && raw.estCost != null && raw.estCost !== '';
+    const rawCost = priced ? raw.estCost : raw.cost;
+    const rawCur = priced ? raw.estCostCurrency : raw.costCurrency;
+    if (rawCost != null && rawCost !== '') {
+      const parsed = parseMoney(rawCost).value;
       if (parsed != null && parsed >= 0) f.cost = parsed;
       else if (parsed == null) f.cost = null;
     }
-    if (raw.costCurrency != null && /^[A-Z]{3}$/.test(raw.costCurrency)) f.costCurrency = raw.costCurrency;
+    if (rawCur != null && /^[A-Z]{3}$/.test(rawCur)) f.costCurrency = rawCur;
     if (raw.costNote != null) f.costNote = clampStr(raw.costNote, 80).trim();
-    if (raw.details != null) f.details = clampStr(raw.details, 500).trim();
+    if (raw.details != null) f.details = clampStr(raw.details, DETAILS_MAX).trim();
     if (raw.mapsQuery != null) f.mapsQuery = clampStr(raw.mapsQuery, 200).trim();
     // `confirmation` is deliberately NOT read from a MODEL. A booking reference
     // is a fact only the traveller holds; a model can only guess one, and a
@@ -8486,22 +9388,82 @@ const TripLogic = (() => {
     return mode === 'plan' ? ASSIST_OPTIONS_PLAN : ASSIST_OPTIONS_CHAT;
   }
 
+  // COPY/PASTE ONLY: what the paste box imports, stated from the SAME
+  // constants the validator reads (AGENDA_TYPES, MEAL_META, AGENDA_TEXT_CAPS),
+  // so the prompt and the importer cannot drift apart without a test noticing.
+  // The worked example at the end is validated by agenda-import.test.js.
+  const ASSIST_IMPORT_EXAMPLE = {
+    tripActions: [
+      { op: 'add', item: { type: 'activity', meal: 'breakfast', title: 'Smart Coffee', location: 'Kyoto', startDate: '2027-01-14', startTime: '08:00', endTime: '08:45', mapsQuery: 'Smart Coffee Teramachi Kyoto', estCost: 1500, estCostCurrency: 'JPY', details: 'Retro kissaten. Order the French toast. Hours to check: opens 8:00, closed Tuesdays.' } },
+      { op: 'add', item: { type: 'activity', title: 'Zojo-ji New Year bell', location: 'Tokyo', startDate: '2026-12-31', startTime: '22:30', endDate: '2027-01-01', endTime: '00:45', mapsQuery: 'Zojo-ji Temple Minato Tokyo' } },
+    ],
+  };
+  // [field names, what the prompt says about them]. The names are exported so
+  // a test can hold them against AGENDA_FIELDS: a field the prompt offers that
+  // the importer does not store would be dropped from every reply.
+  function assistImportFields() {
+    const caps = AGENDA_TEXT_CAPS;
+    return [
+      [['type'], `type (required: one of ${AGENDA_TYPES.join(', ')})`],
+      [['title'], `title (required, ${caps.title} characters or shorter: the venue or activity name alone)`],
+      [['startDate'], 'startDate (required, YYYY-MM-DD)'],
+      [['endDate'], 'endDate (YYYY-MM-DD: required for a stay as the check-out date; the arrival date of an overnight flight or train; the next day for an activity that ends after midnight)'],
+      [['startTime', 'endTime'], 'startTime and endTime (HH:MM, 24-hour)'],
+      [['location'], `location (the city, ${caps.location} characters or shorter)`],
+      [['mapsQuery'], `mapsQuery (one specific venue plus its neighbourhood and city, ${caps.mapsQuery} characters or shorter)`],
+      [['meal'], `meal (activity only: one of ${Object.keys(MEAL_META).join(', ')})`],
+      [['estCost', 'estCostCurrency'], 'estCost (a number) and estCostCurrency (a 3-letter code such as JPY)'],
+      [['costNote'], `costNote (${caps.costNote} characters or shorter)`],
+      [['details'], `details (${caps.details} characters or shorter: what it is, what to order, how to reserve, ticket and entry information, how to get there, the official website, useful advice, and the opening hours you planned around, written as "Hours to check: ...")`],
+      [['status'], 'status (optional, and only "to-book" or "decide"; leave it out and the app marks the item To book)'],
+    ];
+  }
+  function assistImportFormat() {
+    const fields = assistImportFields().map(f => f[1]);
+    return [
+      'IMPORT FORMAT. The traveller pastes your whole reply back into the app, which reads the JSON and adds every item in one step. '
+        + 'Put ALL items in ONE ```json block shaped {"tripActions":[{"op":"add","item":{...}}, ...]} (a plain list of item objects is also accepted). '
+        + 'Write your explanation as prose before or after the block, never inside it.',
+      `Each item may carry only these fields, in any order, and may leave out any field that is not required: ${fields.join('; ')}.`,
+      'Every date and time is the LOCAL date and clock time at that place, exactly as a traveller there would read it: no time zones, no UTC and no offsets.',
+      'A multi-day agenda is one block: give every item its own startDate; days need not be consecutive. Cover every day the traveller asked for.',
+      'Every price you give is an ESTIMATE: write it as estCost and estCostCurrency. Never write cost or costCurrency, which hold only money the traveller has actually paid.',
+      'Never invent anything that only the traveller can know or that you cannot check: no booked status, no confirmation or reservation code, no Google place ID, no place field, no star rating or review count, no payment details.',
+      'The trip JSON above already holds the traveller\'s stays, flights and transport. Do not add, repeat, move or replace them; plan around them, and never schedule anything while they are travelling.',
+      'Check every venue is open at the exact date and time you schedule it, allowing for its weekly closing days, public holidays and seasonal hours on that date; if you are not sure it is open, choose another venue or another time, and say in your prose what the traveller should confirm.',
+      'Leave realistic travel time between consecutive stops, for the real journey between those two places at that hour.',
+      'Give ONE agenda: one item per stop, with no "group" field, no alternatives, no "option A / option B" and no second draft block. Alternatives belong in your prose, not in the JSON.',
+      'Example of the exact shape (two items on two days, the second ending after midnight):\n```json\n'
+        + JSON.stringify(ASSIST_IMPORT_EXAMPLE) + '\n```',
+    ].join(' ');
+  }
+
+  // The guided picker's copy/paste request asks for ONE agenda rather than
+  // options per slot: its reply is meant to be imported in one press.
+  const ASSIST_OPTIONS_AGENDA = 'This request is for a complete agenda the traveller will import as it is: '
+    + 'plan exactly one stop for each slot they asked for, with no alternatives and no "group" on any action.';
+
+  // `mode: 'agenda'` is the copy/paste tier's guided request: one importable
+  // agenda, so the alternatives mechanic and the generic item schema (which
+  // names `cost`) are replaced by the import format itself.
   function buildAssistPackage({ trip, focusDate, request, mode, origin }) {
+    const agenda = mode === 'agenda';
     const parts = [];
     parts.push('You are a travel-planning assistant helping edit a trip itinerary.');
     parts.push(ASSIST_HONESTY);
     parts.push('Here is the current trip as JSON:');
     parts.push(JSON.stringify(slimTripForAssistant(trip)));
-    parts.push(ASSIST_SCHEMA);
+    if (!agenda) parts.push(ASSIST_SCHEMA);
     parts.push(ASSIST_CONTRACT);
     parts.push(ASSIST_KINDS);
     parts.push(ASSIST_PLACE_FACTS);
     parts.push(ASSIST_AGENDA);
-    parts.push(ASSIST_GROUPS_MECHANIC);
-    parts.push(assistOptionRules(mode));
+    if (!agenda) parts.push(ASSIST_GROUPS_MECHANIC);
+    parts.push(agenda ? ASSIST_OPTIONS_AGENDA : assistOptionRules(mode));
     parts.push(ASSIST_MAPSQUERY);
     parts.push(ASSIST_HOURS);
     parts.push(ASSIST_DISTANCE);
+    parts.push(assistImportFormat());
     const originNote = assistOriginNote(origin);
     if (originNote) parts.push(originNote);
     if (focusDate && isIsoDate(focusDate)) parts.push(`The traveller is focused on this day: ${focusDate}.`);
@@ -11145,6 +12107,12 @@ const TripLogic = (() => {
     FORECAST_CONDITIONS, forecastConditionKey, forecastCondition, forecastChipParts,
     setTempUnit, getTempUnit, tempSpan,
     extractTripActions, validateTripAction, buildAssistPackage, buildAssistSystemPrompt,
+    findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, validateAgendaItem, planAgendaImport,
+    assistImportFormat, assistImportFields, ASSIST_IMPORT_EXAMPLE,
+    sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
+    AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, DETAILS_MAX,
+    packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
+    textHash,
     fitAssistContext, ASSIST_DETAILS_BUDGET, ASSIST_TRUNCATED_NOTE,
     assistOptionRules, assistOriginNote, PLAN_MEAL_OPTIONS, PLAN_ACTIVITY_OPTIONS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,

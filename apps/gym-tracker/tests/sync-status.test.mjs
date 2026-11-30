@@ -393,6 +393,20 @@ widgetTest('a merge conflict is shown with the shared wording and stays up until
     assert.equal(w.banner.hidden, true, 'and once dismissed it stays dismissed');
 });
 
+widgetTest('Download the saved copy asks the engine for the copy this conflict wrote (PR #697)', {}, (w) => {
+    const asked = [];
+    window.__shevatoDownloadConflictCopies = (ids) => { asked.push(ids); return true; };
+    const copy = (id, key) => ({ id, key, reason: 'record-conflict', at: '2026-11-30T00:00:00Z' });
+    w.fire('syncConflict', { key: 'gymTrackerPrograms', resolution: 'merged', conflictedRecordIds: ['p1'],
+        copies: [copy('old', 'gymTrackerPrograms'), copy('new', 'gymTrackerPrograms'), copy('x', 'gymTrackerSettings')] });
+    const button = w.banner.children.find((c) => c.className === 'sync-banner__action');
+    assert.equal(button.textContent, 'Download the saved copy');
+    button.listeners.click();
+    assert.deepEqual(asked, [['new']]);
+    w.fire('syncConflict', { key: 'gymTrackerPrograms', resolution: 'merged', conflictedRecordIds: [], copies: [copy('old', 'gymTrackerPrograms')] });
+    assert.equal(w.banner.children.find((c) => c.className === 'sync-banner__action'), undefined, 'a clean merge wrote no copy');
+});
+
 widgetTest('a non-merge conflict says a copy of the other version was kept', {}, (w) => {
     w.fire('syncConflict', { key: 'gymTrackerSettings', resolution: 'remote-wins' });
     assert.equal(w.banner.dataset.state, 'conflict');

@@ -1,0 +1,1983 @@
+{
+  "fixture": "synthetic: invented trip data for tests, not a real itinerary",
+  "tripActions": [
+    {
+      "op": "add",
+      "item": {
+        "type": "note",
+        "title": "Check in online for the HND flight",
+        "startDate": "2027-10-05",
+        "details": "Seats and the meal request are set at online check-in, 24 hours before departure."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Tokyo Ramen Street",
+        "location": "Tokyo",
+        "startDate": "2027-10-06",
+        "startTime": "20:00",
+        "endTime": "21:00",
+        "mapsQuery": "Tokyo Ramen Street Tokyo Station",
+        "estCost": 1200,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Meiji Jingu",
+        "location": "Tokyo",
+        "startDate": "2027-10-07",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Meiji Jingu Tokyo",
+        "details": "Hours to check before going: Meiji Jingu keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Tsuta Ramen",
+        "location": "Tokyo",
+        "startDate": "2027-10-07",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Tsuta Ramen Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 3: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-07",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Uogashi Nihon-Ichi",
+        "location": "Tokyo",
+        "startDate": "2027-10-07",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Uogashi Nihon-Ichi Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Shinjuku Gyoen",
+        "location": "Tokyo",
+        "startDate": "2027-10-08",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Shinjuku Gyoen Tokyo",
+        "details": "Hours to check before going: Shinjuku Gyoen keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Afuri Ebisu",
+        "location": "Tokyo",
+        "startDate": "2027-10-08",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Afuri Ebisu Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 4: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-08",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Ebisu Yokocho",
+        "location": "Tokyo",
+        "startDate": "2027-10-08",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Ebisu Yokocho Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tokyo National Museum",
+        "location": "Tokyo",
+        "startDate": "2027-10-09",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Tokyo National Museum Tokyo",
+        "details": "Hours to check before going: Tokyo National Museum keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Ichiran Shibuya",
+        "location": "Tokyo",
+        "startDate": "2027-10-09",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Ichiran Shibuya Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 5: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-09",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Omoide Yokocho",
+        "location": "Tokyo",
+        "startDate": "2027-10-09",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Omoide Yokocho Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Ueno Park",
+        "location": "Tokyo",
+        "startDate": "2027-10-10",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Ueno Park Tokyo",
+        "details": "Hours to check before going: Ueno Park keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Tonkatsu Tonta",
+        "location": "Tokyo",
+        "startDate": "2027-10-10",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Tonkatsu Tonta Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 6: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-10",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Gonpachi Shibuya",
+        "location": "Tokyo",
+        "startDate": "2027-10-10",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Gonpachi Shibuya Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Asakusa Kannon Ura",
+        "location": "Tokyo",
+        "startDate": "2027-10-11",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Asakusa Kannon Ura Tokyo",
+        "details": "Hours to check before going: Asakusa Kannon Ura keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Kanda Matsuya",
+        "location": "Tokyo",
+        "startDate": "2027-10-11",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Kanda Matsuya Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 7: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-11",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Yakitori Toriki",
+        "location": "Tokyo",
+        "startDate": "2027-10-11",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Yakitori Toriki Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Nakameguro Canal Walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-12",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Nakameguro Canal Walk Tokyo",
+        "details": "Hours to check before going: Nakameguro Canal Walk keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Tsukiji Sushiko",
+        "location": "Tokyo",
+        "startDate": "2027-10-12",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Tsukiji Sushiko Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 8: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-12",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Sushi Zanmai Tsukiji",
+        "location": "Tokyo",
+        "startDate": "2027-10-12",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Sushi Zanmai Tsukiji Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Mori Art Museum",
+        "location": "Tokyo",
+        "startDate": "2027-10-13",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Mori Art Museum Tokyo",
+        "details": "Hours to check before going: Mori Art Museum keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Fuunji",
+        "location": "Tokyo",
+        "startDate": "2027-10-13",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Fuunji Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 9: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-13",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Ippudo Roppongi",
+        "location": "Tokyo",
+        "startDate": "2027-10-13",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Ippudo Roppongi Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Odaiba Seaside Park",
+        "location": "Tokyo",
+        "startDate": "2027-10-14",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Odaiba Seaside Park Tokyo",
+        "details": "Hours to check before going: Odaiba Seaside Park keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Butagumi",
+        "location": "Tokyo",
+        "startDate": "2027-10-14",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Butagumi Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 10: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-14",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Shinjuku Kappo Nakajima",
+        "location": "Tokyo",
+        "startDate": "2027-10-14",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Shinjuku Kappo Nakajima Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Yanaka Ginza",
+        "location": "Tokyo",
+        "startDate": "2027-10-15",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Yanaka Ginza Tokyo",
+        "details": "Hours to check before going: Yanaka Ginza keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Udon Shin",
+        "location": "Tokyo",
+        "startDate": "2027-10-15",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Udon Shin Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 11: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-15",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Den Jingumae",
+        "location": "Tokyo",
+        "startDate": "2027-10-15",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Den Jingumae Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Koishikawa Korakuen",
+        "location": "Tokyo",
+        "startDate": "2027-10-16",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Koishikawa Korakuen Tokyo",
+        "details": "Hours to check before going: Koishikawa Korakuen keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Maisen Ginza",
+        "location": "Tokyo",
+        "startDate": "2027-10-16",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Maisen Ginza Tokyo",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 12: Tokyo neighbourhood walk",
+        "location": "Tokyo",
+        "startDate": "2027-10-16",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Izakaya Ebisu Toyo",
+        "location": "Tokyo",
+        "startDate": "2027-10-16",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Izakaya Ebisu Toyo Tokyo",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Ginkaku-ji",
+        "location": "Kyoto",
+        "startDate": "2027-10-17",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Ginkaku-ji Kyoto",
+        "details": "Hours to check before going: Ginkaku-ji keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Omen Ginkakuji",
+        "location": "Kyoto",
+        "startDate": "2027-10-17",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Omen Ginkakuji Kyoto",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 13: Kyoto neighbourhood walk",
+        "location": "Kyoto",
+        "startDate": "2027-10-17",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Gion Karyo",
+        "location": "Kyoto",
+        "startDate": "2027-10-17",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Gion Karyo Kyoto",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Philosopher's Path",
+        "location": "Kyoto",
+        "startDate": "2027-10-18",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Philosopher's Path Kyoto",
+        "details": "Hours to check before going: Philosopher's Path keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Okutan Nanzenji",
+        "location": "Kyoto",
+        "startDate": "2027-10-18",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Okutan Nanzenji Kyoto",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 14: Kyoto neighbourhood walk",
+        "location": "Kyoto",
+        "startDate": "2027-10-18",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Pontocho Robin",
+        "location": "Kyoto",
+        "startDate": "2027-10-18",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Pontocho Robin Kyoto",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Nanzen-ji",
+        "location": "Kyoto",
+        "startDate": "2027-10-19",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Nanzen-ji Kyoto",
+        "details": "Hours to check before going: Nanzen-ji keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Honke Owariya",
+        "location": "Kyoto",
+        "startDate": "2027-10-19",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Honke Owariya Kyoto",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 15: Kyoto neighbourhood walk",
+        "location": "Kyoto",
+        "startDate": "2027-10-19",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Kichi Kichi Omurice",
+        "location": "Kyoto",
+        "startDate": "2027-10-19",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Kichi Kichi Omurice Kyoto",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Nijo Castle",
+        "location": "Kyoto",
+        "startDate": "2027-10-20",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Nijo Castle Kyoto",
+        "details": "Hours to check before going: Nijo Castle keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Ippudo Nishiki",
+        "location": "Kyoto",
+        "startDate": "2027-10-20",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Ippudo Nishiki Kyoto",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 16: Kyoto neighbourhood walk",
+        "location": "Kyoto",
+        "startDate": "2027-10-20",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Kyoto Gogyo",
+        "location": "Kyoto",
+        "startDate": "2027-10-20",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Kyoto Gogyo Kyoto",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Arashiyama Bamboo Grove",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Arashiyama Bamboo Grove Kyoto",
+        "details": "Hours to check before going: Arashiyama Bamboo Grove keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Yudofu Sagano",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Yudofu Sagano Kyoto",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 17: Kyoto neighbourhood walk",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Giro Giro Hitoshina",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Giro Giro Hitoshina Kyoto",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Kinkaku-ji",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Kinkaku-ji Kyoto",
+        "details": "Hours to check before going: Kinkaku-ji keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Menbakaichidai",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Menbakaichidai Kyoto",
+        "estCost": 1500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 18: Kyoto neighbourhood walk",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Izuju",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Izuju Kyoto",
+        "estCost": 4000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Wat Pho",
+        "location": "Bangkok",
+        "startDate": "2027-10-23",
+        "startTime": "07:30",
+        "endTime": "09:00",
+        "mapsQuery": "Wat Pho Bangkok",
+        "details": "Hours to check before going: Wat Pho keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Sorn",
+        "location": "Bangkok",
+        "startDate": "2027-10-23",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Sorn Bangkok",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Grand Palace",
+        "location": "Bangkok",
+        "startDate": "2027-10-24",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Grand Palace Bangkok",
+        "details": "Hours to check before going: Grand Palace keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Thipsamai Pad Thai",
+        "location": "Bangkok",
+        "startDate": "2027-10-24",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Thipsamai Pad Thai Bangkok",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 20: Bangkok neighbourhood walk",
+        "location": "Bangkok",
+        "startDate": "2027-10-24",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Bo.lan",
+        "location": "Bangkok",
+        "startDate": "2027-10-24",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Bo.lan Bangkok",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Jim Thompson House",
+        "location": "Bangkok",
+        "startDate": "2027-10-25",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Jim Thompson House Bangkok",
+        "details": "Hours to check before going: Jim Thompson House keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Krua Apsorn",
+        "location": "Bangkok",
+        "startDate": "2027-10-25",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Krua Apsorn Bangkok",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 21: Bangkok neighbourhood walk",
+        "location": "Bangkok",
+        "startDate": "2027-10-25",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Err Urban Rustic Thai",
+        "location": "Bangkok",
+        "startDate": "2027-10-25",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Err Urban Rustic Thai Bangkok",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Similan Islands snorkel trip",
+        "location": "Khao Lak",
+        "startDate": "2027-10-26",
+        "startTime": "07:30",
+        "endTime": "09:00",
+        "mapsQuery": "Similan Islands snorkel trip Khao Lak",
+        "details": "Hours to check before going: Similan Islands snorkel trip keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Takieng Khao Lak",
+        "location": "Khao Lak",
+        "startDate": "2027-10-26",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Takieng Khao Lak Khao Lak",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Khao Lak Lam Ru National Park",
+        "location": "Khao Lak",
+        "startDate": "2027-10-27",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Khao Lak Lam Ru National Park Khao Lak",
+        "details": "Hours to check before going: Khao Lak Lam Ru National Park keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Jumbo Seafood Khao Lak",
+        "location": "Khao Lak",
+        "startDate": "2027-10-27",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Jumbo Seafood Khao Lak Khao Lak",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 23: Khao Lak neighbourhood walk",
+        "location": "Khao Lak",
+        "startDate": "2027-10-27",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Khao Lak Seafood",
+        "location": "Khao Lak",
+        "startDate": "2027-10-27",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Khao Lak Seafood Khao Lak",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tsunami Memorial Park",
+        "location": "Khao Lak",
+        "startDate": "2027-10-28",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Tsunami Memorial Park Khao Lak",
+        "details": "Hours to check before going: Tsunami Memorial Park keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Go Tum Khao Lak",
+        "location": "Khao Lak",
+        "startDate": "2027-10-28",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Go Tum Khao Lak Khao Lak",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 24: Khao Lak neighbourhood walk",
+        "location": "Khao Lak",
+        "startDate": "2027-10-28",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Mama's Restaurant Khao Lak",
+        "location": "Khao Lak",
+        "startDate": "2027-10-28",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Mama's Restaurant Khao Lak Khao Lak",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Cheow Lan Lake longtail trip",
+        "location": "Krabi",
+        "startDate": "2027-10-29",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Cheow Lan Lake longtail trip Krabi",
+        "details": "Hours to check before going: Cheow Lan Lake longtail trip keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Floating raft lunch at Cheow Lan",
+        "location": "Krabi",
+        "startDate": "2027-10-29",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Floating raft lunch at Cheow Lan Krabi",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 25: Krabi neighbourhood walk",
+        "location": "Krabi",
+        "startDate": "2027-10-29",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Krabi Town Night Market",
+        "location": "Krabi",
+        "startDate": "2027-10-29",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Krabi Town Night Market Krabi",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Railay East Mangrove Walk",
+        "location": "Railay Beach",
+        "startDate": "2027-10-30",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Railay East Mangrove Walk Railay Beach",
+        "details": "Hours to check before going: Railay East Mangrove Walk keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Mangrove Bar",
+        "location": "Railay Beach",
+        "startDate": "2027-10-30",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Mangrove Bar Railay Beach",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 26: Railay Beach neighbourhood walk",
+        "location": "Railay Beach",
+        "startDate": "2027-10-30",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Flame Tree Restaurant",
+        "location": "Railay Beach",
+        "startDate": "2027-10-30",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Flame Tree Restaurant Railay Beach",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tonsai Beach climb",
+        "location": "Railay Beach",
+        "startDate": "2027-10-31",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Tonsai Beach climb Railay Beach",
+        "details": "Hours to check before going: Tonsai Beach climb keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Mama Chicken",
+        "location": "Railay Beach",
+        "startDate": "2027-10-31",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Mama Chicken Railay Beach",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 27: Railay Beach neighbourhood walk",
+        "location": "Railay Beach",
+        "startDate": "2027-10-31",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Railay Princess Seafood",
+        "location": "Railay Beach",
+        "startDate": "2027-10-31",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Railay Princess Seafood Railay Beach",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Diamond Cave",
+        "location": "Railay Beach",
+        "startDate": "2027-11-01",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Diamond Cave Railay Beach",
+        "details": "Hours to check before going: Diamond Cave keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Rapala Rastafarian Restaurant",
+        "location": "Railay Beach",
+        "startDate": "2027-11-01",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Rapala Rastafarian Restaurant Railay Beach",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 28: Railay Beach neighbourhood walk",
+        "location": "Railay Beach",
+        "startDate": "2027-11-01",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Last Bar Railay",
+        "location": "Railay Beach",
+        "startDate": "2027-11-01",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Last Bar Railay Railay Beach",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Maya Bay boat tour",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-11-02",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Maya Bay boat tour Ko Phi Phi",
+        "details": "Hours to check before going: Maya Bay boat tour keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Papaya Restaurant Phi Phi",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-11-02",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Papaya Restaurant Phi Phi Ko Phi Phi",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 29: Phi Phi neighbourhood walk",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-11-02",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Cosmic Restaurant Phi Phi",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-11-02",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Cosmic Restaurant Phi Phi Ko Phi Phi",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Long Beach Phi Phi",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-11-03",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Long Beach Phi Phi Ko Phi Phi",
+        "details": "Hours to check before going: Long Beach Phi Phi keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Garlic 1992",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-11-03",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Garlic 1992 Ko Phi Phi",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 30: Phi Phi neighbourhood walk",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-11-03",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Ali Baba Phi Phi",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-11-03",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Ali Baba Phi Phi Ko Phi Phi",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Wat Chalong",
+        "location": "Phuket",
+        "startDate": "2027-11-04",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Wat Chalong Phuket",
+        "details": "Hours to check before going: Wat Chalong keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Raya Restaurant",
+        "location": "Phuket",
+        "startDate": "2027-11-04",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Raya Restaurant Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 31: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-04",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Blue Elephant Phuket",
+        "location": "Phuket",
+        "startDate": "2027-11-04",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Blue Elephant Phuket Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Promthep Cape",
+        "location": "Phuket",
+        "startDate": "2027-11-05",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Promthep Cape Phuket",
+        "details": "Hours to check before going: Promthep Cape keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "One Chun Cafe",
+        "location": "Phuket",
+        "startDate": "2027-11-05",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "One Chun Cafe Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 32: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-05",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Suay Restaurant",
+        "location": "Phuket",
+        "startDate": "2027-11-05",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Suay Restaurant Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Phang Nga Bay kayak trip",
+        "location": "Phuket",
+        "startDate": "2027-11-06",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Phang Nga Bay kayak trip Phuket",
+        "details": "Hours to check before going: Phang Nga Bay kayak trip keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Kan Eang Seafood",
+        "location": "Phuket",
+        "startDate": "2027-11-06",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Kan Eang Seafood Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 33: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-06",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Kan Eang Pier",
+        "location": "Phuket",
+        "startDate": "2027-11-06",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Kan Eang Pier Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Old Phuket Town Sunday Market",
+        "location": "Phuket",
+        "startDate": "2027-11-07",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Old Phuket Town Sunday Market Phuket",
+        "details": "Hours to check before going: Old Phuket Town Sunday Market keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Tu Kab Khao",
+        "location": "Phuket",
+        "startDate": "2027-11-07",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Tu Kab Khao Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 34: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-07",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Boathouse Kata",
+        "location": "Phuket",
+        "startDate": "2027-11-07",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Boathouse Kata Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Freedom Beach",
+        "location": "Phuket",
+        "startDate": "2027-11-08",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Freedom Beach Phuket",
+        "details": "Hours to check before going: Freedom Beach keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Lock Tien Food Court",
+        "location": "Phuket",
+        "startDate": "2027-11-08",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Lock Tien Food Court Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 35: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-08",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "The Shore at Katathani",
+        "location": "Phuket",
+        "startDate": "2027-11-08",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "The Shore at Katathani Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Phuket Elephant Sanctuary",
+        "location": "Phuket",
+        "startDate": "2027-11-09",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Phuket Elephant Sanctuary Phuket",
+        "details": "Hours to check before going: Phuket Elephant Sanctuary keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Mee Ton Poe",
+        "location": "Phuket",
+        "startDate": "2027-11-09",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Mee Ton Poe Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 36: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-09",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Acqua Restaurant",
+        "location": "Phuket",
+        "startDate": "2027-11-09",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Acqua Restaurant Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Kata Noi Beach",
+        "location": "Phuket",
+        "startDate": "2027-11-10",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Kata Noi Beach Phuket",
+        "details": "Hours to check before going: Kata Noi Beach keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Kata Mama Seafood",
+        "location": "Phuket",
+        "startDate": "2027-11-10",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Kata Mama Seafood Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 37: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-10",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Pad Thai Shop Karon",
+        "location": "Phuket",
+        "startDate": "2027-11-10",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Pad Thai Shop Karon Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Phuket Trickeye Museum",
+        "location": "Phuket",
+        "startDate": "2027-11-11",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Phuket Trickeye Museum Phuket",
+        "details": "Hours to check before going: Phuket Trickeye Museum keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Rawai Seafood Market",
+        "location": "Phuket",
+        "startDate": "2027-11-11",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Rawai Seafood Market Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 38: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-11",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Kata Night Plaza",
+        "location": "Phuket",
+        "startDate": "2027-11-11",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Kata Night Plaza Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Wat Chalong",
+        "location": "Phuket",
+        "startDate": "2027-11-12",
+        "startTime": "09:30",
+        "endTime": "11:30",
+        "mapsQuery": "Wat Chalong Phuket",
+        "details": "Hours to check before going: Wat Chalong keeps its own opening days."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Raya Restaurant",
+        "location": "Phuket",
+        "startDate": "2027-11-12",
+        "startTime": "12:45",
+        "endTime": "13:45",
+        "mapsQuery": "Raya Restaurant Phuket",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Day 39: Phuket neighbourhood walk",
+        "location": "Phuket",
+        "startDate": "2027-11-12",
+        "startTime": "15:30",
+        "endTime": "17:00"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Blue Elephant Phuket",
+        "location": "Phuket",
+        "startDate": "2027-11-12",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "mapsQuery": "Blue Elephant Phuket Phuket",
+        "estCost": 800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "note",
+        "title": "Unpack and start the laundry",
+        "startDate": "2027-11-13"
+      }
+    }
+  ]
+}

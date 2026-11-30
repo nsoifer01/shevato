@@ -14,7 +14,9 @@ import {
   collectionGroup,
   getDocs,
   query,
-  where
+  where,
+  runTransaction,
+  FieldPath
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 import { auth } from '../firebase-config.js';
@@ -133,6 +135,11 @@ const CONFLICT_INDEX_KEY = 'shevato:sync-conflicts';
 // form is one small record per REGISTERED key (rev, hash, updatedAt, dirty),
 // so it is bounded by the app's key list and cannot grow with the data.
 const SYNC_REV_KEY_PREFIX = 'shevato:sync-revs:';
+// Stamped on every revision record this engine writes. A record without it was
+// written by an engine from before PR #697, whose conflict resolution could
+// leave a key dirty with this device's version over a base equal to the
+// cloud's; restoreRevisions does not trust that base (see there).
+const REV_RECORD_ENGINE = 2;
 // A device that conflicts repeatedly must not fill its own storage with
 // evidence of it.
 const MAX_CONFLICT_COPIES = 20;
@@ -845,6 +852,7 @@ class StorageSyncManager {
     this.restoreRevisions(state);
     this.synthesizeLocalWork(state);
     this.persistRevisions(namespace);
+    if (state.fromLegacyRecord) this.announceLegacyCopies(state);
 
     // Start Firebase listener — the listener's first snapshot doubles
     // as the initial merge, so we no longer need a separate `getDoc`
@@ -1450,7 +1458,7 @@ class StorageSyncManager {
     // the old account back over it.
     const stored = this.readStoredJson(SYNC_REV_KEY_PREFIX + namespace);
     if (stored && stored.uid && stored.uid !== state.userId) return;
-    const out = { uid: state.userId, keys: {} };
+    const out = { uid: state.userId, engine: REV_RECORD_ENGINE, keys: {} };
     for (const key of state.keys) {
       const rev = this.localRevisions.get(key);
       if (!rev) continue;
@@ -1501,6 +1509,17 @@ class StorageSyncManager {
     if (!stored || typeof stored !== 'object') return;
     if (stored.uid !== state.userId) return;   // a different account's counters
     const saved = stored.keys && typeof stored.keys === 'object' ? stored.keys : {};
+    // A pre-#697 engine resolving a conflict in this device's favour recorded
+    // the CLOUD's value as the agreed base and left its own version dirty. Its
+    // upload is refused under the writeRev rule, and on the first load of this
+    // engine that base equals the cloud, so the dirty value would read as the
+    // only side that moved and replace the cloud's, which that engine kept
+    // nowhere (a 19-item import lost in the sync emulator suite). A dirty key
+    // from such a record therefore has no agreed base: it is reconciled as a
+    // conflict, the cloud's version stays where they differ and this device's
+    // is kept as a recovery copy.
+    const legacy = stored.engine !== REV_RECORD_ENGINE;
+    state.fromLegacyRecord = legacy;
     // What was on disk, untouched, so requeueDirtyKeys can tell the write that
     // never landed apart from a value that drifted afterwards.
     state.restoredRevisions = saved;
@@ -1522,11 +1541,13 @@ class StorageSyncManager {
         this.localRevisions.set(key, { rev: 0, updatedAt: 0, hash: currentHash, dirty: false });
         continue;
       }
+      const dirty = !!entry.dirty || drifted;
+      if (dirty && legacy) this.forgetSyncBase(state.namespace, key);
       this.localRevisions.set(key, {
         rev: Number(entry.rev) || 0,
         updatedAt: Number(entry.updatedAt) || 0,
         hash: currentHash,
-        dirty: !!entry.dirty || drifted
+        dirty
       });
     }
   }
@@ -1585,10 +1606,22 @@ class StorageSyncManager {
     // this device's version is kept as a recovery copy; the content-hash
     // tie-break would hand an arbitrary half of the entries to a copy that
     // never saw the other. Entries only one side holds are unaffected.
-    const hasBase = !!this.syncBaseRecordFor(key);
+    //
+    //
+    // A RECORD BOTH SIDES CHANGED KEEPS THE CLOUD'S VERSION (2026-11-30, PR
+    // #697). The copy below saves THIS device's value. A content-hash
+    // tie-break used to pick the record's winner, so about half the time this
+    // device's version won, was published, and the cloud's version - already
+    // on screen on every other device - was kept nowhere: the copy held the
+    // winner, and the other devices, holding nothing unsaved, simply took the
+    // published value. The emulator suite caught that erasing a 19-item
+    // import made on another device. With the cloud's side of a conflicting
+    // record live, the copy is exactly what lost, and it is announced here
+    // with a way to download it. Records only one side changed still merge
+    // three-way, as before.
     const merge = (remoteValue === null || localValue === null)
       ? null
-      : mergeValues(this.syncBaseFor(key), localValue, remoteValue, { preferRemote: !hasBase });
+      : mergeValues(this.syncBaseFor(key), localValue, remoteValue, { preferRemote: true });
 
     if (merge) {
       // A merge loses nothing structurally, so a conflict copy is only kept
@@ -1627,6 +1660,9 @@ class StorageSyncManager {
       };
     }
 
+    // Not mergeable (a plain value, or deleted on one side): one whole value
+    // wins on revision, and the copy kept is always the LOSING side's.
+    const hasBase = !!this.syncBaseRecordFor(key);
     const winner = hasBase
       ? pickConflictWinner(localRev, remoteInfo)
       : (((localRev && localRev.rev) || 0) > (remoteInfo.rev || 0) ? 'local' : 'remote');
@@ -1679,6 +1715,27 @@ class StorageSyncManager {
       // A conflict copy we cannot store must not stop the resolution: the
       // merge or the winner still applies, and the page is still told.
     }
+  }
+
+  /**
+   * First start from a pre-#697 record (restoreRevisions): show the newest
+   * recovery copy that engine kept for this app. Copies are only offered as a
+   * conflict happens, and that engine's own notice could be replaced at once
+   * by "Back online", so an edit it set aside while its writes were refused
+   * would otherwise sit on the device with nothing pointing at it. Once: the
+   * record is marked as this engine's from this start on.
+   */
+  announceLegacyCopies(state) {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+    const keys = new Set(state.keys);
+    const own = this.listConflictCopies().filter((c) => c && keys.has(c.key));
+    if (!own.length) return;
+    const newest = own[own.length - 1];
+    try {
+      window.dispatchEvent(new CustomEvent('syncConflict', {
+        detail: { key: newest.key, resolution: 'remote-wins', copies: [newest], beforeUpdate: true }
+      }));
+    } catch (_) { /* never let a notification break a sync */ }
   }
 
   /** The recovery-copy index this device is holding, oldest first. */
@@ -1870,7 +1927,11 @@ class StorageSyncManager {
     state.inFlight = (state.inFlight || 0) + writes.size;
 
     try {
-      await this.flushToFirestore(state, writes);
+      const outcome = await this.flushToFirestore(state, writes);
+      const conflicts = (outcome && outcome.conflicts) || new Map();
+      const unsent = (outcome && outcome.unsent) || new Set();
+      const superseded = (outcome && outcome.superseded) || new Set();
+      const landed = new Map([...writes].filter(([key]) => !conflicts.has(key) && !unsent.has(key) && !superseded.has(key)));
 
       state.retryCount = 0;
       state.lastSyncTime = Date.now();
@@ -1878,7 +1939,7 @@ class StorageSyncManager {
       // The cloud has accepted these values, so this device no longer holds
       // anything the cloud has not seen: the keys are clean, and what was
       // written is now the state both sides agree on.
-      for (const [key, info] of writes) {
+      for (const [key, info] of landed) {
         const rev = this.localRevisions.get(key);
         if (rev && rev.rev === info.rev) this.localRevisions.set(key, { ...rev, dirty: false });
         this.rememberSyncBase(state.namespace, key, info.deleted ? null : info.value, state.userId);
@@ -1887,18 +1948,30 @@ class StorageSyncManager {
       // out, say) and nothing has restarted: there is no live revision map to
       // persist, and the one on disk still says dirty, so the next start
       // would send the write a second time.
-      if (!this.syncStates.has(state.namespace)) this.markAckedOnDisk(state, writes);
+      if (!this.syncStates.has(state.namespace)) this.markAckedOnDisk(state, landed);
       this.schedulePersistRevisions(state.namespace);
-      this.noteWriteRecovered(state, writes);
+      this.noteWriteRecovered(state, landed);
+      // HELD BACK by the revision check: the cloud moved under this device.
+      // Each moved key goes through the same door a snapshot would have sent
+      // it through - this device is dirty, so the verdict is 'conflict' and
+      // resolveConflict merges or keeps the losing side as a recovery copy
+      // and says so; whatever it decides to publish is queued by it. Keys in
+      // the same commit that did not move simply go again.
+      if (conflicts.size || unsent.size) {
+        await this.reconcileHeldBack(state, conflicts);
+        const retry = new Map([...writes].filter(([key]) => unsent.has(key)));
+        if (retry.size) requeueFailedWrites(queue, retry);
+        if (queue.size && !state.stopped) this.armFlushTimer(state, DEBOUNCE_MS);
+      }
 
       // Broadcast to peer tabs that this namespace just changed. Their
       // onSnapshot listeners will eventually fire too, but a same-origin
       // BroadcastChannel post arrives synchronously and lets a stale
       // listener tab (backgrounded, mid-reconnect) re-render immediately.
-      if (this.channel) {
+      if (this.channel && landed.size) {
         this.channel.publish(CHANNEL_MESSAGE_TYPES.DATA_UPDATED, {
           namespace: state.namespace,
-          keys: Array.from(writes.keys())
+          keys: Array.from(landed.keys())
         });
       }
 
@@ -1946,6 +2019,25 @@ class StorageSyncManager {
       }
     } finally {
       state.inFlight = Math.max(0, (state.inFlight || 0) - writes.size);
+    }
+  }
+
+  /**
+   * The cloud values a revision-checked flush found had moved, applied the
+   * way a snapshot delivers them. Chunked entries are reassembled first.
+   */
+  async reconcileHeldBack(state, conflicts) {
+    for (const [key, remote] of conflicts) {
+      try {
+        if (remote.chunked) await this.applyChunkedRemoteChange(state, key, remote, {});
+        else this.applyRemoteChange(key, remote, {});
+      } catch (err) {
+        // Unreadable now: the key stays dirty and queued work is untouched,
+        // so the next flush checks again rather than writing over it.
+        console.error(`Could not reconcile ${key} in ${state.namespace}:`, err);
+        const rev = this.localRevisions.get(key);
+        if (rev && rev.dirty) this.republishLocalValue(key);
+      }
     }
   }
 
@@ -2148,12 +2240,6 @@ class StorageSyncManager {
       newlyCommitted.push([this.chunkCountKey(state.namespace, key), { version, parts: parts.length }]);
     }
 
-    // Parts first, manifest second. A peer whose listener fires between the
-    // two writes must never see a manifest pointing at documents that are
-    // not there yet: it would reassemble a truncated value and JSON.parse
-    // would throw. In the other order it simply reads the previous version.
-    await Promise.all(chunkWrites.map(({ ref, body }) => setDoc(ref, body)));
-
     // Refuse to ship a payload that would breach Firestore's 1 MiB doc
     // ceiling. After chunking no single entry can reach it, so this is a
     // guard against a shape we have not anticipated; it is raised as a
@@ -2168,11 +2254,95 @@ class StorageSyncManager {
       throw error;
     }
 
+    // A REVISION-CHECKED WRITE (2026-11-30, PR #697). Every commit is a
+    // transaction that reads the document on the SERVER, runs the same
+    // verdict the snapshot listener would (verdictFor) on each key it is about
+    // to write, and writes only if none of them has moved under this device.
+    // Two failures it replaces:
+    //   - the blind `setDoc(..., { merge: true })` let a device that edited
+    //     offline overwrite a newer edit made elsewhere meanwhile: the write
+    //     went into the SDK's own offline queue and was replayed on reconnect
+    //     before this engine ever saw the newer value, and the other device,
+    //     holding nothing unsaved, simply took it. Silent, both ways;
+    //   - the transaction removed in 5a9ff3f5 (2026-05) never compared
+    //     anything: it copied the whole document back into the write, whose
+    //     re-sent serverTimestamp() paths made Firestore answer 400. This one
+    //     writes ONLY the keys being flushed, exactly the payload the blind
+    //     write sent.
+    // A transaction never enters the offline queue (the SDK refuses it with
+    // 'unavailable', which is retryable: the write is parked, dirty and
+    // persisted, and resent on the next trigger), and Firestore commits it
+    // only if the document is still the one read, so nothing can slip in
+    // between the check and the write. `meta.writeRev` advances by exactly
+    // one per commit; firestore.rules requires that on the sync documents, so
+    // a write that did not read the current document - a copy of the app
+    // from before this change, or anything replayed from an offline queue -
+    // is refused by the server instead of overwriting.
+    const chunksByKey = new Map();
+    for (const w of chunkWrites) {
+      const list = chunksByKey.get(w.body.key) || [];
+      list.push(w);
+      chunksByKey.set(w.body.key, list);
+    }
+    const outcome = { conflicts: new Map(), unsent: new Set(), superseded: new Set() };
     for (const batch of batches) {
-      await setDoc(docRef, {
-        data: batch,
-        meta: { lastUpdated: serverTimestamp() }
-      }, { merge: true });
+      const keys = Object.keys(batch);
+      const found = await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(docRef);
+        const server = snapshot.exists() ? (snapshot.data() || {}) : {};
+        const serverData = (server && typeof server.data === 'object' && server.data) || {};
+        const moved = new Map();
+        // SUPERSEDED: the value this flush took is no longer this device's
+        // value for the key. The watch stream can deliver the newer cloud
+        // value and resolve the conflict (remote wins, a copy kept) after the
+        // flush took its values but before this transaction reads; the cloud
+        // is then "seen", so the check below passes, and committing would put
+        // the stale value back over the cloud's. The emulator suite caught
+        // exactly that undoing a 147-item import (2026-11-30). A superseded
+        // key is not sent: whatever replaced it queued its own write, or is
+        // the cloud's value already.
+        const superseded = new Set();
+        for (const key of keys) {
+          const info = writes.get(key);
+          const current = this.localRevisions.get(key);
+          if (!current || current.rev !== info.rev || (info.hash !== undefined && current.hash !== info.hash)) superseded.add(key);
+        }
+        for (const key of keys) {
+          if (superseded.has(key)) continue;
+          const remote = serverData[key];
+          if (remote && typeof remote === 'object' && this.verdictFor(key, remote) === 'conflict') moved.set(key, remote);
+        }
+        if (moved.size) return { moved, superseded };
+        const live = keys.filter((key) => !superseded.has(key));
+        if (!live.length) return { moved, superseded };
+        const writeRev = (Number(server && server.meta && server.meta.writeRev) || 0) + 1;
+        // Parts first, manifest second, in the same commit: a reader never sees
+        // a manifest whose parts are not there yet.
+        for (const key of live) for (const { ref, body } of chunksByKey.get(key) || []) transaction.set(ref, body);
+        // mergeFields, not merge: true. `merge: true` merges NESTED maps, so an
+        // entry whose value had LOST a property (a day removed from a map, a
+        // field cleared from an object) kept the old property on the server,
+        // and every other device read it back. Naming each entry's path
+        // replaces that entry whole and leaves every other key alone, which is
+        // what "surgical" was always meant to mean. FieldPath, because sync
+        // keys contain characters a dotted path string would misread.
+        transaction.set(docRef, {
+          data: Object.fromEntries(live.map((key) => [key, batch[key]])),
+          meta: { lastUpdated: serverTimestamp(), writeRev }
+        }, {
+          mergeFields: [
+            ...live.map((key) => new FieldPath('data', key)),
+            new FieldPath('meta', 'lastUpdated'),
+            new FieldPath('meta', 'writeRev')
+          ]
+        });
+        return { moved, superseded };
+      });
+      for (const key of found.superseded) outcome.superseded.add(key);
+      if (found.moved.size) {
+        for (const [key, remote] of found.moved) outcome.conflicts.set(key, remote);
+        for (const key of keys) if (!found.moved.has(key) && !found.superseded.has(key)) outcome.unsent.add(key);
+      }
     }
 
     // ONLY NOW. Every part above is written before the manifest, and the
@@ -2185,12 +2355,20 @@ class StorageSyncManager {
     // manifest names its version) and costs a little storage until the next
     // sweep. Losing the pointer to it is worse than leaving it, so the
     // bookkeeping below only advances for keys whose manifest landed.
+    // A key held back by the revision check landed nothing: its pointer does
+    // not advance, and while anything was held back no part is swept (the
+    // next successful flush sweeps them).
+    const held = new Set([...outcome.conflicts.keys(), ...outcome.unsent, ...outcome.superseded]);
     for (const [countKey, committed] of newlyCommitted) {
+      if ([...held].some((key) => this.chunkCountKey(state.namespace, key) === countKey)) continue;
       this.committedChunks.set(countKey, committed);
     }
-    for (const ref of staleChunks) {
-      try { await deleteDoc(ref); } catch (_) { /* swept again next time */ }
+    if (!held.size) {
+      for (const ref of staleChunks) {
+        try { await deleteDoc(ref); } catch (_) { /* swept again next time */ }
+      }
     }
+    return outcome;
   }
 
   // Which account the synced localStorage keys on this device belong to.
@@ -2447,6 +2625,7 @@ class StorageSyncManager {
         syncedHash: rev ? String(rev.hash || '') : '',
         dirty: !!(rev && rev.dirty),
         base: bases && typeof bases[key] === 'object' ? bases[key] : null,
+        engine: revs && revs.engine === REV_RECORD_ENGINE ? REV_RECORD_ENGINE : 0,
         work: provenance ? provenance.work !== false : true
       };
     }
@@ -2508,7 +2687,9 @@ class StorageSyncManager {
         updatedAt: 0,
         dirty: !!entry.dirty
       };
-      if (entry.base && typeof entry.base === 'object') bases[key] = entry.base;
+      // A dirty entry parked from a pre-#697 record keeps no base (restoreRevisions).
+      const trusted = entry.engine === REV_RECORD_ENGINE || !entry.dirty;
+      if (trusted && entry.base && typeof entry.base === 'object') bases[key] = entry.base;
       if (entry.work === false) this.recordLocalWork(key, String(entry.hash || ''), false);
       restored++;
     }
@@ -2549,8 +2730,12 @@ class StorageSyncManager {
       const current = newOwner ? null : this.readStoredJson(revKey);
       const keys = current && current.uid === uid && current.keys && typeof current.keys === 'object'
         ? current.keys : {};
+      // Keep what wrote the entries already here: a pre-#697 record stays
+      // unmarked, so restoreRevisions still distrusts its dirty keys' bases.
+      // Restored parked entries were vetted by restoreParkedLocalData.
+      const marked = Object.keys(keys).length === 0 || current.engine === REV_RECORD_ENGINE;
       if (restored && restored.revs) Object.assign(keys, restored.revs);
-      setItem(revKey, JSON.stringify({ uid, keys }));
+      setItem(revKey, JSON.stringify(marked ? { uid, engine: REV_RECORD_ENGINE, keys } : { uid, keys }));
 
       const baseKey = SYNC_BASE_KEY_PREFIX + namespace;
       const currentBases = newOwner ? null : this.readStoredJson(baseKey);
@@ -3448,6 +3633,30 @@ export function readConflictCopy(id) {
 }
 
 /**
+ * Hand the given recovery copies to the person as one `.json` file, changing
+ * nothing (PR #697). This is what a conflict notice's "Download the saved
+ * copy" does, in every app. One copy holding a Trip Planner db (`trips`) is
+ * written as that db, which is the shape Trip Planner's Import JSON reads;
+ * anything else is written as the list of copies ({ key, value, reason, at }).
+ *
+ * @param {string[]} ids copy ids from a `syncConflict` event or listConflictCopies()
+ * @returns {boolean} whether a file was offered
+ */
+export function downloadConflictCopies(ids) {
+  const copies = (Array.isArray(ids) ? ids : []).map((id) => syncManager.readConflictCopy(id)).filter(Boolean);
+  if (!copies.length || typeof document === 'undefined' || typeof Blob === 'undefined') return false;
+  const one = copies.length === 1 && copies[0].value && Array.isArray(copies[0].value.trips) ? copies[0].value : copies;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(one, null, 2)], { type: 'application/json' }));
+  a.download = `shevato-saved-copy-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+  return true;
+}
+
+/**
  * Delete a user's cloud-side app document. Single canonical entry point
  * for app-level "wipe cloud data" buttons — previously the gym tracker
  * imported Firestore directly to do this, which violated the rule that
@@ -3692,6 +3901,9 @@ if (typeof window !== 'undefined') {
   // leave first. firebase-config.js cannot import this module (this module
   // imports it), hence the window hook.
   window.__shevatoFlushSync = () => syncManager.flushAllNow();
+  // The conflict notices (assets/js/sync-status.js, a classic script, and Gym
+  // Tracker's own widget) offer the recovery copies through this.
+  window.__shevatoDownloadConflictCopies = (ids) => downloadConflictCopies(ids);
   // MapTap Rivals (a classic script) asks this before registering anything
   // with its scheduled-prediction function, so a tab never re-registers an
   // account that is being deleted in another tab.

@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 const chatExpiry = () => new Date(Date.now() + 24 * 3600_000);
 import {
     startEmulator, loadRules, loadRulesFile, clearData, authToken, OWNER,
-    createDoc, updateDoc, getDoc, deleteDoc, listDocs, queryEquals,
+    createDoc, updateDoc, getDoc, deleteDoc, listDocs, queryEquals, patchDoc,
     DENY_ALL_RULES, EMULATOR_HOST,
 } from './emulator-harness.mjs';
 
@@ -1034,13 +1034,75 @@ if (!setup.ok) {
 
     test('no-regression: users/{uid} sync namespace is self-only and registered-only', async () => {
         assert.equal(await createDoc('users/alice/apps/trip-planner',
-            { data: { k: 1 }, meta: { lastUpdated: 1 } }, ALICE), 200);
+            { data: { k: 1 }, meta: { lastUpdated: 1, writeRev: 1 } }, ALICE), 200);
         assert.equal(await getDoc('users/alice/apps/trip-planner', BOB), 403);
         assert.equal(await updateDoc('users/alice/apps/trip-planner',
-            { data: { k: 2 } }, BOB), 403);
+            { data: { k: 2 }, meta: { lastUpdated: 2, writeRev: 2 } }, BOB), 403);
         assert.equal(await createDoc('users/guest1/apps/trip-planner',
-            { data: {}, meta: { lastUpdated: 1 } }, GUEST), 403,
+            { data: {}, meta: { lastUpdated: 1, writeRev: 1 } }, GUEST), 403,
             'anonymous users have no persistent profile');
+    });
+
+    /* ------- sync documents: revision-checked writes (PR #697) ------- */
+    // Every write to users/{uid}/apps/{ns} must advance meta.writeRev by
+    // exactly one. The masked PATCHes below are byte-for-byte what the client
+    // SDK sends: `merge: true` from a copy of the app before the change (no
+    // writeRev), and the engine's own `mergeFields` commit (writeRev + 1).
+    const SYNC = 'users/alice/apps/tripPlannerApp';
+    const entry = (v) => ({ value: v, rev: 1, hash: 'h' });
+    const legacyMerge = (key, v) => patchDoc(SYNC, { data: { [key]: entry(v) }, meta: { lastUpdated: 9 } }, ALICE,
+        [['data', key], ['meta', 'lastUpdated']]);
+    const engineCommit = (key, v, writeRev) => patchDoc(SYNC, { data: { [key]: entry(v) }, meta: { lastUpdated: 9, writeRev } }, ALICE,
+        [['data', key], ['meta', 'lastUpdated'], ['meta', 'writeRev']]);
+
+    test('sync documents: the first commit must say writeRev 1; a create without it is refused', async () => {
+        assert.equal(await createDoc(SYNC, { data: {}, meta: { lastUpdated: 1 } }, ALICE), 403,
+            'a copy of the app from before the change cannot create a sync document');
+        assert.equal(await createDoc(SYNC, { data: {}, meta: { lastUpdated: 1, writeRev: 2 } }, ALICE), 403);
+        assert.equal(await createDoc(SYNC, { data: {}, meta: { lastUpdated: 1, writeRev: 1 } }, ALICE), 200);
+    });
+
+    test('sync documents: a commit that read the current document (writeRev + 1) is accepted', async () => {
+        assert.equal(await engineCommit('trip-planner:v1', 'a', 2), 200);
+        assert.equal(await engineCommit('trip-planner:v1', 'b', 3), 200);
+    });
+
+    test('sync documents: a blind merge (a copy of the app before the change) is refused', async () => {
+        assert.equal(await legacyMerge('trip-planner:v1', 'stale'), 403,
+            'no writeRev advance: the stale-offline overwrite this prevents');
+    });
+
+    test('sync documents: a stale or skipping revision is refused; only exactly +1 passes', async () => {
+        assert.equal(await engineCommit('trip-planner:v1', 'x', 3), 403, 'a commit based on an old read');
+        assert.equal(await engineCommit('trip-planner:v1', 'x', 5), 403, 'a skipped revision');
+        assert.equal(await engineCommit('trip-planner:v1', 'x', 4), 200);
+    });
+
+    test('sync documents: a document written before the change (no writeRev) takes writeRev 1 next', async () => {
+        const OLD = 'users/alice/apps/gymTrackerApp';
+        await patchDoc(OLD, { data: { k: entry(1) }, meta: { lastUpdated: 1 } }, OWNER, [['data'], ['meta']], { mustExist: false });
+        assert.equal(await patchDoc(OLD, { data: { k: entry(2) }, meta: { lastUpdated: 2 } }, ALICE, [['data', 'k'], ['meta', 'lastUpdated']]), 403);
+        assert.equal(await patchDoc(OLD, { data: { k: entry(2) }, meta: { lastUpdated: 2, writeRev: 1 } }, ALICE,
+            [['data', 'k'], ['meta', 'lastUpdated'], ['meta', 'writeRev']]), 200);
+    });
+
+    test('sync documents: only the owner, registered, may read, write or delete them and their parts', async () => {
+        assert.equal(await getDoc(SYNC, BOB), 403);
+        assert.equal(await patchDoc(SYNC, { data: { k: entry(1) }, meta: { lastUpdated: 1, writeRev: 5 } }, BOB,
+            [['data', 'k'], ['meta', 'lastUpdated'], ['meta', 'writeRev']]), 403);
+        assert.equal(await createDoc(`${SYNC}/chunks/p0`, { key: 'k', seq: 0, part: 'x', version: 'v' }, ALICE), 200);
+        assert.equal(await createDoc(`${SYNC}/chunks/p1`, { key: 'k', seq: 1, part: 'x', version: 'v' }, BOB), 403);
+        assert.equal(await deleteDoc(`${SYNC}/chunks/p0`, ALICE), 200);
+        assert.equal(await deleteDoc(SYNC, BOB), 403);
+        assert.equal(await deleteDoc(SYNC, ALICE), 200, 'account deletion removes its own sync documents');
+    });
+
+    test('sync documents: the rest of a user\'s space keeps the owner rule (Arena profile, other collections)', async () => {
+        assert.equal(await patchDoc('users/alice', { triviaProfile: { name: 'A' } }, ALICE, [['triviaProfile']], { mustExist: false }), 200);
+        assert.equal(await createDoc('users/alice/notes/n1', { t: 1 }, ALICE), 200);
+        assert.equal(await createDoc('users/alice/notes/n1/deeper/d1', { t: 1 }, ALICE), 200);
+        assert.equal(await createDoc('users/alice/notes/n2', { t: 1 }, BOB), 403);
+        assert.equal(await createDoc('users/alice/notes/n3', { t: 1 }, GUEST), 403);
     });
 
     test('no-regression: maptap handle claim is first-come, own-uid, registered-only', async () => {

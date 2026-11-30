@@ -1,0 +1,275 @@
+Here is a two-day plan for Kyoto on October 21 and 22, built around your stay at Tsuki Hotel Kyoto near Kawaramachi. Day one covers the southern and eastern temples, day two heads west to Arashiyama and finishes at Nishiki Market.
+
+```json
+{
+  "fixture": "synthetic: invented trip data for tests, not a real itinerary",
+  "tripActions": [
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "breakfast",
+        "title": "Breakfast: Smart Coffee",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "08:00",
+        "endTime": "08:45",
+        "mapsQuery": "Smart Coffee Teramachi Kyoto",
+        "estCost": 1500,
+        "estCostCurrency": "JPY",
+        "details": "A retro kissaten on Teramachi, a short walk from the hotel."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "local",
+        "title": "Keihan line to Fushimi-Inari",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "08:55",
+        "endTime": "09:15",
+        "estCost": 280,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Fushimi Inari Taisha",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "09:15",
+        "endTime": "11:30",
+        "mapsQuery": "Fushimi Inari Taisha Kyoto",
+        "estCost": 0,
+        "estCostCurrency": "JPY",
+        "details": "Walk the torii gates up to the Yotsutsuji intersection for the view."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Lunch: Vermillion Cafe",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "11:45",
+        "endTime": "12:45",
+        "mapsQuery": "Vermillion Espresso Bar Fushimi Kyoto",
+        "estCost": 1800,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Kiyomizu-dera",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "13:45",
+        "endTime": "15:30",
+        "mapsQuery": "Kiyomizu-dera Higashiyama Kyoto",
+        "estCost": 500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Sannenzaka and Ninenzaka walk",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "15:30",
+        "endTime": "16:30",
+        "mapsQuery": "Sannenzaka Higashiyama Kyoto"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Yasaka Shrine",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "16:45",
+        "endTime": "17:30",
+        "mapsQuery": "Yasaka Shrine Gion Kyoto",
+        "estCost": 0,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Dinner: Gion Duck Noodles",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "18:30",
+        "endTime": "19:30",
+        "mapsQuery": "Gion Duck Noodles Kyoto",
+        "estCost": 2500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Evening walk through Gion and Shirakawa",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "19:45",
+        "endTime": "20:45",
+        "mapsQuery": "Shirakawa Minami-dori Gion Kyoto"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "local",
+        "title": "Return to hotel",
+        "location": "Kyoto",
+        "startDate": "2027-10-21",
+        "startTime": "21:00",
+        "endTime": "21:20",
+        "mapsQuery": "Tsuki Hotel Kyoto",
+        "details": "About a 15 minute walk back along Shijo-dori."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "breakfast",
+        "title": "Breakfast: % Arabica Arashiyama",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "08:30",
+        "endTime": "09:00",
+        "mapsQuery": "% Arabica Kyoto Arashiyama",
+        "estCost": 900,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Arashiyama Bamboo Grove",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "09:00",
+        "endTime": "09:45",
+        "mapsQuery": "Arashiyama Bamboo Grove Kyoto"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tenryu-ji",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "09:45",
+        "endTime": "11:00",
+        "mapsQuery": "Tenryu-ji Arashiyama Kyoto",
+        "estCost": 800,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "lunch",
+        "title": "Lunch: Shoraian",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "12:00",
+        "endTime": "13:15",
+        "mapsQuery": "Shoraian Arashiyama Kyoto",
+        "estCost": 4500,
+        "estCostCurrency": "JPY",
+        "details": "Tofu kaiseki in a riverside villa; ask the hotel to reserve."
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Kinkaku-ji",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "14:15",
+        "endTime": "15:15",
+        "mapsQuery": "Kinkaku-ji Kyoto",
+        "estCost": 500,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Nishiki Market",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "16:15",
+        "endTime": "17:30",
+        "mapsQuery": "Nishiki Market Kyoto"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "dinner",
+        "title": "Dinner: Pontocho Robin",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "19:00",
+        "endTime": "20:30",
+        "mapsQuery": "Pontocho Robin Kyoto",
+        "estCost": 6000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "meal": "drinks",
+        "title": "Drinks: Bar Rocking Chair",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "21:00",
+        "endTime": "22:30",
+        "mapsQuery": "Bar Rocking Chair Kyoto",
+        "estCost": 3000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "local",
+        "title": "Return to hotel",
+        "location": "Kyoto",
+        "startDate": "2027-10-22",
+        "startTime": "22:45",
+        "endTime": "23:00",
+        "mapsQuery": "Tsuki Hotel Kyoto"
+      }
+    }
+  ]
+}
+```
+
+Prices are rough estimates, so check them before relying on them. Let me know if you want a slower morning on the 15th.

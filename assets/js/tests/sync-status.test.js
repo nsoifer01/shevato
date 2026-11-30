@@ -35,7 +35,8 @@ function fakeEl(tag) {
     setAttribute(k, v) { this.attrs[k] = v; },
     getAttribute(k) { return this.attrs[k]; },
     appendChild(c) { this.children.push(c); return c; },
-    addEventListener() {},
+    listeners: {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
     getBoundingClientRect() { return { bottom: 0 }; },
   };
 }
@@ -91,6 +92,7 @@ function load(opts) {
     tick: () => timers.forEach(fn => fn()),
     setStatus: (next) => { state.status = next; },
     setOnline: (v) => { state.onLine = v; },
+    window: sandbox.window,
   };
 }
 
@@ -324,4 +326,48 @@ test('an unknown refused namespace still outranks a known pending one', () => {
   assert.equal(w.pill.dataset.state, 'failed', 'a refused write is never softened because its app has no name');
   const text = latestBannerText(w);
   assert.match(text, /^Some changes could not be saved to the cloud/, text);
+});
+
+// ---------- conflicts (PR #697) ----------
+
+const COPY = (id, key) => ({ id, key, reason: 'record-conflict', at: '2026-11-30T00:00:00Z' });
+const action = (w) => w.banner.children.find((c) => c.className === 'sync-banner__action');
+
+test('a conflict notice outlasts going offline and the "Back online" flash that follows', () => {
+  // Reconnecting is when a conflict happens, and the recovery flash used to
+  // replace the notice a moment after it appeared.
+  const w = load({ status: HEALTHY, signedIn: true });
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'remote-wins', copies: [COPY('c1', 'trip-planner:v1')] });
+  w.setOnline(false);
+  w.tick();
+  assert.equal(w.banner.dataset.state, 'offline', 'offline is still the more useful truth while it lasts');
+  w.setOnline(true);
+  w.tick();
+  assert.equal(w.banner.hidden, false);
+  assert.equal(w.banner.dataset.state, 'conflict', 'back online, the conflict notice is back, not "Back online"');
+});
+
+test('Download the saved copy hands the engine the copy this conflict wrote, and only that one', () => {
+  const w = load({ status: HEALTHY, signedIn: true });
+  const asked = [];
+  w.window.__shevatoDownloadConflictCopies = (ids) => { asked.push(ids); return true; };
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'merged', conflictedRecordIds: ['trips'],
+    copies: [COPY('old', 'trip-planner:v1'), COPY('other', 'gymTrackerSessions'), COPY('new', 'trip-planner:v1')] });
+  assert.equal(action(w).textContent, 'Download the saved copy');
+  action(w).listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(asked)), [['new']]);
+});
+
+test('a clean merge wrote no copy, so it offers none, even with an older copy of the key on record', () => {
+  const w = load({ status: HEALTHY, signedIn: true });
+  w.window.__shevatoDownloadConflictCopies = () => true;
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'merged', conflictedRecordIds: [], copies: [COPY('old', 'trip-planner:v1')] });
+  assert.equal(w.banner.dataset.state, 'conflict');
+  assert.equal(action(w), undefined);
+});
+
+test('no engine on the page, no download button', () => {
+  const w = load({ status: HEALTHY, signedIn: true });
+  w.fire('syncConflict', { key: 'k', resolution: 'remote-wins', copies: [COPY('c1', 'k')] });
+  assert.equal(action(w), undefined);
 });

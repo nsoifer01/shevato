@@ -14,7 +14,9 @@ the refresh workflow replaces the assets in place, and
 `scripts/fetch-data.js` downloads them wherever a working copy needs
 them (the Netlify build runs it as the first step of `npm run
 build:site`; locally run `npm run fetch:rising-shows-data` after a
-fresh clone).
+fresh clone). The release named here is the public one; since 2026-11-29
+the build data lives on a private release instead, see "Where the build data
+lives" below.
 
 ## Automated daily refresh
 

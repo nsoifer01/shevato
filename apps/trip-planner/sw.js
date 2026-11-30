@@ -46,9 +46,9 @@ const RUNTIME = `trip-runtime-${CACHE_VERSION}`;
 const ESSENTIAL_URLS = [
   './',
   './index.html',
-  './css/styles.css?v=71',
-  './js/trip-logic.js?v=59',
-  './js/app.js?v=88',
+  './css/styles.css?v=72',
+  './js/trip-logic.js?v=60',
+  './js/app.js?v=89',
   '../../assets/css/main.css',
   // The shared auth modal's stylesheet. index.html links it unconditionally,
   // so without it an offline load paints an unstyled auth card over the app.
