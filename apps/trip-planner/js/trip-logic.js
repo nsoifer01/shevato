@@ -4050,6 +4050,107 @@ const TripLogic = (() => {
   // The longest free-text `details` an item may carry, everywhere: the form,
   // the import sanitizer, repair on load and both assistant paths.
   const DETAILS_MAX = 5000;
+
+  // ---------- details longer than 500: stored so older app copies keep them ----------
+  //
+  // Every copy of the app before build 89 caps `details` at 500 characters in
+  // repairItemFields on EVERY boot and every remote delivery, and writes the
+  // cut value back; the sync engine then accepts that as an ordinary newer
+  // write and every device loses the rest. Its item form also REBUILDS the
+  // item from known fields on save (`trip.items[idx] = it`), so a new field on
+  // the item would be dropped by any edit there. Neither can be changed: that
+  // code is already running wherever a tab was left open.
+  //
+  // So nothing an old copy reads is ever over its limit. In storage an item
+  // keeps the first 500 characters in `details`, and the rest rides at TRIP
+  // level in `detailsOverflow: [{ id, head, rest }]`: old code edits trips in
+  // place (`t.name = ...`) and never rebuilds one, and its repair keeps unknown
+  // trip keys, so the overflow survives its boots, its deliveries and its
+  // item edits. `head` is a hash of the 500 characters the rest continues, so a
+  // later reader can tell "the old copy left the notes alone" (join them) from
+  // "the old copy rewrote the visible part" (keep both, labelled). New code
+  // packs at the storage boundary and unpacks on load, so everything in
+  // memory sees the whole text.
+  const LEGACY_DETAILS_MAX = 500;
+  // What repair keeps in memory. DETAILS_MAX bounds what a person or an
+  // import may enter; a note an old copy rewrote can come back slightly
+  // longer than that once its kept continuation is joined on, and that must
+  // not be cut either.
+  const DETAILS_STORE_MAX = DETAILS_MAX * 2;
+  const OVERFLOW_JOIN = '\n\n(Continued from the longer notes saved before this was edited elsewhere:) ';
+  function textHash(str) {
+    let h = 0x811c9dc5;
+    const t = String(str);
+    for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return `${t.length}:${(h >>> 0).toString(16)}`;
+  }
+  function detailsCut(text) {
+    let cut = LEGACY_DETAILS_MAX;
+    const c = text.charCodeAt(cut - 1);
+    if (c >= 0xd800 && c <= 0xdbff) cut -= 1; // never split a surrogate pair
+    // ...and never end the stored part on whitespace: the old item form saves
+    // `details` TRIMMED, so a head ending in a space would come back one
+    // character shorter after an untouched edit there and read as rewritten
+    // (found by the build-88 harness test). The space moves to the rest.
+    while (cut > 1 && /\s/.test(text[cut - 1])) cut -= 1;
+    return cut;
+  }
+  /** A copy of the db as it is STORED: no item over 500 in `details`. */
+  function packDetailsForStorage(db) {
+    if (!db || !Array.isArray(db.trips)) return db;
+    let any = false;
+    const trips = db.trips.map(t => {
+      if (!t || !Array.isArray(t.items)) return t;
+      const overflow = [];
+      const items = t.items.map(it => {
+        const d = it && typeof it.details === 'string' ? it.details : '';
+        if (d.length <= LEGACY_DETAILS_MAX) return it;
+        const cut = detailsCut(d);
+        const head = d.slice(0, cut);
+        overflow.push({ id: String(it.id), head: textHash(head), rest: d.slice(cut) });
+        return { ...it, details: head };
+      });
+      // Overflow still held in memory exists only if joining it failed on
+      // load; it goes back out unchanged rather than being dropped.
+      const held = Array.isArray(t.detailsOverflow) ? t.detailsOverflow.filter(e => isPlainObject(e) && !overflow.some(x => x.id === e.id)) : [];
+      if (!overflow.length && !held.length && !own(t, 'detailsOverflow')) return t;
+      any = true;
+      const out = { ...t, items };
+      if (overflow.length || held.length) out.detailsOverflow = [...held, ...overflow]; else delete out.detailsOverflow;
+      return out;
+    });
+    return any ? { ...db, trips } : db;
+  }
+  /**
+   * Joins stored overflow back onto its items, in place, and removes the
+   * trip-level field. Matches by item id, then by the hash of the text it
+   * continues (a trip or item an old copy DUPLICATED carries the same head
+   * under a new id). Returns the number of notes whose visible part had been
+   * rewritten elsewhere, which keep both texts.
+   */
+  function unpackDetailsFromStorage(db) {
+    let rewritten = 0;
+    if (!db || !Array.isArray(db.trips)) return rewritten;
+    for (const t of db.trips) {
+      if (!t || typeof t !== 'object' || !own(t, 'detailsOverflow')) continue;
+      const list = Array.isArray(t.detailsOverflow) ? t.detailsOverflow.filter(e => isPlainObject(e)
+        && typeof e.id === 'string' && typeof e.head === 'string' && typeof e.rest === 'string') : [];
+      delete t.detailsOverflow;
+      if (!list.length || !Array.isArray(t.items)) continue;
+      const byId = new Map(list.map(e => [e.id, e]));
+      const byHead = new Map(list.map(e => [e.head, e]));
+      for (const it of t.items) {
+        if (!it || typeof it !== 'object') continue;
+        const d = typeof it.details === 'string' ? it.details : '';
+        const h = textHash(d);
+        const entry = byId.get(String(it.id)) || byHead.get(h);
+        if (!entry) continue;
+        if (entry.head === h) it.details = d + entry.rest;
+        else { it.details = d + OVERFLOW_JOIN + entry.rest; rewritten++; }
+      }
+    }
+    return rewritten;
+  }
   const AGENDA_MAX_CHARS = 3000000;
   const AGENDA_MAX_ITEMS = 2000;
   // A truncated payload makes every opening bracket scan to the end of the
@@ -4128,10 +4229,14 @@ const TripLogic = (() => {
     if (Array.isArray(val.trips)) {
       const trips = val.trips.filter(isPlainObject);
       if (trips.length !== 1) return { shape: 'backup', entries: [], error: `This is a backup holding ${trips.length} trips. Export the one trip you want (Trip menu, Export trip) and paste that instead.` };
+      if (own(trips[0], 'detailsOverflow')) unpackDetailsFromStorage({ trips: [trips[0]] });
       const entries = Array.isArray(trips[0].items) ? entriesOf(trips[0].items) : null;
       return entries ? { shape: 'backup', entries } : null;
     }
     if (isPlainObject(val.trip) && Array.isArray(val.trip.items)) {
+      // an export written by an older copy of the app carries long notes split
+      // (see packDetailsForStorage); read them whole
+      if (own(val.trip, 'detailsOverflow')) unpackDetailsFromStorage({ trips: [val.trip] });
       const entries = entriesOf(val.trip.items);
       return entries ? { shape: 'export', entries } : null;
     }
@@ -4568,15 +4673,15 @@ const TripLogic = (() => {
 
   /**
    * The whole import worked out against the trip, without touching it.
-   * opts: { mode: 'add' | 'replace', includeOutside, includePossible,
-   *         trusted, approved }
+   * opts: { mode: 'add' | 'replace', includeOutside, trusted, approved,
+   *         addPossible: [entry index], allowMoves: [entry index] }
    * Returns {
    *   ok, error, ready,
    *   invalid: [{index, label, field, message}],          blocks everything
    *   add: [{index, raw}],                                items to create
    *   removeIds: [id],                                    existing items a replace removes
    *   duplicates: [{index, label, reason}],               exact; skipped, no approval needed
-   *   possible, conflicts, outside: [{index, label, reason, ...}],
+   *   possible, conflicts, moves, outside: [{index, label, reason}],
    *   shortened: [{index, label, field, cap, length, lost}],
    *   adjusted, notes: [text], ignored: [[field, count]],
    *   approvalRequired: [text],    what the traveller must accept first
@@ -4591,7 +4696,7 @@ const TripLogic = (() => {
     const list = Array.isArray(entries) ? entries : [];
     const res = {
       ok: false, ready: false, error: '', mode, trusted: opts.trusted === true,
-      invalid: [], add: [], removeIds: [], duplicates: [], possible: [], conflicts: [], outside: [],
+      invalid: [], add: [], removeIds: [], duplicates: [], possible: [], conflicts: [], moves: [], outside: [],
       shortened: [], adjusted: [], notes: [], ignored: [], approvalRequired: [],
       finalCount: items.length, detected: list.length, days: 0, start: '', end: '', range: null,
     };
@@ -4637,6 +4742,11 @@ const TripLogic = (() => {
     res.range = (isIsoDate(stats.start) && isIsoDate(stats.end)) ? { start: stats.start, end: stats.end } : null;
     const active = items.filter(it => it && it.status !== 'cancelled');
     const accepted = [];
+    // per-item decisions the traveller made in the summary, by entry index
+    const addPossible = new Set(Array.isArray(opts.addPossible) ? opts.addPossible : []);
+    const moveOk = new Set(Array.isArray(opts.allowMoves) ? opts.allowMoves : []);
+    const importDates = new Set(dates);
+    const claimedIds = new Map(); // existing id -> the entry index that claimed it
     const matched = new Set();     // existing items an exact duplicate stands for: kept
     const referenced = new Set();  // existing items a held-back entry points at: kept
     const reused = new Set();      // existing items whose id an accepted entry carries
@@ -4654,14 +4764,35 @@ const TripLogic = (() => {
         res.duplicates.push({ index: c.index, label, reason: `is already in the trip as ${agendaItemName(same)}` });
         continue;
       }
+      // A REUSED ID. Add only never modifies anything, so it is a conflict.
+      // Replace may update an unbooked plan of the same type when that plan
+      // sits on one of THIS import's dates (in scope); one on another date
+      // would be MOVED, which only a per-item "Move it" tick authorises.
+      // Protected items, a change of type, and a second entry claiming an id
+      // already claimed in this paste are conflicts.
       const byId = r.id ? items.find(it => it.id === r.id) : null;
       if (byId) {
-        if (mode === 'replace' && isReplaceableAgendaItem(byId)) reused.add(byId.id);
-        else {
-          referenced.add(byId.id);
-          res.conflicts.push({ index: c.index, label, reason: `has the id of ${agendaItemName(byId)}, which is already in the trip with different details${isReplaceableAgendaItem(byId) ? '; choose Replace unbooked agenda to update it' : ', and that item is protected'}` });
+        const claimed = claimedIds.get(byId.id);
+        let why = '';
+        if (claimed !== undefined) why = `reuses the id that item ${claimed + 1} in this paste already uses`;
+        else if (mode !== 'replace') why = `has the id of ${agendaItemName(byId)}, which is already in the trip with different details; Add only never changes an existing item${isReplaceableAgendaItem(byId) ? ' (Replace unbooked agenda can update it)' : ''}`;
+        else if (!isReplaceableAgendaItem(byId)) why = `has the id of ${agendaItemName(byId)}, which is protected (booked, cancelled, a stay or travel, or with a confirmation code)`;
+        else if (byId.type !== r.type) why = `has the id of ${agendaItemName(byId)} but a different type (${byId.type} there, ${r.type} here)`;
+        if (why) {
+          // The existing item is kept untouched, EXCEPT when an earlier entry
+          // in this paste already claimed it: then its replacement is going in
+          // and protecting it would leave the old and the new side by side.
+          if (claimed === undefined) referenced.add(byId.id);
+          res.conflicts.push({ index: c.index, label, reason: why });
           continue;
         }
+        claimedIds.set(byId.id, c.index);
+        if (!importDates.has(byId.startDate) && !moveOk.has(c.index)) {
+          referenced.add(byId.id);
+          res.moves.push({ index: c.index, label, reason: `would move ${agendaItemName(byId)} from ${byId.startDate}, a date this import does not cover, to ${r.startDate}` });
+          continue;
+        }
+        reused.add(byId.id);
       }
       if (r.type === 'stay') {
         const clash = active.find(it => it.type === 'stay' && isIsoDate(it.startDate) && isIsoDate(it.endDate)
@@ -4681,9 +4812,9 @@ const TripLogic = (() => {
           continue;
         }
       }
-      const near = active.map(it => ({ it, m: agendaMatch(it, r) })).find(x => x.m && x.m.kind === 'possible');
+      const near = active.map(it => ({ it, m: agendaMatch(it, r) })).find(x => x.m && x.m.kind === 'possible' && !reused.has(x.it.id));
       const nearNew = !near && accepted.map(a => ({ a, m: agendaMatch(a.raw, r) })).find(x => x.m && x.m.kind === 'possible');
-      if ((near || nearNew) && !opts.includePossible) {
+      if ((near || nearNew) && !addPossible.has(c.index)) {
         if (near) referenced.add(near.it.id);
         res.possible.push({
           index: c.index, label,
@@ -4716,11 +4847,13 @@ const TripLogic = (() => {
         ...accepted.map(c => c.raw.startDate),
         ...items.filter(it => matched.has(it.id)).map(it => it.startDate),
       ]);
+      // A reused id is removed only because its replacement goes in: in scope
+      // (one of this import's dates) or a move the traveller ticked.
       res.removeIds = items.filter(it => isReplaceableAgendaItem(it)
         && (covered.has(it.startDate) || reused.has(it.id))
         && !matched.has(it.id) && !referenced.has(it.id)).map(it => it.id);
     }
-    const held = res.conflicts.length + res.possible.length + res.outside.length;
+    const held = res.conflicts.length + res.possible.length + res.moves.length + res.outside.length;
     if (held) res.approvalRequired.push(`${held} item${held === 1 ? ' is' : 's are'} left out (listed above)`);
     if (res.shortened.length) res.approvalRequired.push(`${res.shortened.length} field${res.shortened.length === 1 ? ' is' : 's are'} shortened (the text that would be lost is shown above)`);
     res.finalCount = items.length - res.removeIds.length + res.add.length;
@@ -4735,7 +4868,8 @@ const TripLogic = (() => {
   function agendaApprovalKey(plan) {
     if (!plan || !plan.ok) return '';
     return JSON.stringify([
-      plan.conflicts.map(x => x.index), plan.possible.map(x => x.index), plan.outside.map(x => x.index),
+      plan.mode, plan.trusted, plan.add.map(x => x.index), plan.removeIds,
+      plan.conflicts.map(x => x.index), plan.possible.map(x => x.index), plan.moves.map(x => x.index), plan.outside.map(x => x.index),
       plan.shortened.map(x => [x.index, x.field, x.length]),
     ]);
   }
@@ -11977,6 +12111,8 @@ const TripLogic = (() => {
     assistImportFormat, assistImportFields, ASSIST_IMPORT_EXAMPLE,
     sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
     AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, DETAILS_MAX,
+    packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
+    textHash,
     fitAssistContext, ASSIST_DETAILS_BUDGET, ASSIST_TRUNCATED_NOTE,
     assistOptionRules, assistOriginNote, PLAN_MEAL_OPTIONS, PLAN_ACTIVITY_OPTIONS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,

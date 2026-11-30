@@ -79,13 +79,21 @@ whose only entries were held back. Each is fixed by design, not patched:
   the import puts something on it (a new item, or an exact duplicate standing
   for one already there). An existing item that a held-back entry points at
   (the stay a new stay overlaps, the leg a flight may duplicate, the item a
-  possible duplicate may be) is never removed. An unbooked plan whose id the
-  import reuses is replaced wherever it was (the "modified version" case).
+  possible duplicate may be) is never removed.
+- **A reused id never reaches outside the import's scope (round 3).** Add only
+  never modifies anything: a reused id is a conflict. In Replace, an unbooked
+  plan of the same type on one of the import's own dates is replaced; one on
+  ANOTHER date would be moved, which is held (`moves`) until its own "Move it"
+  box is ticked (`allowMoves`); a protected item or a change of type is a
+  conflict no box overrides; and a second entry claiming an id already claimed
+  in the same paste is a conflict that does NOT protect the item, or the first
+  entry's replacement went in beside the original (found by its unit test).
   Replacement is by START date: an overnight import does not reach into the
   next date, and an existing item spanning dates is judged by where it starts.
 - **Details are 5,000 characters, app-wide** (`DETAILS_MAX`: form maxlength,
-  `sanitizeItem`, `repairItemFields`, both assistant paths). The 500 had no
-  recorded reason: sync chunks values at 128K characters, the shared
+  `sanitizeItem`, both assistant paths; repair keeps up to `DETAILS_STORE_MAX`,
+  10,000, so a note joined after an old copy rewrote it is never cut). The 500
+  had no recorded reason: sync chunks values at 128K characters, the shared
   assistant already trims details to fit its own request cap
   (`fitAssistContext`), and the ICS/CSV writers take any length. Storage is the
   real ceiling (localStorage, about 5M characters per origin in Chromium), and
@@ -93,9 +101,40 @@ whose only entries were held back. Each is fixed by design, not patched:
   (title 120, location 80, cost note 80, maps query 200, confirmation 40) stay:
   they match the form and the layouts. Over any cap, the summary quotes the
   exact text that would be lost and the import needs approval.
-  **Transition risk:** an app copy still running the old code repairs details
-  back to 500 on its next load and syncs that. The service worker is
-  network-first, so any online reload runs the new code.
+- **Old copies of the app can no longer cut long notes (round 3).** Build 88
+  and earlier cap `details` at 500 in `repairItemFields` on EVERY boot and
+  every delivery and write that back, which the sync engine accepts as an
+  ordinary newer write; and their item form rebuilds the item from known
+  fields (`trip.items[idx] = it`), dropping any new item field. So a note over
+  500 is STORED split (`packDetailsForStorage` / `unpackDetailsFromStorage`):
+  the first 500 on the item (never ending on whitespace, because the old form
+  saves `details` trimmed; never splitting a surrogate pair) and the rest at
+  TRIP level in `detailsOverflow: [{id, head, rest}]`, where `head` is a hash
+  of the part it continues. Old code edits trips in place and keeps unknown
+  trip keys, so the overflow survives its boots, deliveries and item edits.
+  New code packs at every storage write (`serializeDb`: save, the saved-state
+  marker the change handlers compare against, undo/redo restore) and unpacks
+  on load; matching is by item id, then by head hash (an old copy's
+  duplicated trip or item). If an old copy REWROTE the visible part, both
+  texts are kept (the continuation joined below a label) and a toast says so.
+  An old export (split) imports whole by file or paste. Verified against the
+  REAL build-88 source (`tests/fixtures/legacy`, `tests/legacy-long-notes.test.mjs`:
+  boot, delivery, edit of another field, rewrite, duplicate trip, delete, an
+  old tab watching) and over real sync (below). What stays possible: an old
+  copy SHOWS only the first 500 characters, and a trip duplicated, exported or
+  shared from an old copy carries the split form those copies understand.
+- **The bug the cross-version test found.** The rewritten-note counter was
+  declared after the first `loadDb()`; the reference threw inside `loadDb`'s
+  catch, which answers an EMPTY db, and boot saved a fresh "My trip" over
+  every trip. Fixed by declaration order, and the join is now isolated:
+  if it ever throws, the stored value is used as stored and its overflow is
+  carried back out unchanged. Pinned by the rewrite test (it fails on the old
+  order).
+- **Possible duplicates are decided one at a time (round 3)**: each has its
+  own "Add it as a separate item" box (`addPossible`), so a legitimate second
+  visit goes in under its own name and the others stay held. The approval key
+  covers the trip id and a hash of its items as well as the mode, the trust
+  choice and every per-item decision, so a change anywhere asks again.
 - **Duplicates in two tiers** (`agendaMatch`). Names are compared with the meal
   prefix, accents, case, "&"/"and", punctuation and spaces removed. Exact (skip):
   same type, date, city and start (or no start), and the same name, place ID
@@ -112,8 +151,14 @@ whose only entries were held back. Each is fixed by design, not patched:
   during a flight or train, in absolute minutes so an overnight leg covers the
   right hours (identical start times are left to the panel's own warning).
   Opening hours are judged only from Google data this session already holds
-  (`placesCache`), with no lookup. Everything else is stated as "not
-  checked": opening hours without data, and travel time between stops.
+  (`placesCache`), with no lookup. From coordinates the device already holds
+  (`placePoint`: a resolved place, the venue cache, the geocode cache), a stop
+  the travel alone cannot reach (`impossibleHops`, the assistant cards' own
+  check) and a stop over 150 km from that night's stay on a day with no
+  flight or transport are listed as straight-line estimates. Everything else
+  is stated as "not checked". "Check rating" is what fetches a place's Google
+  hours: it paints them on that Days-view activity row only, for its own date,
+  for the session; Timeline rows never show hours.
 - **The copy prompt is generated, not written.** `assistImportFields()` and
   `assistImportFormat()` read `AGENDA_TYPES`, `MEAL_META` and
   `AGENDA_TEXT_CAPS`; a test holds every offered field against `AGENDA_FIELDS`
@@ -149,6 +194,38 @@ whose only entries were held back. Each is fixed by design, not patched:
   15 a day. A truncated payload stops the bare scan after 50 unterminated
   brackets.
 
+**Real sync, against the emulators (round 3, a one-off verification, not a
+CI suite).** The real sync engine and Firebase SDK, signed in with a
+throwaway account on the local Auth + Firestore emulators, three isolated
+origins: two on this build, one serving build 88. 23 of 24 checks passed:
+an import reached the second device whole (a 3,540-character note), build 88
+received it, kept the overflow through its repair and an edit through its own
+form, and the note was still whole on the new build after that edit; one
+Undo and one Redo crossed devices; sign-out, reload and sign-in kept
+everything; an offline import read "Offline" and never "Synced"; the import
+toast never claims the cloud.
+**The one failure is a PRE-EXISTING engine defect, reproduced identically on
+build 88 with ordinary edits and no import:** device B edits offline, device A
+edits online, B reconnects, and B's version replaces A's everywhere with NO
+recovery copy and NO banner. Cause: `flushToFirestore` is a blind
+`setDoc(..., { merge: true })` (the transaction was removed after it produced
+400s), and B's write sits in the Firestore SDK's own offline mutation queue,
+which the SDK sends on reconnect before the engine sees A's newer value; A
+has no unpublished work, so nothing on either side treats it as a conflict.
+A fix needs a revision check at write time in the shared engine every app
+uses; it is not made in PR #697 and is the owner's decision.
+**Trap that nearly sent the probe to production:** the sync layer wraps
+`localStorage.setItem`, and a page script setting `shevato:firebase-emulators`
+is silently dropped, so the page boots on PRODUCTION Firebase. Set the flag
+with `Page.addScriptToEvaluateOnNewDocument` before any page script, block the
+production hosts (`https://identitytoolkit.googleapis.com/*`,
+`https://securetoken.googleapis.com/*`, `https://firestore.googleapis.com/*`;
+a `*identitytoolkit.googleapis.com*` pattern also blocks the emulator, whose
+paths contain that string), and refuse to sign in unless the page logged
+"EMULATOR MODE". The first, unguarded run's sign-up left no session or
+account in its browser profile and no account in the emulator; whether it
+reached production could not be proven either way from here.
+
 **Found on the way.** `sanitizeItem` and `repairTrips` tested
 `TYPE_META[raw.type]` / `STATUS_META[raw.status]`, which are truthy for
 `"constructor"`, `"toString"` and `"__proto__"`; both now use own-property
@@ -166,12 +243,17 @@ debounce. In the e2e helpers, `evaluate` of an async probe returns the
 unawaited promise; use `evalAsync`.
 
 **Tests.** `tests/agenda-import.test.js` (pure logic), `tests/agenda-import-app.test.mjs`
-(the real app.js in the harness), `e2e/agenda-import.mjs` (the real paste in
-Chrome, 1280 and 390). Fixtures: `tests/fixtures/japan-thailand-2027.json`
-(sanitized real export), `tests/fixtures/kyoto-2027-01-14-15-reply.txt` (10
+(the real app.js in the harness), `tests/legacy-long-notes.test.mjs` (build 88
+and the new build on the same storage), `tests/acceptance-files.test.mjs` (the
+owner's acceptance files and the copied prompt), `e2e/agenda-import.mjs` (the
+real paste in Chrome at 390, 768, 1280 and 1440). `tests/app-harness.mjs` can
+boot build 88 (`legacySources()`) and records clipboard writes. Fixtures: `tests/fixtures/japan-thailand-2027.json`
+(sanitized real export), `tests/fixtures/acceptance/kyoto-2027-01-14-15-reply.txt` (10
 items on Jan 14, 9 on Jan 15) and `tests/fixtures/ai-replies/` (hand-written
 Claude-, ChatGPT- and Gemini-style replies and a fabricated-booking reply; not
-captured from live services, see its README). An ad-hoc mutation run of 26
+captured from live services, see its README), plus `tests/fixtures/acceptance/`
+(the owner's acceptance files, see its README) and `tests/fixtures/legacy/`
+(build 88's app.js and trip-logic.js, gzipped). An ad-hoc mutation run of 26
 mutations of the planner was killed in full.
 
 ## The page carries its own explanation now (`.app-about`)

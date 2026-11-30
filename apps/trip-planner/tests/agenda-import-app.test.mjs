@@ -8,11 +8,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { bootApp, makeStorage, target, LS_KEY } from './app-harness.mjs';
+
+const TL = createRequire(import.meta.url)('../js/trip-logic.js');
 
 const fixture = (name) => readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), 'utf8');
 const EXPORT = JSON.parse(fixture('japan-thailand-2027.json'));
-const KYOTO = fixture('kyoto-2027-01-14-15-reply.txt');
+const KYOTO = fixture('acceptance/kyoto-2027-01-14-15-reply.txt');
 const KYOTO_COUNT = 19;
 
 function seeded(extraItems = []) {
@@ -116,7 +119,7 @@ test('invalid JSON and a partly invalid agenda change nothing at all', async () 
   const before = storage.get(LS_KEY);
   await pasteAndAdd(app, '```json\n{"tripActions":[{"op":"add","item":{"type":"activity",}}]}\n```');
   assert.equal(storage.get(LS_KEY), before);
-  const broken = KYOTO.replace('"startDate": "2027-01-15", "startTime": "14:15"', '"startDate": "2027-15-01", "startTime": "14:15"');
+  const broken = KYOTO.replace(/("title": "Kinkaku-ji",\s*"location": "Kyoto",\s*"startDate": )"2027-01-15"/, '$1"2027-15-01"');
   assert.notEqual(broken, KYOTO);
   await pasteAndAdd(app, broken);
   assert.equal(storage.get(LS_KEY), before, 'not one of the 18 valid items was added');
@@ -263,7 +266,7 @@ test('the summary lists the warnings the import would add and says plainly what 
   const html = String(app.$('#assistPasteSummary').innerHTML);
   assert.match(html, /Checked by the app/);
   assert.match(html, /is scheduled while &quot;Osaka \(KIX\) to Bangkok \(BKK\)&quot; is under way/);
-  assert.match(html, /Not checked: opening hours for 1 timed place .* and travel time between stops/);
+  assert.match(html, /Not checked: opening hours, weekly closing days and holidays for 1 timed place/);
 });
 
 test('details far past the old 500 limit survive the import, a reload and the stored export', async () => {
@@ -272,7 +275,85 @@ test('details far past the old 500 limit survive the import, a reload and the st
   const storage = seeded();
   const app = bootApp({ storage });
   await pasteAndAdd(app, JSON.stringify([{ type: 'activity', title: 'Long notes', location: 'Kyoto', startDate: '2027-01-14', details: long }]));
-  assert.equal(stored(storage).items.find(i => i.title === 'Long notes').details, long);
+  // stored split for older copies (first 500 on the item, the rest on the trip)
+  const raw = stored(storage).items.find(i => i.title === 'Long notes');
+  assert.equal(raw.details, long.slice(0, 500));
+  assert.equal(stored(storage).detailsOverflow.find(e => e.id === raw.id).rest, long.slice(500));
+  const unpacked = () => { const db = storage.json(LS_KEY); TL.unpackDetailsFromStorage(db); return db.trips[0].items.find(i => i.title === 'Long notes').details; };
+  assert.equal(unpacked(), long);
   bootApp({ storage });
-  assert.equal(stored(storage).items.find(i => i.title === 'Long notes').details, long, 'repair on load keeps it');
+  assert.equal(unpacked(), long, 'repair on load keeps it');
+});
+
+test('with locations this device already knows, the summary flags an unreachable hop and a stop far from that night\'s stay; nothing is looked up', async () => {
+  const storage = makeStorage({
+    [LS_KEY]: { version: 1, activeTripId: 'T', trips: [{ id: 'T', name: 'Kyoto', currency: 'USD', items: [
+      { id: 'stay', type: 'stay', title: 'Cross Hotel Kyoto', location: 'Kyoto', startDate: '2027-01-10', endDate: '2027-01-16', status: 'booked' },
+    ] }] },
+    'trip-planner:assist:tier': 'copy',
+    'trip-planner:geo:v3': { kyoto: { lat: 35.0116, lon: 135.7681, conf: 'confident' }, tokyo: { lat: 35.6762, lon: 139.6503, conf: 'confident' } },
+  });
+  const app = bootApp({ storage });
+  // the app's own boot lookup (a stay with no saved position is anchored
+  // once, README "the one lookup made regardless") settles first
+  await new Promise(r => setTimeout(r, 50));
+  const fetches = app.fetches.length;
+  app.$('#assistPasteBox').value = JSON.stringify([
+    { type: 'activity', title: 'Kiyomizu-dera', location: 'Kyoto', startDate: '2027-01-14', startTime: '10:00' },
+    { type: 'activity', title: 'Shibuya Sky', location: 'Tokyo', startDate: '2027-01-14', startTime: '10:30' },
+  ]);
+  await tick(app, 'agendaTrusted', false);
+  const html = String(app.$('#assistPasteSummary').innerHTML);
+  assert.match(html, /&quot;Shibuya Sky&quot; is about .* away but is scheduled 30 min after &quot;Kiyomizu-dera&quot;/);
+  assert.match(html, /&quot;Shibuya Sky&quot; on Jan 14, 2027 is about 3\d\d km from that night&#39;s stay, &quot;Cross Hotel Kyoto&quot;/);
+  assert.doesNotMatch(html, /travel time and distance for/, 'both items had a known location');
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(app.fetches.length, fetches, 'the summary made no network request');
+});
+
+// ---- round 3: failed writes, and changes arriving from elsewhere ---------
+
+test('a storage write that fails (quota) leaves the trip, the screen and the undo history exactly as before; a retry imports once', async () => {
+  const storage = seeded();
+  const app = bootApp({ storage });
+  const before = storage.get(LS_KEY);
+  const realSet = storage.map.set.bind(storage.map);
+  storage.map.set = (k, v) => { if (k === LS_KEY) throw new Error('QuotaExceededError'); return realSet(k, v); };
+  await pasteAndAdd(app, KYOTO);
+  storage.map.set = realSet;
+  assert.equal(storage.get(LS_KEY), before);
+  assert.equal(app.$('#undoBtn').disabled, true, 'no undo step for a write that never happened');
+  assert.ok(app.toasts().some(m => /could not be saved .* nothing was added/.test(m)), app.toasts().join(' | '));
+  assert.equal(app.$('#assistPasteBox').value.length > 0, true, 'the paste is still there to retry');
+  await pasteAndAdd(app, KYOTO);
+  assert.equal(stored(storage).items.length, 79, 'the retry adds the 19 once, not 38');
+});
+
+test('an approval given before another device changed the trip does not carry over to the changed trip', async () => {
+  const storage = seeded();
+  const app = bootApp({ storage });
+  app.$('#assistPasteBox').value = MIXED;
+  await tick(app, 'agendaApprove');
+  const remote = storage.json(LS_KEY);
+  remote.trips[0].items.push({ id: 'remote-1', type: 'note', title: 'Added on the phone', startDate: '2027-01-12', status: 'to-book', createdAt: '2026-11-29T00:00:00.000Z' });
+  app.deliverRemote(LS_KEY, remote);
+  const after = storage.get(LS_KEY);
+  await pasteAndAdd(app, MIXED);
+  assert.equal(storage.get(LS_KEY), after, 'refused: the trip it was approved against no longer exists as it was');
+  await tick(app, 'agendaApprove');
+  await pasteAndAdd(app, MIXED);
+  assert.equal(stored(storage).items.length, 62, '60 + the phone note + the one valid item');
+});
+
+test('an item another device added meanwhile is recognised at the press: the import skips it rather than doubling it', async () => {
+  const storage = seeded();
+  const app = bootApp({ storage });
+  app.$('#assistPasteBox').value = KYOTO;
+  const remote = storage.json(LS_KEY);
+  remote.trips[0].items.push({ id: 'remote-k', type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-01-15', startTime: '14:15', status: 'to-book', createdAt: '2026-11-29T00:00:00.000Z' });
+  app.deliverRemote(LS_KEY, remote);
+  await pasteAndAdd(app, KYOTO);
+  const items = stored(storage).items;
+  assert.equal(items.filter(i => i.title === 'Kinkaku-ji').length, 1);
+  assert.equal(items.length, 61 + 18);
 });

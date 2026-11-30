@@ -134,7 +134,8 @@
     byokErrorMessage, FORECAST_DAYS, forecastEligible, climateEndYear, forecastKey, forecastFresh, freshForecasts, summarizeForecast, forecastLine, forecastChipParts,
     extractTripActions, validateTripAction, buildAssistPackage, buildAssistSystemPrompt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
-    agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX,
+    agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX,
+    packDetailsForStorage, unpackDetailsFromStorage, textHash,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -165,6 +166,13 @@
   } = window.TripLogic;
 
   // ---------- state ----------
+  // An older copy that rewrote the visible part of a long note left its
+  // continuation alone; both are kept and the traveller is told once. Declared
+  // BEFORE the first loadDb() on purpose: loadDb counts into it, and a
+  // reference before this line threw inside loadDb's catch, which answers a
+  // fresh empty db, which boot then SAVED over every trip (found by the
+  // build-88 harness test, tests/legacy-long-notes.test.mjs).
+  let rewrittenNotesPending = 0;
   let db = loadDb();
   // The trip on screen. `db.activeTripId` used to be how the page knew, and it
   // rides inside the synced value, so every save on another device switched
@@ -235,7 +243,17 @@
       const raw = localStorage.getItem(LS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.trips)) return parsed;
+        if (parsed && Array.isArray(parsed.trips)) {
+          // Joining split notes can never cost the trips: if it fails, the
+          // parsed db is used as stored (notes shown cut, nothing written over).
+          try { noteRewrittenNotes(unpackDetailsFromStorage(parsed)); return parsed; }
+          catch (err) {
+            console.error('trip-planner: could not join long notes', err && err.message);
+            // the stored value as it was; packDetailsForStorage carries any
+            // overflow it still holds back out unchanged
+            return JSON.parse(raw);
+          }
+        }
       }
     } catch { /* corrupted storage falls through to a fresh db */ }
     return { version: 1, activeTripId: null, trips: [] };
@@ -254,7 +272,13 @@
   // deleted, and only a SECOND Undo restored it.
   let lastSavedKey = null;
   const historyKey = () => JSON.stringify(db.trips);
-  function markSaved() { lastSaved = JSON.stringify(db); lastSavedKey = historyKey(); }
+  // THE STORED FORM. Notes over 500 characters are split so that copies of
+  // the app from before build 89, which cut `details` to 500 on every load,
+  // never see one over their limit (packDetailsForStorage). Every write of
+  // the db, and every snapshot compared against storage, goes through here.
+  const serializeDb = () => JSON.stringify(packDetailsForStorage(db));
+  function markSaved() { lastSaved = serializeDb(); lastSavedKey = historyKey(); }
+  function noteRewrittenNotes(n) { if (n > 0) rewrittenNotesPending += n; }
 
   // `okMsg` is the confirmation for this change. It is passed in rather than
   // toasted by the caller because a confirmation is a claim that the change was
@@ -277,7 +301,7 @@
       // it names a trip that no longer exists: older copies of the app answer a
       // dangling id with a write of their own on receipt.
       if (!db.trips.some(t => t.id === db.activeTripId)) db.activeTripId = (activeTrip() || db.trips[0] || { id: null }).id;
-      const next = JSON.stringify(db);
+      const next = serializeDb();
       const key = historyKey();
       // The write lands FIRST. Booking the history before it did meant a
       // quota-exceeded setItem left the history believing this state was
@@ -336,6 +360,7 @@
     lastSaved = snapshot;
     const had = new Set(db.trips.map(t => t.id));
     db = JSON.parse(snapshot);
+    unpackDetailsFromStorage(db);
     // Undo restores DATA. It must never move you to a different trip than the
     // one on screen, which is the other half of keeping trip switches out of
     // the history, and openTripId lives outside the snapshot, so it simply
@@ -345,7 +370,7 @@
     const restored = db.trips.find(t => !had.has(t.id));
     if (restored) setOpenTrip(restored.id);
     lastSavedKey = historyKey();
-    try { localStorage.setItem(LS_KEY, JSON.stringify(db)); setSaveFailed(false); }
+    try { localStorage.setItem(LS_KEY, serializeDb()); setSaveFailed(false); }
     catch { setSaveFailed(true); }
     render();
   }
@@ -402,7 +427,7 @@
   // whole db on the first boot after a deploy, and a repair write landing
   // during a remote apply is the one thing the sync model asks us not to make
   // more common.
-  const ITEM_TEXT_CAPS = [['location', 80], ['costNote', 80], ['confirmation', 40], ['details', DETAILS_MAX]];
+  const ITEM_TEXT_CAPS = [['location', 80], ['costNote', 80], ['confirmation', 40], ['details', DETAILS_STORE_MAX]];
   const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
   function repairItemFields(it) {
     it.title = typeof it.title === 'string' ? it.title.slice(0, 120) : String(it.title == null ? '' : it.title).slice(0, 120);
@@ -1392,6 +1417,11 @@
   let currentIssues = [];
 
   function render() {
+    if (rewrittenNotesPending) {
+      const n = rewrittenNotesPending;
+      rewrittenNotesPending = 0;
+      toast(`${n} long note${n === 1 ? ' was' : 's were'} edited in an older open copy of Trip Planner, so ${n === 1 ? 'its' : 'their'} earlier continuation is kept below the edit. Nothing was removed.`);
+    }
     try {
       // A re-render rebuilds #daysList, so a pointer drag in progress would be
       // holding a detached row: onRowDragMove would re-insert that stale node
@@ -5712,6 +5742,8 @@
         else throw new Error('Unrecognized format');
         let added = 0;
         const drops = [];
+        // a file written by an older copy of the app carries long notes split
+        unpackDetailsFromStorage({ trips: incoming });
         for (const t of incoming) {
           if (!t || !Array.isArray(t.items)) continue;
           const nt = buildImportedTrip(t, drops);
@@ -10424,7 +10456,7 @@
   // in part without the traveller ticking the approval box for THAT outcome
   // (agendaApprovalKey): exact duplicates are the only entries skipped without
   // asking. Every choice below starts unticked for each new paste.
-  const agendaOpts = () => ({ mode: 'add', includeOutside: false, includePossible: false, trusted: false, approvedKey: '' });
+  const agendaOpts = () => ({ mode: 'add', includeOutside: false, addPossible: [], allowMoves: [], trusted: false, approvedKey: '' });
   let agendaState = agendaOpts();
   let agendaPreviewTimer = null;
 
@@ -10453,9 +10485,11 @@
     const trip = activeTrip();
     let plan = planAgendaImport(trip, combined.entries, {
       mode: agendaState.mode, includeOutside: agendaState.includeOutside,
-      includePossible: agendaState.includePossible, trusted,
+      addPossible: agendaState.addPossible, allowMoves: agendaState.allowMoves, trusted,
     });
-    const key = agendaApprovalKey(plan);
+    // The approval is for THIS trip in THIS state: switching trips, or any
+    // change to it (another tab, another device, an edit) is a new question.
+    const key = plan.ok ? `${trip && trip.id}|${textHash(trip ? JSON.stringify(trip.items) : '')}|${agendaApprovalKey(plan)}` : '';
     if (plan.ok && plan.approvalRequired.length && agendaState.approvedKey && agendaState.approvedKey === key) {
       plan = { ...plan, ready: true };
     }
@@ -10483,6 +10517,8 @@
       out.warnings = computeIssues({ ...trip, items }).filter(x => x.level !== 'info' && !before.has(x.text)).map(x => x.text);
     } catch (e) { out.warnings = []; console.error('trip-planner: import warning check failed', e && e.message); }
     out.clashes = agendaScheduleClashes(trip.items || [], built, plan.removeIds).map(c => c.text);
+    try { agendaDistanceChecks(items, built, out); }
+    catch (e) { console.error('trip-planner: import distance check failed', e && e.message); }
     for (const it of built) {
       if (!isPlaceType(it) || !/^\d{2}:\d{2}$/.test(it.startTime || '')) continue;
       const lookup = placeFor(it, trip);
@@ -10496,6 +10532,53 @@
       else out.hoursUnchecked++;
     }
     return out;
+  }
+
+  // Distance checks from coordinates THIS DEVICE already holds (a resolved
+  // place, the venue cache, the geocode cache): no lookup is made. A timed
+  // stop the travel alone cannot reach in the gap before it (impossibleHops,
+  // the same check the assistant cards use), and a stop more than 150 km from
+  // that night's stay on a day with no flight or transport. An item with no
+  // cached point is counted as unchecked rather than judged.
+  const AWAY_KM = 150;
+  function cachedPointOf(it, trip) {
+    const lookup = placeFor(it, trip);
+    return placePoint({
+      key: lookup && lookup.key, name: it.title, city: String(it.location || '').trim(),
+      canon: lookup ? canonicalPointFor(it, lookup) : null,
+    });
+  }
+  function agendaDistanceChecks(items, built, out) {
+    const trip = activeTrip();
+    const isNew = new Set(built);
+    out.travel = [];
+    out.away = [];
+    out.distanceUnchecked = 0;
+    const points = new Map();
+    const pointOf = it => {
+      if (!points.has(it)) points.set(it, cachedPointOf(it, trip));
+      return points.get(it);
+    };
+    const live = items.filter(it => it && it.status !== 'cancelled' && isIsoDate(it.startDate));
+    const dates = [...new Set(built.map(it => it.startDate))];
+    for (const d of dates) {
+      const day = live.filter(it => it.startDate === d && it.type !== 'stay' && it.type !== 'note' && /^\d{2}:\d{2}$/.test(it.startTime || ''));
+      const stops = day.map(it => { const p = pointOf(it); return p ? { time: it.startTime, label: `"${it.title}"`, lat: p.lat, lon: p.lon, item: it } : null; }).filter(Boolean);
+      const labels = new Set(stops.filter(s => isNew.has(s.item)).map(s => s.label));
+      for (const h of impossibleHops(stops)) {
+        if (labels.has(h.from) || labels.has(h.to)) out.travel.push(`${fmtDate(d)}: ${h.text} (straight-line estimate)`);
+      }
+      const travelling = live.some(it => (it.type === 'flight' || it.type === 'transport') && (it.startDate === d || it.endDate === d));
+      const host = dayHostStay(live, d);
+      const hp = host ? pointOf(host) : null;
+      for (const it of built.filter(x => x.startDate === d && x.type !== 'flight' && x.type !== 'transport')) {
+        const p = pointOf(it);
+        if (!p) { out.distanceUnchecked++; continue; }
+        if (!hp || travelling) continue;
+        const km = distKm(p, hp);
+        if (km > AWAY_KM) out.away.push(`"${it.title}" on ${fmtDate(d)} is about ${Math.round(km)} km from that night's stay, "${host.title}", and no flight or transport is planned that day`);
+      }
+    }
   }
 
   const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : (many || one + 's')}`;
@@ -10522,6 +10605,7 @@
     if (p.mode === 'replace') counts.push(`${plural(p.removeIds.length, 'unbooked plan')} removed and replaced`);
     counts.push(`${plural(p.duplicates.length, 'exact duplicate')} skipped`);
     counts.push(`${plural(p.possible.length, 'possible duplicate')} held for your decision`);
+    if (p.moves.length) counts.push(`${plural(p.moves.length, 'move')} of an existing plan held for your decision`);
     counts.push(`${plural(p.conflicts.length, 'conflict')} with booked or protected items, not added`);
     if (p.outside.length) counts.push(`${plural(p.outside.length, 'item')} outside the trip's dates, not added`);
     counts.push('0 invalid');
@@ -10532,11 +10616,17 @@
       <label><input type="radio" name="agendaMode" value="add" ${p.mode === 'add' ? 'checked' : ''}> Add only: keep everything already planned</label>
       <label><input type="radio" name="agendaMode" value="replace" ${p.mode === 'replace' ? 'checked' : ''}> Replace unbooked agenda on the dates this import fills (bookings, stays, flights and transport are never touched)</label>
     </div>`);
-    const held = [...p.conflicts.map(x => `${x.label} ${x.reason}`), ...p.possible.map(x => `${x.label} ${x.reason}`), ...p.outside.map(x => `${x.label} ${x.reason}`)];
+    // Conflicts with protected items have no override here on purpose.
+    const held = [...p.conflicts.map(x => `${x.label} ${x.reason}`), ...p.outside.map(x => `${x.label} ${x.reason}`)];
     if (held.length) lines.push(`<div class="afs-block"><p class="afs-sub">Not added</p>${listHtml(held, 'afs-held')}</div>`);
-    if (p.possible.length || agendaState.includePossible) {
-      lines.push(`<label class="afs-opt"><input type="checkbox" id="agendaIncludePossible" ${agendaState.includePossible ? 'checked' : ''}> Add the possible duplicates as new items anyway</label>`);
-    }
+    // A possible duplicate, or a move of an existing plan, is decided ONE item
+    // at a time: ticking adds that entry (as a separate item, or moving the
+    // plan it names) and nothing else.
+    const choice = (x, attr, picked, text) => `<label class="afs-opt"><input type="checkbox" ${attr}="${x.index}" ${picked.includes(x.index) ? 'checked' : ''}> ${esc(`${x.label} ${x.reason}`)}. <strong>${esc(text)}</strong></label>`;
+    const possibleRows = [...p.possible, ...agendaState.addPossible.filter(i => !p.possible.some(x => x.index === i)).map(i => ({ index: i, label: `Item ${i + 1}`, reason: 'is being added as a separate item' }))];
+    if (possibleRows.length) lines.push(`<div class="afs-block"><p class="afs-sub">Possible duplicates: tick any that is really a separate item</p>${possibleRows.map(x => choice(x, 'data-agenda-possible', agendaState.addPossible, 'Add it as a separate item')).join('')}</div>`);
+    const moveRows = [...p.moves, ...agendaState.allowMoves.filter(i => !p.moves.some(x => x.index === i)).map(i => ({ index: i, label: `Item ${i + 1}`, reason: 'moves an existing plan' }))];
+    if (moveRows.length) lines.push(`<div class="afs-block"><p class="afs-sub">Existing plans this import would move from another date</p>${moveRows.map(x => choice(x, 'data-agenda-move', agendaState.allowMoves, 'Move it')).join('')}</div>`);
     if (p.outside.length || agendaState.includeOutside) {
       const r = p.range ? `${fmtDate(p.range.start)} to ${fmtDate(p.range.end)}` : '';
       lines.push(`<label class="afs-opt"><input type="checkbox" id="agendaIncludeOutside" ${agendaState.includeOutside ? 'checked' : ''}> Also add the items outside the trip's dates${r ? ` (${esc(r)})` : ''}, which extends the trip</label>`);
@@ -10549,9 +10639,9 @@
     }
     const c = read.check;
     if (c && p.add.length) {
-      const verified = [...c.warnings, ...c.clashes, ...c.hoursVerified];
+      const verified = [...c.warnings, ...c.clashes, ...(c.travel || []), ...(c.away || []), ...c.hoursVerified];
       lines.push(`<div class="afs-block"><p class="afs-sub">Checked by the app</p>${verified.length ? listHtml(verified, 'afs-warnlist', 20) : '<p class="afs-ok">No new warnings, overlaps or closed venues found by the app\'s own rules.</p>'}`
-        + `<p class="afs-unchecked">Not checked: opening hours for ${esc(plural(c.hoursUnchecked, 'timed place'))} (no Google data loaded for ${c.hoursUnchecked === 1 ? 'it' : 'them'}; use Review one by one, or Check rating after adding), and travel time between stops.${c.hoursOk ? ` Open at the planned time per Google data already loaded: ${esc(plural(c.hoursOk, 'place'))}.` : ''}</p></div>`);
+        + `<p class="afs-unchecked">Not checked: opening hours, weekly closing days and holidays for ${esc(plural(c.hoursUnchecked, 'timed place'))} (no Google hours loaded for ${c.hoursUnchecked === 1 ? 'it' : 'them'}; Review one by one checks them, or Check rating on the row in Days view after adding)${c.distanceUnchecked ? `, and travel time and distance for ${esc(plural(c.distanceUnchecked, 'item'))} with no location this device already knows` : ''}.${c.hoursOk ? ` Open at the planned time per Google hours already loaded: ${esc(plural(c.hoursOk, 'place'))}.` : ''}</p></div>`);
     }
     const notes = [...p.notes, ...p.duplicates.map(x => `${x.label} ${x.reason}`)];
     const ignored = p.ignored.map(([k, n]) => `${k} (${n})`);
@@ -10584,11 +10674,13 @@
     agendaState = agendaOpts();
     scheduleAgendaPreview();
   }
+  const toggleIndex = (list, i, on) => (on ? [...new Set([...list, i])] : list.filter(x => x !== i));
   function onAgendaOptionChange(target) {
     const approving = target.id === 'agendaApprove';
     if (target.name === 'agendaMode') agendaState.mode = target.value === 'replace' ? 'replace' : 'add';
     else if (target.id === 'agendaIncludeOutside') agendaState.includeOutside = !!target.checked;
-    else if (target.id === 'agendaIncludePossible') agendaState.includePossible = !!target.checked;
+    else if (target.dataset && target.dataset.agendaPossible != null) agendaState.addPossible = toggleIndex(agendaState.addPossible, Number(target.dataset.agendaPossible), target.checked);
+    else if (target.dataset && target.dataset.agendaMove != null) agendaState.allowMoves = toggleIndex(agendaState.allowMoves, Number(target.dataset.agendaMove), target.checked);
     else if (target.id === 'agendaTrusted') agendaState.trusted = !!target.checked;
     else if (!approving) return;
     if (approving) {
@@ -10628,7 +10720,7 @@
     const parts = [`Added ${plural(built.length, 'item')} across ${plural(days, 'day')}`];
     if (plan.removeIds.length) parts.push(`replaced ${plural(plan.removeIds.length, 'unbooked plan')}`);
     if (plan.duplicates.length) parts.push(`skipped ${plural(plan.duplicates.length, 'exact duplicate')}`);
-    const left = plan.conflicts.length + plan.possible.length + plan.outside.length;
+    const left = plan.conflicts.length + plan.possible.length + plan.moves.length + plan.outside.length;
     if (left) parts.push(`left out ${plural(left, 'item')} as approved`);
     const msg = parts.join(', ') + (notes.length ? `. ${notes[0]}` : '');
     toast(msg, () => { if (lastSaved === snapshot) undo(); });
@@ -10653,7 +10745,7 @@
       if (!p.ok) { renderAgendaPreview(); toastError(p.error); return; }
       if (!p.add.length && !p.removeIds.length) {
         renderAgendaPreview();
-        const n = p.duplicates.length + p.possible.length + p.conflicts.length + p.outside.length;
+        const n = p.duplicates.length + p.possible.length + p.conflicts.length + p.moves.length + p.outside.length;
         toast(`Nothing new to add: ${plural(n, 'item')} ${n === 1 ? 'is' : 'are'} already in the trip, held for your decision, in conflict or outside its dates.`);
         return;
       }

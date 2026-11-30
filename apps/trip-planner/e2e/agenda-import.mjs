@@ -17,7 +17,7 @@ import {
 
 const FIX = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
 const EXPORT = JSON.parse(readFileSync(path.join(FIX, 'japan-thailand-2027.json'), 'utf8'));
-const KYOTO = readFileSync(path.join(FIX, 'kyoto-2027-01-14-15-reply.txt'), 'utf8');
+const KYOTO = readFileSync(path.join(FIX, 'acceptance', 'kyoto-2027-01-14-15-reply.txt'), 'utf8');
 const KYOTO_COUNT = 19;
 const TIER_KEY = 'trip-planner:assist:tier';
 
@@ -174,7 +174,7 @@ export async function run({ base, cdpPort }) {
     await t('invalid: broken JSON names the line and column', /could not be read: .*line 1, column \d+/.test(e1), e1, s);
     await clickSel(s, '#assistPasteParse', { settle: 500 });
     await t('invalid: nothing stored', JSON.stringify(await readDb(s)) === before, '', s);
-    const broken = KYOTO.replace('"startDate": "2027-01-15", "startTime": "14:15"', '"startDate": "2027-15-01", "startTime": "14:15"');
+    const broken = KYOTO.replace(/("title": "Kinkaku-ji",\s*"location": "Kyoto",\s*"startDate": )"2027-01-15"/, '$1"2027-15-01"');
     await paste(s, broken);
     const e2 = await summaryText(s);
     await t('invalid: the bad item is named by number, title and field', /Item 15 "Kinkaku-ji": startDate/.test(e2) && /nothing was added/.test(e2), e2.slice(0, 300), s);
@@ -310,6 +310,54 @@ export async function run({ base, cdpPort }) {
     await clickSel(s, '#assistPasteParse', { settle: 700 });
     await t('phone: the approval checkbox and the button work by tap', (await itemsOf(s)).length === 62, '', s);
   });
+
+  /* ===== 10. One possible duplicate resolved on its own, by its own box ===== */
+  const fushimi = { id: 'mine-f', type: 'activity', title: 'Fushimi Inari', location: 'Kyoto', startDate: '2027-01-14', startTime: '08:00', endDate: '', endTime: '', status: 'to-book', cost: null, costNote: '', details: '', createdAt: '2026-11-01T00:00:00.000Z' };
+  await withPage('possible', { db: seedDb([fushimi]), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    await openCopyTier(s, null);
+    await paste(s, JSON.stringify([
+      { type: 'activity', title: 'Fushimi Inari Taisha', location: 'Kyoto', startDate: '2027-01-14', startTime: '08:10' },
+      { type: 'activity', title: 'Gion walk', location: 'Kyoto', startDate: '2027-01-14', startTime: '19:00' },
+    ]));
+    const sum = await summaryText(s);
+    await t('possible: the near-duplicate is named and offered on its own', /may be "Fushimi Inari", already in the trip/.test(sum)
+      && (await evaluate(s, `!!document.querySelector('#assistPasteSummary input[data-agenda-possible="0"]')`)), sum.slice(0, 400), s);
+    await clickSel(s, '#assistPasteSummary input[data-agenda-possible="0"]', { settle: 400 });
+    const sum2 = await summaryText(s);
+    await t('possible: ticking it makes it a new item and needs no other approval',
+      /2 new items to add/.test(sum2) && !(await evaluate(s, `!!document.querySelector('#agendaApprove')`)), sum2.slice(0, 400), s);
+    await clickSel(s, '#assistPasteParse', { settle: 700 });
+    const items = await itemsOf(s);
+    await t('possible: both stored under their own names, the existing one untouched',
+      items.length === 63 && items.some(i => i.title === 'Fushimi Inari Taisha') && JSON.stringify(items.find(i => i.id === 'mine-f')) === JSON.stringify(fushimi), String(items.length), s);
+  });
+
+  /* ===== 11. A long summary at four widths: the box and the button are really reachable ===== */
+  const LONG = JSON.stringify([
+    ...JSON.parse(MIXED),
+    ...Array.from({ length: 30 }, (_, i) => ({ type: 'activity', title: `After the trip ${i + 1}`, startDate: '2027-03-01', startTime: `${String(8 + (i % 12)).padStart(2, '0')}:00` })),
+    { type: 'activity', title: 'Long notes', location: 'Kyoto', startDate: '2027-01-14', startTime: '16:00', details: 'Detail. '.repeat(700) },
+  ]);
+  for (const [w, h] of [[390, 844], [768, 1024], [1280, 900], [1440, 900]]) {
+    await withPage(`width ${w}`, { db: seedDb(), stores: { [TIER_KEY]: 'copy' }, viewport: [w, h] }, async (s) => {
+      await openCopyTier(s, w < 900 ? '2027-01-14' : null);
+      await paste(s, LONG);
+      const hit = sel => evaluate(s, `(()=>{const el=document.querySelector(${JSON.stringify(sel)}); if(!el) return 'missing';
+        el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); const x=r.left+r.width/2, y=r.top+r.height/2;
+        const top=document.elementFromPoint(x,y); return top===el||el.contains(top)||(top&&top.closest&&top.closest('label')&&top.closest('label').contains(el)) ? 'ok' : (top ? (top.id||top.className||top.tagName) : 'none')})()`);
+      const end = await evaluate(s, `(()=>{const sc=document.querySelector('.tp-assist-scroll'); sc.scrollTop=sc.scrollHeight; return 1})()`);
+      await sleep(400, 'scroll');
+      const lastBtn = await evaluate(s, `(()=>{const b=document.querySelector('#assistPasteReview'); const r=b.getBoundingClientRect(); const top=document.elementFromPoint(r.left+r.width/2, r.top+r.height/2); return top===b ? 'ok' : (top ? (top.id||top.className||top.tagName) : 'none')})()`);
+      const approve = await hit('#agendaApprove');
+      const add = await hit('#assistPasteParse');
+      const over = await evaluate(s, `document.documentElement.scrollWidth > innerWidth`);
+      await t(`width ${w}: approval box, Add and Review are on top where they are, nothing overflows`,
+        end === 1 && approve === 'ok' && add === 'ok' && lastBtn === 'ok' && over === false, JSON.stringify({ approve, add, lastBtn, over }), s);
+      await clickSel(s, '#agendaApprove', { settle: 300 });
+      await clickSel(s, '#assistPasteParse', { settle: 800 });
+      await t(`width ${w}: the approved import stored exactly the 3 valid items`, (await itemsOf(s)).length === 63, '', s);
+    });
+  }
 
   return R;
 }

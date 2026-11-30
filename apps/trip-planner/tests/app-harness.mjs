@@ -15,6 +15,7 @@
 // offline, so a run is deterministic and never touches the network.
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const src = (name) => readFileSync(fileURLToPath(new URL(`../js/${name}`, import.meta.url)), 'utf8');
@@ -105,7 +106,17 @@ export function target({ dataset = {}, matches = [], closest = {} } = {}) {
  * Boot app.js against `storage` (a makeStorage()). Returns drivers and probes.
  * `hash` boots a share link or a view; call `until()` for the async share boot.
  */
-export function bootApp({ storage = makeStorage(), hash = '' } = {}) {
+/**
+ * The PREVIOUS production build (88, origin/master ccf3c16d), stored gzipped
+ * under fixtures/legacy so a test can boot the code a device still running
+ * the old copy really runs, against the same storage as the new one.
+ */
+export function legacySources() {
+  const gz = (name) => gunzipSync(readFileSync(fileURLToPath(new URL(`./fixtures/legacy/${name}`, import.meta.url)))).toString('utf8');
+  return { logic: gz('trip-logic-build88.js.gz'), app: gz('app-build88.js.gz') };
+}
+
+export function bootApp({ storage = makeStorage(), hash = '', sources = null } = {}) {
   const elements = new Map();
   const $ = (sel) => { if (!elements.has(sel)) elements.set(sel, makeElement(sel)); return elements.get(sel); };
   // index.html ships the panel hidden; the fake has no markup to read it from
@@ -120,6 +131,7 @@ export function bootApp({ storage = makeStorage(), hash = '' } = {}) {
     get length() { return storage.map.size; },
   };
 
+  const clipboard = []; // every text the app copied, in order
   const timers = [];
   const fetches = [];
   const errors = [];
@@ -148,7 +160,7 @@ export function bootApp({ storage = makeStorage(), hash = '' } = {}) {
   };
   const globals = {
     window, document, localStorage,
-    navigator: { onLine: false, clipboard: { writeText: async () => {} } },
+    navigator: { onLine: false, clipboard: { writeText: async (t) => { clipboard.push(String(t)); } } },
     location: { hash, search: '', pathname: '/apps/trip-planner/', href: 'http://localhost/apps/trip-planner/' + hash, hostname: 'localhost', reload() {} },
     history: { replaceState() {} },
     performance: { now: () => 0 },
@@ -169,13 +181,13 @@ export function bootApp({ storage = makeStorage(), hash = '' } = {}) {
   };
   Object.assign(window, globals);
   const ctx = vm.createContext(globals);
-  vm.runInContext(LOGIC_SRC, ctx, { filename: 'trip-logic.js' });
-  vm.runInContext(APP_SRC, ctx, { filename: 'app.js' });
+  vm.runInContext(sources ? sources.logic : LOGIC_SRC, ctx, { filename: 'trip-logic.js' });
+  vm.runInContext(sources ? sources.app : APP_SRC, ctx, { filename: 'app.js' });
 
   const fireWindow = (type, init) => (winListeners[type] || []).slice().map((fn) => fn({ type, ...init }));
 
   return {
-    $, storage, writes, fetches, errors,
+    $, storage, writes, fetches, errors, clipboard,
     /** Dispatch `type` on `$(sel)` and wait for any async listener. */
     async fire(sel, type, init) { await Promise.all($(sel).dispatch(type, init)); },
     /** A trip-menu row, as a click on the menu panel reaches it. */

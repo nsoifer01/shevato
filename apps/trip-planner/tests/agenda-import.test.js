@@ -21,7 +21,7 @@ const TL = require('../js/trip-logic.js');
 
 const FIX = path.join(__dirname, 'fixtures');
 const EXPORT_TEXT = fs.readFileSync(path.join(FIX, 'japan-thailand-2027.json'), 'utf8');
-const KYOTO_REPLY = fs.readFileSync(path.join(FIX, 'kyoto-2027-01-14-15-reply.txt'), 'utf8');
+const KYOTO_REPLY = fs.readFileSync(path.join(FIX, 'acceptance', 'kyoto-2027-01-14-15-reply.txt'), 'utf8');
 const exportTrip = () => JSON.parse(EXPORT_TEXT).trip;
 
 // What the Kyoto fixture holds, counted by hand from the file.
@@ -285,7 +285,7 @@ test('conflicts with protected items are named and not added: an overlapping sta
   assert.equal(plan.conflicts.length, 3);
   assert.match(plan.conflicts[0].reason, /Cross Hotel Kyoto/);
   assert.match(plan.conflicts[1].reason, new RegExp(flight.title.replace(/[()]/g, '\\$&')));
-  assert.match(plan.conflicts[2].reason, /protected/);
+  assert.match(plan.conflicts[2].reason, /Add only never changes an existing item/);
   assert.deepEqual(plan.add.map(a => a.raw.title), ['Fine']);
 });
 
@@ -673,7 +673,7 @@ test('a possible duplicate is shown and held for a decision, never silently drop
   assert.equal(held.possible.length, 1);
   assert.match(held.possible[0].reason, /may be "Fushimi Inari", already in the trip \(a name inside the other\)/);
   assert.equal(held.ready, false);
-  const added = plan(trip, list, { includePossible: true });
+  const added = plan(trip, list, { addPossible: [0] });
   assert.equal(added.add.length, 1);
   assert.equal(added.ready, true);
 });
@@ -840,4 +840,118 @@ test('the maximum documented boundaries: exactly 3,000,000 characters is read, o
   assert.equal(padded.length, TL.AGENDA_MAX_CHARS);
   assert.equal(TL.findAgendaPayloads(padded).payloads.length, 1);
   assert.equal(TL.findAgendaPayloads(padded + ' ').tooLarge, true);
+});
+
+// ======================================================================
+// Round 3: reused ids never reach outside the import's scope without a
+// per-item tick; possible duplicates are decided one at a time.
+// ======================================================================
+
+const wholeTripAfter = (trip, p) => JSON.stringify(applied(trip, p).filter(it => it.id).sort((a, b) => a.id.localeCompare(b.id)));
+const untouchedExcept = (trip, p, changedIds) => {
+  const after = byIdJson(applied(trip, p));
+  for (const it of trip.items) if (!changedIds.includes(it.id)) assert.equal(after.get(it.id), JSON.stringify(it), `${it.id} unchanged`);
+};
+
+test('reused id, Add only: an existing id from another date is a conflict and changes nothing', () => {
+  const trip = kyotoTrip([act('k', 'Kinkaku-ji', '2027-01-12', '10:00')]);
+  const p = plan(trip, [{ id: 'k', type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-01-15', startTime: '14:00' }]);
+  assert.equal(p.conflicts.length, 1);
+  assert.match(p.conflicts[0].reason, /Add only never changes an existing item/);
+  assert.deepEqual([p.add, p.removeIds], [[], []]);
+  untouchedExcept(trip, p, []);
+});
+
+test('reused id, Replace: an unbooked plan on a date OUTSIDE the import is a held move, untouched until ticked', () => {
+  const trip = kyotoTrip([act('k', 'Kinkaku-ji', '2027-01-12', '10:00'), act('x', 'Old plan', '2027-01-15', '09:00')]);
+  const list = [{ id: 'k', type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-01-15', startTime: '14:00' }];
+  const held = plan(trip, list, { mode: 'replace' });
+  assert.equal(held.moves.length, 1);
+  assert.match(held.moves[0].reason, /would move "Kinkaku-ji" from 2027-01-12, a date this import does not cover, to 2027-01-15/);
+  assert.equal(held.ready, false);
+  assert.deepEqual(held.removeIds, [], 'nothing on the 12th or the 15th is removed while the move waits');
+  untouchedExcept(trip, held, []);
+  const moved = plan(trip, list, { mode: 'replace', allowMoves: [0] });
+  assert.deepEqual(moved.moves, []);
+  assert.deepEqual(moved.removeIds.sort(), ['k', 'x']);
+  assert.deepEqual(moved.add.map(a => [a.raw.startDate, a.raw.startTime]), [['2027-01-15', '14:00']]);
+  untouchedExcept(trip, moved, ['k', 'x']);
+});
+
+test('reused id, Replace: an in-scope unbooked plan (on one of the import dates) is replaced without a move tick', () => {
+  const trip = kyotoTrip([act('k', 'Kinkaku-ji', '2027-01-15', '10:00')]);
+  const p = plan(trip, [{ id: 'k', type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-01-15', startTime: '14:00' }], { mode: 'replace' });
+  assert.deepEqual([p.moves.length, p.removeIds, p.ready], [0, ['k'], true]);
+});
+
+test('reused id, Replace: a protected item, or a different type, is a conflict that no tick can override', () => {
+  const trip = kyotoTrip([
+    act('b', 'Booked show', '2027-01-15', '20:00', { status: 'booked' }),
+    { id: 'tr', type: 'transport', title: 'Kyoto to Nara', startDate: '2027-01-15', startTime: '08:00', status: 'to-book' },
+    act('a', 'Unbooked plan', '2027-01-15', '10:00'),
+  ]);
+  const list = [
+    { id: 'b', type: 'activity', title: 'Changed show', startDate: '2027-01-15', startTime: '21:00' },
+    { id: 'tr', type: 'transport', title: 'Kyoto to Nara by bus', startDate: '2027-01-15', startTime: '08:30' },
+    { id: 'a', type: 'note', title: 'Now a note', startDate: '2027-01-15' },
+  ];
+  const p = plan(trip, list, { mode: 'replace', allowMoves: [0, 1, 2], addPossible: [0, 1, 2], approved: true });
+  assert.equal(p.conflicts.length, 3);
+  assert.match(p.conflicts[0].reason, /protected/);
+  assert.match(p.conflicts[1].reason, /protected/);
+  assert.match(p.conflicts[2].reason, /different type \(activity there, note here\)/);
+  assert.deepEqual([p.add, p.removeIds], [[], []]);
+  untouchedExcept(trip, p, []);
+});
+
+test('reused id claimed twice in one paste: the second is a conflict, the existing item is replaced once', () => {
+  const trip = kyotoTrip([act('k', 'Kinkaku-ji', '2027-01-15', '10:00')]);
+  const p = plan(trip, [
+    { id: 'k', type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-01-15', startTime: '14:00' },
+    { id: 'k', type: 'activity', title: 'Kinkaku-ji again', location: 'Kyoto', startDate: '2027-01-15', startTime: '16:00' },
+  ], { mode: 'replace', approved: true });
+  assert.equal(p.conflicts.length, 1);
+  assert.match(p.conflicts[0].reason, /reuses the id that item 1 in this paste already uses/);
+  assert.deepEqual(p.removeIds, ['k']);
+  assert.equal(p.add.length, 1);
+});
+
+test('an intentional reschedule: the same activity moved to an import date is a move the traveller ticks', () => {
+  const trip = kyotoTrip([act('t', 'Tea ceremony', '2027-01-13', '11:00')]);
+  const list = [{ id: 't', type: 'activity', title: 'Tea ceremony', location: 'Kyoto', startDate: '2027-01-15', startTime: '11:00' }];
+  assert.equal(plan(trip, list, { mode: 'replace' }).moves.length, 1);
+  const done = plan(trip, list, { mode: 'replace', allowMoves: [0] });
+  assert.equal(wholeTripAfter(trip, done).includes('"startDate":"2027-01-13"') && wholeTripAfter(trip, done).includes('Tea ceremony","location":"Kyoto","startDate":"2027-01-13"'), false);
+  assert.deepEqual(applied(trip, done).filter(i => i.title === 'Tea ceremony').map(i => i.startDate), ['2027-01-15']);
+});
+
+test('possible duplicates are decided one by one: ticking one adds that one only', () => {
+  const trip = kyotoTrip([act('f', 'Fushimi Inari', '2027-01-14', '08:00'), act('k', 'Kinkakuji', '2027-01-15', '14:00')]);
+  const list = [
+    { type: 'activity', title: 'Fushimi Inari Taisha', location: 'Kyoto', startDate: '2027-01-14', startTime: '08:10' },
+    { type: 'activity', title: 'Kinkaku-ji Temple', location: 'Kyoto', startDate: '2027-01-15', startTime: '14:10' },
+    { type: 'activity', title: 'Gion walk', location: 'Kyoto', startDate: '2027-01-14', startTime: '19:00' },
+  ];
+  const both = plan(trip, list);
+  assert.deepEqual(both.possible.map(x => x.index), [0, 1]);
+  const one = plan(trip, list, { addPossible: [0] });
+  assert.deepEqual(one.add.map(a => a.raw.title), ['Fushimi Inari Taisha', 'Gion walk'], 'the legitimate one goes in under its own name');
+  assert.deepEqual(one.possible.map(x => x.index), [1]);
+  assert.equal(one.ready, false, 'the other is still held, so the rest still needs approval');
+  const all = plan(trip, list, { addPossible: [0, 1] });
+  assert.equal(all.ready, true);
+  assert.equal(all.finalCount, trip.items.length + 3);
+  untouchedExcept(trip, all, []);
+});
+
+test('the approval key changes with the mode, the trust choice, the per-item decisions and what would be removed', () => {
+  const trip = kyotoTrip([act('f', 'Fushimi Inari', '2027-01-14', '08:00'), act('x', 'Old', '2027-01-14', '12:00')]);
+  const list = [{ type: 'activity', title: 'Fushimi Inari Taisha', location: 'Kyoto', startDate: '2027-01-14', startTime: '08:10' },
+    { type: 'activity', title: 'New', startDate: '2027-01-14', startTime: '13:00' },
+    { type: 'activity', title: 'Far', startDate: '2027-03-01' }];
+  const keys = [
+    plan(trip, list), plan(trip, list, { mode: 'replace' }), plan(trip, list, { trusted: true }),
+    plan(trip, list, { addPossible: [0] }), plan({ ...trip, items: trip.items.slice(0, 1) }, list, { mode: 'replace' }),
+  ].map(TL.agendaApprovalKey);
+  assert.equal(new Set(keys).size, keys.length, keys.join('\n'));
 });

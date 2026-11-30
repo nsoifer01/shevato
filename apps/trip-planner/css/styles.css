@@ -2411,6 +2411,14 @@
     flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
     padding: 13px 16px 16px; display: flex; flex-direction: column; gap: 13px;
   }
+  /* The shared back-to-top button (assets/js/back-to-top.js) tracks this
+     scroller through its documented data-back-to-top opt-in and sits in its
+     bottom-right corner. Where the panel is the whole screen, the end of the
+     scroll is padded so the last controls (the paste summary, the approval
+     box, "Add the AI's reply") can always be scrolled clear of it. */
+  @media (max-width: 900px) {
+    .tp-assist-scroll { padding-bottom: 88px; }
+  }
   /* the composer is a sibling of the scroller, so a minimized panel has to hide
      it too or the pill grows a textarea */
   .tp-assist-panel.is-min .assist-composer { display: none; }
