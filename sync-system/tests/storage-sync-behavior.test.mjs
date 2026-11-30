@@ -235,7 +235,12 @@ test('debounced flush batches multiple keys into one surgical merge:true write',
   assert.equal(calls.length, 1, 'both keys must batch into a single setDoc');
   const call = calls[0];
   assert.equal(call.path, `users/uid-1/apps/${h.namespace}`);
-  assert.deepEqual(call.options, { merge: true }, 'surgical write must use merge:true');
+  // mergeFields naming each flushed entry, not merge:true: merge:true merges
+  // nested maps, so a property removed from a value survived on the server
+  // (2026-11-30). Exactly these paths are replaced; nothing else is touched.
+  assert.deepEqual(call.options.mergeFields.map((f) => f.segments.join('|')).sort(),
+    [`data|${kA}`, `data|${kB}`, 'meta|lastUpdated', 'meta|writeRev'].sort(),
+    'surgical write names exactly the flushed entries and the two meta fields');
 
   assert.deepEqual(Object.keys(call.payload.data).sort(), [kA, kB].sort(),
     'payload carries exactly the owned keys that changed');
