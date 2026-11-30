@@ -1,6 +1,239 @@
 {
   "updates": [
     {
+      "builtAt": "2026-11-30T19:00:25.005Z",
+      "totals": {
+        "seasons": 68143,
+        "delta": 15
+      },
+      "shapeCounts": {
+        "rebound": 9852,
+        "big-finale": 11936,
+        "u-shaped": 2683,
+        "rollercoaster": 13577,
+        "mid-peak": 4384,
+        "consistent": 2566,
+        "bad-finale": 4383,
+        "front-loaded": 3103,
+        "slow-burn": 4015,
+        "declining": 1656,
+        "saved-best-for-last": 1384,
+        "shape-drift": 1406,
+        "rising": 2383
+      },
+      "shapeDeltas": {
+        "rebound": 4,
+        "big-finale": 5,
+        "u-shaped": 1,
+        "rollercoaster": 5,
+        "mid-peak": 2,
+        "consistent": -2,
+        "bad-finale": -6,
+        "front-loaded": 8,
+        "declining": 2,
+        "saved-best-for-last": 5,
+        "shape-drift": -3,
+        "rising": 6
+      },
+      "added": [
+        {
+          "seriesId": "tt0088643",
+          "title": "The Wuzzles",
+          "season": 1,
+          "seasonYear": 1985
+        },
+        {
+          "seriesId": "tt0289021",
+          "title": "Simsala Grimm - Die Märchen der Brüder Grimm",
+          "season": 3,
+          "seasonYear": 2010
+        },
+        {
+          "seriesId": "tt4057258",
+          "title": "The Great British Bake Off: An Extra Slice",
+          "season": 6,
+          "seasonYear": 2019
+        },
+        {
+          "seriesId": "tt12915960",
+          "title": "The Patrick Star Show",
+          "season": 6,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0163479",
+          "title": "Pathfinders in Space",
+          "season": 1,
+          "seasonYear": 1960
+        },
+        {
+          "seriesId": "tt15712844",
+          "title": "Národní házená",
+          "season": 1,
+          "seasonYear": 2022
+        },
+        {
+          "seriesId": "tt33511620",
+          "title": "Vlastne se nic nestalo",
+          "season": 1,
+          "seasonYear": 2024
+        },
+        {
+          "seriesId": "tt3681890",
+          "title": "Angel Eyes",
+          "season": 1,
+          "seasonYear": 2014
+        },
+        {
+          "seriesId": "tt7067008",
+          "title": "Specialisté",
+          "season": 2,
+          "seasonYear": 2017
+        },
+        {
+          "seriesId": "tt1743384",
+          "title": "Miracle Hands",
+          "season": 1,
+          "seasonYear": 2010
+        },
+        {
+          "seriesId": "tt21764074",
+          "title": "Cranberry Sorbet",
+          "season": 5,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt43659651",
+          "title": "World's Most Evil Women",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39127238",
+          "title": "Lovex3",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt41295113",
+          "title": "Battle Spirits (Re) Zekkai no Kuu",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt43658386",
+          "title": "Rewarding",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt9258292",
+          "title": "Aangan",
+          "season": 1,
+          "seasonYear": 2018
+        }
+      ],
+      "removed": [
+        {
+          "seriesId": "tt5684214",
+          "title": "Captain Marleau",
+          "season": 5,
+          "seasonYear": 2025
+        }
+      ],
+      "ratingSwings": [
+        {
+          "seriesId": "tt27050076",
+          "title": "Hunter - Tootega Nahi, Todega",
+          "season": 2,
+          "from": 4.87,
+          "to": 5.68,
+          "delta": 0.81
+        },
+        {
+          "seriesId": "tt38681811",
+          "title": "Toos: The Van Der Valk Kidnapping",
+          "season": 1,
+          "from": 7.37,
+          "to": 8.1,
+          "delta": 0.73
+        },
+        {
+          "seriesId": "tt32062031",
+          "title": "Sram",
+          "season": 4,
+          "from": 7.77,
+          "to": 7.2,
+          "delta": -0.57
+        },
+        {
+          "seriesId": "tt43723646",
+          "title": "Sevdan Bir Ates",
+          "season": 1,
+          "from": 8.12,
+          "to": 8.6,
+          "delta": 0.48
+        },
+        {
+          "seriesId": "tt50252733",
+          "title": "The Rules",
+          "season": 1,
+          "from": 8.13,
+          "to": 7.67,
+          "delta": -0.46
+        },
+        {
+          "seriesId": "tt38892899",
+          "title": "Choque de Cultura: A Série",
+          "season": 1,
+          "from": 7.6,
+          "to": 8.03,
+          "delta": 0.43
+        },
+        {
+          "seriesId": "tt43439118",
+          "title": "Aik Mohabbat Aur",
+          "season": 1,
+          "from": 9.2,
+          "to": 8.78,
+          "delta": -0.42
+        },
+        {
+          "seriesId": "tt41948472",
+          "title": "Sheep",
+          "season": 1,
+          "from": 7.43,
+          "to": 7.84,
+          "delta": 0.41
+        },
+        {
+          "seriesId": "tt28453452",
+          "title": "A Body in the Basement",
+          "season": 3,
+          "from": 7,
+          "to": 7.4,
+          "delta": 0.4
+        },
+        {
+          "seriesId": "tt4411288",
+          "title": "Happily Ever After?",
+          "season": 1,
+          "from": 8.9,
+          "to": 8.53,
+          "delta": -0.37
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 20769,
+        "avgRating": 1156,
+        "episodeCount": 83,
+        "shapes": 165,
+        "seriesRating": 354,
+        "poster": 2,
+        "overview": 2
+      }
+    },
+    {
       "builtAt": "2026-11-29T22:25:40.373Z",
       "totals": {
         "seasons": 68128,
@@ -6795,263 +7028,6 @@
         "poster": 7,
         "providers": 7,
         "overview": 8
-      }
-    },
-    {
-      "builtAt": "2026-11-02T15:30:09.625Z",
-      "totals": {
-        "seasons": 67696,
-        "delta": 19
-      },
-      "shapeCounts": {
-        "rebound": 9765,
-        "big-finale": 11849,
-        "u-shaped": 2649,
-        "rollercoaster": 13495,
-        "mid-peak": 4372,
-        "consistent": 2540,
-        "bad-finale": 4376,
-        "front-loaded": 3086,
-        "slow-burn": 3993,
-        "declining": 1657,
-        "saved-best-for-last": 1385,
-        "shape-drift": 1394,
-        "rising": 2373
-      },
-      "shapeDeltas": {
-        "rebound": 2,
-        "big-finale": -6,
-        "u-shaped": 1,
-        "rollercoaster": -5,
-        "mid-peak": -1,
-        "consistent": 1,
-        "bad-finale": 7,
-        "front-loaded": 4,
-        "declining": -2,
-        "shape-drift": 1,
-        "rising": 3
-      },
-      "added": [
-        {
-          "seriesId": "tt42767924",
-          "title": "A Couple of Lies",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt49692512",
-          "title": "Final Table",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt36838527",
-          "title": "Obsess",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt15227846",
-          "title": "Jenseits der Spree",
-          "season": 6,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0096553",
-          "title": "Camp Candy",
-          "season": 1,
-          "seasonYear": 1989
-        },
-        {
-          "seriesId": "tt0305095",
-          "title": "The Rosenheim Cops",
-          "season": 26,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt15655872",
-          "title": "Coppola, the Agent",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt43688849",
-          "title": "Harvest",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt49410334",
-          "title": "Dreamland",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0287196",
-          "title": "Big Brother",
-          "season": 17,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt2968852",
-          "title": "A Town & Country Murder",
-          "season": 1,
-          "seasonYear": 2013
-        },
-        {
-          "seriesId": "tt8467296",
-          "title": "Love Island Australia",
-          "season": 8,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt13814840",
-          "title": "Love (ft. Marriage and Divorce)",
-          "season": 2,
-          "seasonYear": 2021
-        },
-        {
-          "seriesId": "tt0415428",
-          "title": "Hollyoaks: After Hours",
-          "season": 1,
-          "seasonYear": 2004
-        },
-        {
-          "seriesId": "tt30827329",
-          "title": "World's Most Evil Prisoners",
-          "season": 3,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt38545732",
-          "title": "Spelet",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt38682719",
-          "title": "LOL: Skrattar bäst som skrattar sist - Halloween",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt39569538",
-          "title": "Alertes: Pelletier",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt45854934",
-          "title": "The Gift of Deceit",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt49702110",
-          "title": "Matargashti",
-          "season": 1,
-          "seasonYear": 2026
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt0281447",
-          "title": "Big Family",
-          "season": 9,
-          "seasonYear": 2009
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt37484311",
-          "title": "Blue Skies",
-          "season": 2,
-          "from": 5.7,
-          "to": 4.48,
-          "delta": -1.22
-        },
-        {
-          "seriesId": "tt0111897",
-          "title": "Blue Seed",
-          "season": 1,
-          "from": 6.87,
-          "to": 7.43,
-          "delta": 0.56
-        },
-        {
-          "seriesId": "tt3590338",
-          "title": "Puffin Rock",
-          "season": 2,
-          "from": 8.33,
-          "to": 7.81,
-          "delta": -0.52
-        },
-        {
-          "seriesId": "tt16290206",
-          "title": "A Good Cop",
-          "season": 1,
-          "from": 8.87,
-          "to": 8.41,
-          "delta": -0.46
-        },
-        {
-          "seriesId": "tt43650454",
-          "title": "My Girlfriend's Friend",
-          "season": 1,
-          "from": 7.3,
-          "to": 6.85,
-          "delta": -0.45
-        },
-        {
-          "seriesId": "tt1413677",
-          "title": "My Big Big Friend",
-          "season": 1,
-          "from": 7.23,
-          "to": 7.68,
-          "delta": 0.45
-        },
-        {
-          "seriesId": "tt49615116",
-          "title": "Vlad cool cars",
-          "season": 2,
-          "from": 9.82,
-          "to": 9.4,
-          "delta": -0.42
-        },
-        {
-          "seriesId": "tt36458668",
-          "title": "Dead-End Job",
-          "season": 1,
-          "from": 8.33,
-          "to": 7.95,
-          "delta": -0.38
-        },
-        {
-          "seriesId": "tt44914967",
-          "title": "The Court",
-          "season": 1,
-          "from": 6.9,
-          "to": 7.27,
-          "delta": 0.37
-        },
-        {
-          "seriesId": "tt1492090",
-          "title": "Planet Sheen",
-          "season": 1,
-          "from": 5.04,
-          "to": 5.39,
-          "delta": 0.35
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 22366,
-        "avgRating": 1141,
-        "shapes": 182,
-        "episodeCount": 96,
-        "seriesRating": 344,
-        "poster": 4,
-        "overview": 4,
-        "providers": 1
       }
     }
   ]
