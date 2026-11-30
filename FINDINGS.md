@@ -1257,8 +1257,11 @@ ways a write still vanished quietly, all reproduced against the real engine:
 
 - **Permanent** = `isPermanentWriteError` in `sync-helpers.mjs`:
   `payload-too-large`, `invalid-argument`, `permission-denied`,
-  `unauthenticated`, `not-found` (a `merge: true` setDoc creates a missing
-  document, so not-found means the path or database is structurally missing).
+  `unauthenticated`, `not-found` (the merging set in the commit creates a
+  missing document, so not-found means the path or database is structurally
+  missing). Since PR #697 `permission-denied` is also what a copy of the app
+  from before that change gets once the revision rule is deployed (see
+  "Sync writes are revision-checked").
   One attempt, no ladder, not requeued, keys stay dirty, event with
   `retryable: false`. The next sync start tries the dirty keys once.
 - **Retryable** = everything else, including `failed-precondition`, whose
@@ -1286,12 +1289,16 @@ ways a write still vanished quietly, all reproduced against the real engine:
   revision map, so `markAckedOnDisk` patches the stored record when rev and
   hash still match.
 - **Last-second edits.** `pagehide` and `visibilitychange` to hidden flush any
-  write waiting on a debounce or backoff timer immediately; setDoc is reached
-  within that event's microtask checkpoint, after which Firestore's persistent
-  cache owns it. `firebase-config.js` awaits `window.__shevatoFlushSync`
-  (`flushAllNow`, parked writes included) before `auth.signOut()`, bounded at
-  1500 ms, because a write attempted after sign-out is refused and offline a
-  setDoc never resolves. The hook is on `window` because firebase-config.js
+  write waiting on a debounce or backoff timer immediately. Since PR #697 the
+  write is a transaction, which needs the network to finish and never enters
+  Firestore's persistent offline queue: a page that closes before it commits
+  leaves the key dirty and persisted, and the next session for that account
+  sends it after comparing it with the cloud (`requeueDirtyKeys`). That queue
+  was the data-loss hole, so this is deliberate. `firebase-config.js` awaits
+  `window.__shevatoFlushSync` (`flushAllNow`, parked writes included) before
+  `auth.signOut()`, bounded at 1500 ms, because a write attempted after
+  sign-out is refused; offline the transaction fails at once with
+  `unavailable` and the write stays dirty. The hook is on `window` because firebase-config.js
   cannot import the engine (the engine imports it). Neither flushes a
   namespace whose first server snapshot has not been reconciled yet (audit
   T-3): that write has never met the cloud.
@@ -1841,6 +1848,130 @@ the site-level summary because the file is shared.
   `hostUid`, `status` and the question pointers are host-only, with an
   enumerated allow-list (`affectedKeys().hasOnly`) for the touches non-host
   members legitimately make.
+
+- **Sync documents need a revision step (PR #697, NOT deployed when
+  written).** `users/{uid}/apps/{namespace}` accepts a write only when
+  `meta.writeRev` is exactly one more than the stored one (a document with no
+  `writeRev` counts as 0; a create must say 1). The engine's transaction
+  produces that; a blind merge from a copy of the app before PR #697, or a
+  write replayed from an offline queue, cannot. The recursive owner rule on
+  `users/{userId}/{document=**}` was replaced by per-path rules, because
+  Firestore unions allow rules and a recursive owner rule would have matched
+  the sync documents too. Chunk parts, the Arena profile on `users/{uid}`, and
+  every other collection under a user keep the plain owner rule. Rules tests:
+  `apps/arena/tests-rules/rules.test.mjs`, "sync documents". Deploy order and
+  the transition window: "Sync writes are revision-checked" below.
+
+## Sync writes are revision-checked (PR #697, 2026-11-30)
+
+**The defect (reported by the owner in round 3 of PR #697, pre-existing, every
+synced app).** `flushToFirestore` wrote with a blind
+`setDoc(docRef, { data, meta }, { merge: true })`. An edit made offline went
+into the Firebase SDK's own persistent mutation queue and was replayed on
+reconnect, before this engine saw anything newer, over whatever another device
+had saved meanwhile. The other devices held no unsynced work, so nothing on
+any side called it a conflict: no recovery copy, no notice. Reproduced in the
+emulators with ordinary edits on build 88 and on this branch before the fix;
+7,900 unit tests could not see it because the Firestore stub has no offline
+queue. The transaction removed in 5a9ff3f5 (2026-05-05) never compared
+revisions: it spread the whole stored document back into the write, and the
+re-sent `serverTimestamp()` paths made Firestore answer 400 when two browsers
+raced, which is why it was removed.
+
+**The fix, three parts, all needed.**
+1. **The commit is a transaction** (`flushToFirestore`). It reads the document
+   on the server, runs the listener's own verdict (`verdictFor`) on every key
+   it is about to write, and writes nothing for the batch if any key moved
+   under this device; those keys go through the normal conflict door
+   (`reconcileHeldBack` -> `applyRemoteChange` / `applyChunkedRemoteChange` ->
+   `resolveConflict`) and the rest of the batch goes again. Parts and manifest
+   are in the same commit. A transaction is never queued offline (the SDK
+   refuses it with `unavailable`, which is retryable and parks the write,
+   dirty and persisted). It writes with `mergeFields` naming each flushed entry
+   (`FieldPath('data', key)`), not `merge: true`: `merge: true` merges NESTED
+   maps, so a property removed from a value (a deleted map entry) survived on
+   the server and came back; found by the deletion test.
+2. **A value the flush took that is no longer this device's value is not sent**
+   ("superseded"). The watch stream can deliver the newer cloud value, and the
+   conflict can be resolved, after the flush took its values but before the
+   transaction reads; the cloud is then "seen" and the check passes. Without
+   this the transaction committed the stale value back over a 147-item import
+   in the emulator suite. Compared by revision and hash against
+   `localRevisions`.
+3. **A record both sides changed keeps the cloud's version**
+   (`resolveConflict`, `mergeValues(..., { preferRemote: true })`). A
+   content-hash tie-break used to pick the record's winner, while the recovery
+   copy always saved THIS device's value: when this device won, its version was
+   published and the cloud's version, on screen on every other device, was
+   kept nowhere. The emulator suite caught that erasing a 19-item import.
+   Records only one side changed still merge three-way. Whole values that
+   cannot merge (a plain string, a deletion on one side) still pick a winner on
+   revision, and their copy is always the losing side's, as before.
+
+**Server rule.** Every commit sets `meta.writeRev` to the read value + 1, and
+`firestore.rules` requires exactly that (see "firestore.rules facts"). This is
+the only thing that stops a copy of the app from before PR #697 (an open tab,
+a cached page, a device that has not reloaded) replaying an offline edit over
+newer data. Until that ruleset is deployed, the client fix protects every
+direction between up-to-date clients and the direction "old copy writes
+online, new device reconnects" (the new device's transaction sees the moved
+entry), but NOT "old copy offline, reconnects later": its queued blind write
+still lands. Once deployed, an old copy's writes are refused
+(`permission-denied`, treated as permanent, its edit stays on that device and
+the engine of that era keeps a recovery copy), so an old copy that never
+reloads stops syncing until it does.
+
+**Rollout (owner's step, `firestore-rules-deploy.json` `awaitingDeploy`).**
+Merge and let Netlify publish the client first; confirm the new
+`storage-sync-robust.js` is what shevato.com serves; then deploy the rules
+(`npx -y firebase-tools@15.27.0 deploy --only firestore:rules --project
+shevato-site`) and record it (`node scripts/firestore-rules-status.mjs
+--record-deployed`). Deploying the rules first would refuse every write from
+every current client. Rollback: redeploy the previous ruleset
+(`tests/sync-emulator/fixtures/firestore-rules-before-pr697.rules` is a byte
+copy of it, digest 750c9d13...); the new client works under either.
+
+**Recovery.** A conflict notice now stays up until it is dismissed (the "Back
+online" flash used to replace it, and reconnecting is when conflicts happen)
+and offers **Download the saved copy**: the recovery copies for that key as a
+`.json` file; a Trip Planner copy is written as the Trip Planner data itself,
+which its Import JSON reads.
+
+**Tests.** `sync-system/tests/storage-sync-conditional-write.test.mjs` (each
+case shown to fail on the previous engine), the rules tests above, and
+`npm run test:sync:emulator` (`tests/sync-emulator/run.mjs`, in CI in the
+`rules-shard` job): the real site, engine and SDK in headless Chrome against
+the Auth and Firestore emulators, with the pre-#697 engine served to a third
+device from `tests/sync-emulator/fixtures/`. Scenarios: a stale device
+reconnecting after a 147-item import; a long disconnection across two commits
+and the 19-item Kyoto import; edits to different keys (no false conflict); an
+old copy offline and online under the new rules; and under the deployed
+rules, an old copy online while a new device is offline, then the rules
+switched on an existing document. `SYNC_EMULATOR_ENGINE=before
+SYNC_EMULATOR_RULES=before` reproduces production as it was before PR #697 (the
+old engine on every device, the deployed ruleset); measured 2026-11-30, it
+fails the stale-reconnect scenarios: the 147-item import undone on every device
+with no copy and no notice, and in the Kyoto case the returning device's own
+offline edit dropped with no copy. `SYNC_EMULATOR_ONLY` takes comma-separated
+scenario name fragments. The
+download check captures the file's name and bytes in the page: headless
+Chrome here raises no download event at all, so the browser writing it to disk
+is not what the suite verifies.
+
+**Isolation (fail closed).** Pages open through `cdp.mjs` `newPage()`, which
+refuses every non-loopback request it does not mirror, so production Firebase
+is unreachable whatever a page decides; before any sign-in the page must report
+`window.__shevatoFirebaseEmulators === true` (set by `firebase-config.js` from
+its actual decision) and its "EMULATOR MODE" line; any refused request to a
+Firebase production host fails the run; the emulator must refuse a blind write
+under this run's rules before a page loads. The first scenario checks that a
+page not in emulator mode is refused before sign-in. Why this matters: in
+round 3 a hand-written probe set the emulator flag through
+`cdp.mjs evaluate`, which wraps its expression in parentheses; a statement
+list there is a syntax error, the error object came back unchecked, the flag
+was never set and the page booted against production. A read-only Auth lookup
+(owner credentials, `accounts:query`, newest first) found no account created
+on or after 2026-11-29, so no account or data was created.
 
 ## Cross-tab writes: what `sync-system/tab-sync.js` does and does not cover
 

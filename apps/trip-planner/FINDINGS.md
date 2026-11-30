@@ -194,37 +194,19 @@ whose only entries were held back. Each is fixed by design, not patched:
   15 a day. A truncated payload stops the bare scan after 50 unterminated
   brackets.
 
-**Real sync, against the emulators (round 3, a one-off verification, not a
-CI suite).** The real sync engine and Firebase SDK, signed in with a
-throwaway account on the local Auth + Firestore emulators, three isolated
-origins: two on this build, one serving build 88. 23 of 24 checks passed:
-an import reached the second device whole (a 3,540-character note), build 88
-received it, kept the overflow through its repair and an edit through its own
-form, and the note was still whole on the new build after that edit; one
-Undo and one Redo crossed devices; sign-out, reload and sign-in kept
-everything; an offline import read "Offline" and never "Synced"; the import
-toast never claims the cloud.
-**The one failure is a PRE-EXISTING engine defect, reproduced identically on
-build 88 with ordinary edits and no import:** device B edits offline, device A
-edits online, B reconnects, and B's version replaces A's everywhere with NO
-recovery copy and NO banner. Cause: `flushToFirestore` is a blind
-`setDoc(..., { merge: true })` (the transaction was removed after it produced
-400s), and B's write sits in the Firestore SDK's own offline mutation queue,
-which the SDK sends on reconnect before the engine sees A's newer value; A
-has no unpublished work, so nothing on either side treats it as a conflict.
-A fix needs a revision check at write time in the shared engine every app
-uses; it is not made in PR #697 and is the owner's decision.
-**Trap that nearly sent the probe to production:** the sync layer wraps
-`localStorage.setItem`, and a page script setting `shevato:firebase-emulators`
-is silently dropped, so the page boots on PRODUCTION Firebase. Set the flag
-with `Page.addScriptToEvaluateOnNewDocument` before any page script, block the
-production hosts (`https://identitytoolkit.googleapis.com/*`,
-`https://securetoken.googleapis.com/*`, `https://firestore.googleapis.com/*`;
-a `*identitytoolkit.googleapis.com*` pattern also blocks the emulator, whose
-paths contain that string), and refuse to sign in unless the page logged
-"EMULATOR MODE". The first, unguarded run's sign-up left no session or
-account in its browser profile and no account in the emulator; whether it
-reached production could not be proven either way from here.
+**Real sync, against the emulators.** Round 3 verified by hand (23 of 24
+checks) that an import reaches a second device whole (a 3,540-character
+note), build 88 receives it and keeps the overflow through its repair and an
+edit through its own form, Undo and Redo cross devices, sign-out and sign-in
+keep everything, and an offline import reads "Offline", never "Synced". The
+one failure was the shared engine's offline-replay overwrite, which round 4
+fixed in the engine and in `firestore.rules`; the account, the fix and the CI
+suite that now covers Trip Planner imports against stale devices
+(`npm run test:sync:emulator`) are in the root `FINDINGS.md`, "Sync writes are
+revision-checked". Concurrent edits to the same trip on two devices are one
+record (`trips`) to the engine: the cloud's version stays live and the late
+device's version is its recovery copy, with Download the saved copy; Import
+JSON reads that file.
 
 **Found on the way.** `sanitizeItem` and `repairTrips` tested
 `TYPE_META[raw.type]` / `STATUS_META[raw.status]`, which are truthy for
