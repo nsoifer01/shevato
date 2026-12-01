@@ -431,7 +431,10 @@ available before the reply lands, and cannot be hallucinated:
 | **Explicit place** - "add Royce Tokyo Station at 2pm" | they named it. Their words are the answer; keep them, marked unverified. |
 
 `renderAssistAnswer` therefore has two shapes. An ordinary turn renders
-immediately as before. A discovery turn holds the answer back behind one muted
+immediately as before. A discovery turn with no place to look up (only edits,
+removals or travel legs, e.g. a pasted edit reply after a guided request on the
+Copy & paste tier) also renders immediately: prose as written, one card each.
+Any other discovery turn holds the answer back behind one muted
 "Checking these places..." line while `verifyDiscoveryProposals` runs:
 
 0. geocode the day's city if it is not cached, so the geographic gate has a

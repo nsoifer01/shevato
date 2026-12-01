@@ -359,3 +359,36 @@ test('an item another device added meanwhile is recognised at the press: the imp
   assert.equal(items.filter(i => i.title === 'Kinkaku-ji').length, 1);
   assert.equal(items.length, 61 + 18);
 });
+
+// A pasted reply that only EDITS existing items, pasted after a guided "Plan my
+// day" request on the copy tier (owner report 2026-11-30). The remembered plan
+// makes the paste a discovery turn, but nothing in it is a place to look up.
+// verifyDiscoveryProposals returned the bare proposals as `kept`, the caller
+// read `k.proposal` on each, and the render threw "Cannot read properties of
+// undefined (reading 'pid')" into the fallback. The reply must render as an
+// ordinary turn: one card per update, no Maps check, no rewritten counts.
+test('an update-only reply pasted after a guided plan request renders its cards without an error', async () => {
+  const storage = seeded();
+  const app = bootApp({ storage });
+  await app.dayAct('ask-day', '2027-01-14');
+  await Promise.all(app.$('#assistPlanner').dispatch('click', { target: target({ matches: ['[data-plan-send]'] }) }));
+  assert.ok(app.clipboard.some((t) => t.includes('IMPORT FORMAT')), 'the guided request was copied first');
+  const reply = 'Here are the edits, three options considered.\n```json\n' + JSON.stringify({ tripActions: [
+    { op: 'update', match: { id: 'a25f226b-fecc-421a-b008-4bdce4eb8e0c' }, set: { details: 'Bag over 160 cm: book an oversized-baggage seat' } },
+    { op: 'update', match: { title: 'Cross Hotel Kyoto' }, set: { details: 'Pay at hotel' } },
+  ] }) + '\n```';
+  const before = JSON.stringify(stored(storage).items);
+  await pasteAndAdd(app, reply);
+  await app.settle();
+
+  assert.deepEqual(app.errors, []);
+  const cards = app.proposalCards('#assistMessages');
+  assert.deepEqual(cards.map((c) => c.dataset.op), ['update', 'update']);
+  assert.ok(cards.every((c) => /^ap\d+$/.test(c.dataset.proposalId)), 'every card carries a real proposal id');
+  const shown = [];
+  const walk = (el) => { for (const c of el.children || []) { shown.push(String(c.textContent || c.innerHTML || '')); walk(c); } };
+  walk(app.$('#assistMessages'));
+  assert.ok(!shown.some((t) => /Checking these places|could not verify|did not send any items/i.test(t)), shown.join(' | '));
+  assert.ok(shown.some((t) => /three options considered/.test(t)), 'the prose is not rewritten to a count of 0');
+  assert.equal(JSON.stringify(stored(storage).items), before, 'nothing is applied until a card is accepted');
+});
