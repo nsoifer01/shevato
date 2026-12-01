@@ -85,7 +85,9 @@ export function gateFingerprint() {
 }
 
 // Bump BOTH of these together whenever a gate changes what it decides.
-const PINNED_GATES = 'fe28e1dbba0184e7';
+// 68fbff61 (2026-11-30): judge() passes the opt-in rating flag through to
+// fromDetails; no gate decides anything differently, so JUDGE_VERSION stays.
+const PINNED_GATES = '68fbff618e9f926f';
 const PINNED_VERSION = 'j1';
 
 test('a gate cannot change without JUDGE_VERSION changing with it', () => {

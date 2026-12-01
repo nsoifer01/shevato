@@ -149,6 +149,17 @@ async function pasteReply(s, text, cards) {
 const chips = (s) => evaluate(s, `[...document.querySelectorAll('#assistMessages .ap-dist')]
   .map(e => ({ text: e.textContent, title: e.title || '', label: e.dataset.distLabel || '', time: e.dataset.distTime || '' }))`);
 
+// RATINGS ARE OPT-IN (owner, 2026-11-30): a card shows a Google rating, and
+// a set its rated/popular badges, only after the card's own "Check rating".
+// The badge blocks pin what the badges say once ratings were asked for, so
+// they confirm none showed unasked, then ask for every candidate's.
+async function askCardRatings(s, t, label) {
+  const unasked = await evaluate(s, `document.querySelectorAll('#assistMessages .apr-chip, #assistMessages .as-badge-rated, #assistMessages .as-badge-popular').length`);
+  await t(`${label}: no rating or rating badge shows before it is asked for`, unasked === 0, String(unasked), s);
+  await evaluate(s, `(()=>{document.querySelectorAll('#assistMessages [data-act="check-rating"]').forEach(b => b.click()); return 1})()`);
+  await waitForExpr(s, `!document.querySelector('#assistMessages [data-act="check-rating"]:not([data-state="failed"])')`, { timeout: 8000 });
+}
+
 // Everything a proposal card actually SHOWS, which is the level the audit has
 // to happen at: a rating chip and a Maps action are the two things a leg was
 // wrongly borrowing from a venue recommendation.
@@ -536,6 +547,7 @@ export async function run({ base, cdpPort }) {
     await clickSel(s, '#assistBtn', { settle: 700 });
     await pasteReply(s, SET_REPLY(day), 1);
     await waitForChips(s, 3);
+    await askCardRatings(s, t, 'tp-assist badges');
     const gotAll = await waitForExpr(s, `document.querySelectorAll('#assistMessages .as-badge').length >= 3`, { timeout: 8000 });
     const badged = await evaluate(s, `[...document.querySelectorAll('#assistMessages .as-opt')]
       .map(o => ({ title: o.querySelector('.as-title').childNodes[0].textContent,
@@ -955,6 +967,7 @@ export async function run({ base, cdpPort }) {
     // AND for the badge pass over the resolved set
     const painted = await waitForExpr(s,
       `document.querySelectorAll('#assistMessages .ap-hours.is-closed').length === 2`, { timeout: 8000 });
+    await askCardRatings(s, t, 'tp-hours');
     const badged = await waitForExpr(s,
       `document.querySelectorAll('#assistMessages .as-badge').length >= 2`, { timeout: 8000 });
     const faces = await evaluate(s, `[...document.querySelectorAll('#assistMessages .assist-proposal')].map(c => ({

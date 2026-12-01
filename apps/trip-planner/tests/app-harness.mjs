@@ -129,7 +129,7 @@ export function legacySources() {
   return { logic: gz('trip-logic-build88.js.gz'), app: gz('app-build88.js.gz') };
 }
 
-export function bootApp({ storage = makeStorage(), hash = '', sources = null } = {}) {
+export function bootApp({ storage = makeStorage(), hash = '', sources = null, fetch: fetchImpl = null } = {}) {
   const elements = new Map();
   const $ = (sel) => { if (!elements.has(sel)) elements.set(sel, makeElement(sel)); return elements.get(sel); };
   // index.html ships the panel hidden; the fake has no markup to read it from
@@ -194,7 +194,9 @@ export function bootApp({ storage = makeStorage(), hash = '', sources = null } =
     clearInterval() {},
     queueMicrotask,
     console: { log() {}, info() {}, debug() {}, warn() {}, error: (...a) => errors.push(a.map(String).join(' ')) },
-    fetch: (url) => { fetches.push(String(url)); return Promise.reject(new Error('offline in tests')); },
+    // `fetchImpl`, when a test passes one, answers instead (and sees the body);
+    // every URL is recorded either way
+    fetch: (url, init) => { fetches.push(String(url)); return fetchImpl ? fetchImpl(String(url), init) : Promise.reject(new Error('offline in tests')); },
     getComputedStyle: () => ({}),
     crypto: globalThis.crypto, Intl, URL, URLSearchParams, TextEncoder, TextDecoder, AbortController,
     Blob, Response, atob, btoa, structuredClone, CompressionStream, DecompressionStream,

@@ -26,7 +26,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolveQueries, discoverPlaces } from '../lib/tp-places-lookup.mjs';
+import { resolveQueries as resolveQueriesAnyRating, discoverPlaces } from '../lib/tp-places-lookup.mjs';
+
+// Ratings are opt-in since 2026-11-30: a query fetches one only when it
+// carries `ratings: true`, which the client sends for an explicit "Check
+// rating". This suite pins the RATED path, so every query asks for one;
+// the rating-free default has its own tests (tp-places-ratings-opt-in).
+const asRated = q => (typeof q === 'string' ? { q, id: q, ratings: true } : { ...q, ratings: true });
+const resolveQueries = opts => resolveQueriesAnyRating({ ...opts, queries: (opts.queries || []).map(asRated) });
 import {
   typeMismatch, addsBrokerWord, placeKind, expectedKinds, verifyArea, normalizeArea,
 } from '../lib/tp-places-match.mjs';
