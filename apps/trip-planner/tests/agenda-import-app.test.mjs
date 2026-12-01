@@ -306,7 +306,9 @@ test('with locations this device already knows, the summary flags an unreachable
   const html = String(app.$('#assistPasteSummary').innerHTML);
   assert.match(html, /&quot;Shibuya Sky&quot; is about .* away but is scheduled 30 min after &quot;Kiyomizu-dera&quot;/);
   assert.match(html, /&quot;Shibuya Sky&quot; on Jan 14, 2027 is about 3\d\d km from that night&#39;s stay, &quot;Cross Hotel Kyoto&quot;/);
-  assert.doesNotMatch(html, /travel time and distance for/, 'both items had a known location');
+  // Kiyomizu-dera and the hotel are both located only by the Kyoto centroid,
+  // which cannot measure a distance inside Kyoto (warnablePair): said, not judged
+  assert.match(html, /travel time and distance for 1 item\b/);
   await new Promise(r => setTimeout(r, 50));
   assert.equal(app.fetches.length, fetches, 'the summary made no network request');
 });

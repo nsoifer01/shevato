@@ -158,7 +158,7 @@
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
-    isPlaceType, isTravelLeg, legDestinationStay, directionsUrl, legTravelMode, impossibleHops,
+    isPlaceType, isTravelLeg, legDestinationStay, directionsUrl, legTravelMode, impossibleHops, warnablePair,
     setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     hasEstimate, displayCostOf, parseMoney, roundMoney, budgetVerdict, refundParts,
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
@@ -7075,8 +7075,12 @@
   const legDestStay = (it, trip) => legDestinationStay(it, ((trip || activeTrip()) || {}).items);
   const distTargetFor = (it, trip) => legDestStay(it, trip) || it;
 
-  function itemDistAttrs(it) {
-    const trip = activeTrip();
+  // WHERE AN ITEM IS, as the arguments placePoint takes: the one derivation
+  // every surface that locates a stored item uses (the Days rows through
+  // itemDistAttrs, the agenda import's checks through cachedPointOf). The
+  // import once built its own and handed every activity the hotel-picker rung,
+  // which only a stay may use, and never marked a return leg strict.
+  function itemLocation(it, trip) {
     const stay = legDestStay(it, trip);
     const target = stay || it;
     const lookup = placeFor(target, trip);
@@ -7085,10 +7089,20 @@
     // The record comes from the SAME target the identity does, so a "Return to
     // hotel" is located by the stay's canonical point exactly as it is linked
     // by the stay's canonical ID.
-    return distAttrs(lookup ? lookup.query : '',
-      (isStay(target) ? displayTitle(target) : ''),
-      (target.location || '').trim(), displayTitle(it), lookup ? lookup.key : '', !!stay,
-      canonicalPlaceId(target, lookup), canonicalPointFor(target, lookup));
+    return {
+      query: lookup ? lookup.query : '',
+      name: isStay(target) ? displayTitle(target) : '',
+      city: (target.location || '').trim(),
+      key: lookup ? lookup.key : '',
+      strict: !!stay,
+      placeId: canonicalPlaceId(target, lookup),
+      canon: canonicalPointFor(target, lookup),
+    };
+  }
+
+  function itemDistAttrs(it) {
+    const loc = itemLocation(it, activeTrip());
+    return distAttrs(loc.query, loc.name, loc.city, displayTitle(it), loc.key, loc.strict, loc.placeId, loc.canon);
   }
 
   // A RENAMED STAY TAKES ITS RETURN LEGS WITH IT (owner report, 2026-09-07,
@@ -7713,7 +7727,8 @@
     const stops = group.map(g => {
       const p = g.options[g.selected] || g.options[0];
       const label = (g.card.querySelector('.ap-title, .as-lead') || {}).textContent || '';
-      return p ? { time: g.time, label: label.trim(), lat: p.lat, lon: p.lon, card: g.card } : null;
+      // the whole point, so impossibleHops sees its precision (warnablePair)
+      return p ? { ...p, time: g.time, label: label.trim(), card: g.card } : null;
     }).filter(Boolean);
     const clashes = impossibleHops(stops);
     if (!clashes.length) return;
@@ -10538,15 +10553,16 @@
   // place, the venue cache, the geocode cache): no lookup is made. A timed
   // stop the travel alone cannot reach in the gap before it (impossibleHops,
   // the same check the assistant cards use), and a stop more than 150 km from
-  // that night's stay on a day with no flight or transport. An item with no
-  // cached point is counted as unchecked rather than judged.
+  // that night's stay on a day with no flight or transport. A pair is judged
+  // only when warnablePair says the two points can carry a claim; an item
+  // located no better than a centroid that cannot is counted as unchecked.
   const AWAY_KM = 150;
   function cachedPointOf(it, trip) {
-    const lookup = placeFor(it, trip);
-    return placePoint({
-      key: lookup && lookup.key, name: it.title, city: String(it.location || '').trim(),
-      canon: lookup ? canonicalPointFor(it, lookup) : null,
-    });
+    const loc = itemLocation(it, trip);
+    // placePoint reads the canonical rung as { id, lat, lon }, as readPoint builds it
+    const canon = loc.canon && validCoord(loc.canon.lat, loc.canon.lon)
+      ? { id: loc.placeId, lat: Number(loc.canon.lat), lon: Number(loc.canon.lon) } : null;
+    return placePoint({ key: loc.key, name: loc.name, city: loc.city, strict: loc.strict, canon });
   }
   function agendaDistanceChecks(items, built, out) {
     const trip = activeTrip();
@@ -10563,7 +10579,9 @@
     const dates = [...new Set(built.map(it => it.startDate))];
     for (const d of dates) {
       const day = live.filter(it => it.startDate === d && it.type !== 'stay' && it.type !== 'note' && /^\d{2}:\d{2}$/.test(it.startTime || ''));
-      const stops = day.map(it => { const p = pointOf(it); return p ? { time: it.startTime, label: `"${it.title}"`, lat: p.lat, lon: p.lon, item: it } : null; }).filter(Boolean);
+      // the whole point travels, precision and confidence included, so
+      // impossibleHops can refuse a pair it cannot honestly measure
+      const stops = day.map(it => { const p = pointOf(it); return p ? { ...p, time: it.startTime, label: `"${it.title}"`, item: it } : null; }).filter(Boolean);
       const labels = new Set(stops.filter(s => isNew.has(s.item)).map(s => s.label));
       for (const h of impossibleHops(stops)) {
         if (labels.has(h.from) || labels.has(h.to)) out.travel.push(`${fmtDate(d)}: ${h.text} (straight-line estimate)`);
@@ -10573,8 +10591,11 @@
       const hp = host ? pointOf(host) : null;
       for (const it of built.filter(x => x.startDate === d && x.type !== 'flight' && x.type !== 'transport')) {
         const p = pointOf(it);
-        if (!p) { out.distanceUnchecked++; continue; }
+        // no point, or a centroid the classifier did not vouch for: nothing
+        // about this stop's travel or distance was measured, and that is said
+        if (!p || (p.precision === 'city' && p.conf !== 'confident')) { out.distanceUnchecked++; continue; }
         if (!hp || travelling) continue;
+        if (!warnablePair(p, hp)) { out.distanceUnchecked++; continue; }
         const km = distKm(p, hp);
         if (km > AWAY_KM) out.away.push(`"${it.title}" on ${fmtDate(d)} is about ${Math.round(km)} km from that night's stay, "${host.title}", and no flight or transport is planned that day`);
       }

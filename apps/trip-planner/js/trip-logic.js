@@ -6382,6 +6382,28 @@ const TripLogic = (() => {
     return !!a.cityKey && a.cityKey === b.cityKey;
   }
 
+  // CAN THIS PAIR CARRY A WARNING? A stricter question than unmeasurableLeg,
+  // because a warning is a claim ("216 km from your hotel", "cannot reach it in
+  // time") where a chip is a labelled estimate (owner report, 2026-11-30: the
+  // agenda import measured every unresolved Khao Lak stop from Nominatim's
+  // "Khao Lak", a peak in Phatthalung 216 km away, and every Phi Phi stop from
+  // the Trat islet 607 km away, and printed both as findings).
+  //
+  // Two venue points always qualify. A city centroid qualifies only when the
+  // app's own classifier VOUCHED for it (conf 'confident', see cityAnchor in
+  // app.js) and the two ends are in DIFFERENT cities: inside one city a
+  // centroid resolves nothing, and a `low` centroid can sit in another
+  // province. A point with no precision at all (a caller that predates the
+  // field) is taken as before, so this can only ever remove a warning.
+  function warnablePair(a, b) {
+    if (!a || !b) return false;
+    const coarseA = a.precision === 'city';
+    const coarseB = b.precision === 'city';
+    if (!coarseA && !coarseB) return true;
+    if ((coarseA && a.conf !== 'confident') || (coarseB && b.conf !== 'confident')) return false;
+    return !!a.cityKey && !!b.cityKey && a.cityKey !== b.cityKey;
+  }
+
   // Two points close enough that a leg between them would be a lie: they came
   // from the same cache entry, or they are the same spot to within 50 m, which
   // is also where the rounding below starts printing "0.0 km".
@@ -7612,6 +7634,8 @@ const TripLogic = (() => {
       const a = rows[i - 1], b = rows[i];
       const have = b.at - a.at;
       if (have < 0) continue;
+      // a pair the app cannot honestly measure makes no claim either way
+      if (!warnablePair(a, b)) continue;
       const hop = fastestHop(distKm(a, b));
       if (!hop) continue;
       // Compared at the precision the sentence is WRITTEN in. Using the raw
@@ -12138,7 +12162,7 @@ const TripLogic = (() => {
     VENUE_TTL_MS, VENUE_CACHE_MAX, venueFresh, normalizeVenueCache, rememberVenue,
     placesLocationUpdates, pickVenueFeature, validCoord, resultKey,
     placeUnresolved, unlocatedSummary, legsBoundToStay,
-    SAME_SPOT_KM, sameSpot, unmeasurableLeg, distancePoint, dayAnchor, dayDistanceChain, contradictoryPair,
+    SAME_SPOT_KM, sameSpot, unmeasurableLeg, warnablePair, distancePoint, dayAnchor, dayDistanceChain, contradictoryPair,
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,
     ROUTE_EXACT_MAX, shortestRoute, routeStops, setDistanceUnit, getDistanceUnit, fmtDist, distanceChipLabel, distanceChipTitle, routeFooterText,
     assistDistanceChipLabel, assistDistanceChipTitle, shortHopHint, hopTravel, fmtMins, WALKABLE_KM,
