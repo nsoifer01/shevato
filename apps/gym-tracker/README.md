@@ -359,7 +359,7 @@ Designed for gym environments with low lighting:
   keeps yours and appends ids only the file has, and the file's sort wins.
   **Replace** restores a full backup, says plainly that anything
   not in the file is deleted, and downloads a rollback file first
-- Export downloads a dated JSON file (`gym-tracker-data-YYYY-MM-DD.json`); import reads a JSON file you pick and asks whether to merge it with your data or replace everything (a Replace downloads `gym-tracker-rollback-<timestamp>.json` first)
+- Export JSON downloads `gym-tracker-YYYY-MM-DD_HH-mm-ss.json` (local time; root README, "JSON import and export"), marked `app: 'gym-tracker'`; Import JSON reads a file you pick (an empty, malformed or other-app file is refused by name with nothing changed) and asks whether to merge it with your data or replace everything (a Replace downloads `gym-tracker-rollback-YYYY-MM-DD_HH-mm-ss.json` first). A write refused part-way puts every stored key back exactly as it was (or removes it, if the device never had it). A storage-full rescue backup (`gym-tracker-rescue-backup-...json`) also carries the unfinished workout, which its import offers for Resume when this device has none and the file does not hold it as finished
 - CSV export: one row per completed set (date, program, exercise, set number, weight, reps, duration, volume, unit) as `gym-tracker-sets-YYYY-MM-DD.csv`, RFC-4180 escaped; exporting with no workouts shows a toast instead of an empty file
 
 ## User Workflow

@@ -8,7 +8,7 @@ import { WorkoutExercise } from '../models/WorkoutExercise.js';
 import { Set } from '../models/Set.js';
 import { timerService } from '../services/TimerService.js';
 import { storageService } from '../services/StorageService.js';
-import { showToast, showConfirmModal, formatMuscleGroup, vibrate, playSound, escapeHtml, debugLog, formatDate, parseLocalDate, pluralLabel, downloadJSON } from '../utils/helpers.js';
+import { showToast, showConfirmModal, formatMuscleGroup, vibrate, playSound, escapeHtml, debugLog, formatDate, parseLocalDate, pluralLabel, downloadJSON, exportFilename } from '../utils/helpers.js';
 import { trapModalFocus } from '../utils/modal-focus.js';
 import { renderPausedBannerHTML, wirePausedBannerActions } from './paused-banner.js';
 import { orderPrograms } from '../utils/program-order.js';
@@ -1019,15 +1019,15 @@ case 'toggle-warmup':
     /**
      * The escape hatch the banner offers. A plain export would rescue only the
      * data that DID save; the in-progress session is precisely what the failed
-     * write was carrying, so it rides along under its own key. Import reads
-     * known keys only, so the file is still an ordinary, importable backup.
+     * write was carrying, so it rides along under its own key. The file is
+     * an ordinary, importable backup, and its import offers the unfinished
+     * workout for Resume (StorageService.commitImport says when).
      */
     downloadWorkoutRescueBackup() {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         downloadJSON({
             ...this.app.exportData(),
             activeWorkout: this.currentWorkoutSession ? this.currentWorkoutSession.toJSON() : null,
-        }, `gym-tracker-backup-${stamp}.json`);
+        }, exportFilename('rescue-backup'));
         showToast('Backup downloaded. Free some space and keep going.', 'info', 5000);
     }
 

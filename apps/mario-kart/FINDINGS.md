@@ -549,3 +549,32 @@ policy that disagreement raised a sync-conflict banner and kept a whole race log
 as a recovery copy. They are declared `derived` in `APP_SYNC_CONFIG`: both ends
 still converge on one deterministic winner, and the Restore button still finds
 a backup. The same fix as Football H2H's (its FINDINGS has the reproduction).
+
+## JSON export and import (2026-11-30)
+
+- **Export no longer rewrites the auto-backup.** Export used to refresh the
+  auto-backup too (absorbed from the old "Download Backup" button). That
+  replaced the snapshot Restore brings back with whatever was on screen, so
+  exporting right after a mistake destroyed the way back. Exporting now reads
+  and writes nothing; the 10-minute timer, Clear and Import still refresh it.
+- Filename: `mario-kart-YYYY-MM-DD_HH-mm-ss.json` in local time through the
+  shared helper (`assets/js/json-file.js`), replacing the UTC-dated
+  `mario-kart-data-YYYY-MM-DD.json`. Payload unchanged apart from `app`.
+- **Pictures and the game now travel with the file.** Uploaded player
+  pictures (`marioKartPlayerIcons`) were never exported although the import
+  has restored `playerIcons` since file version 1.2, so a round trip lost
+  them; the export writes them now, and the import accepts only
+  `data:image/(png|jpeg|svg+xml);base64` strings for player1..4 (it used to
+  store any string). Races are stored per game, but a file did not say which,
+  so a Mario Kart World export imported silently into the MK8 Deluxe log. The
+  file carries `gameVersion` and names it (`mario-kart-world-...`); a file
+  for the other game is refused until you switch, and older files go into the
+  game on screen as before. The confirmation names the names, symbols and
+  pictures it replaces.
+- The import button's `aria-describedby="import-help"` pointed at no element;
+  it is a `title` now, as on the export button.
+- `importData` reads through `readJsonFile`, which resolves a Promise, so the
+  vm tests await `settle()` (tests/harness.js) after `importData()`. The
+  harness loads the real json-file.js and mirrors it onto its separate
+  `window` object. Pinned by `tests/json-export-import.test.js` and
+  `tests/browser/suites/json-transfer.mjs`.

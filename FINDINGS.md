@@ -1971,8 +1971,11 @@ copy of it, digest 750c9d13...); the new client works under either.
 **Recovery.** A conflict notice now stays up until it is dismissed (the "Back
 online" flash used to replace it, and reconnecting is when conflicts happen)
 and offers **Download the saved copy**: the recovery copies for that key as a
-`.json` file; a Trip Planner copy is written as the Trip Planner data itself,
-which its Import JSON reads.
+`.json` file named `<app>-saved-copy-<local stamp>.json` by the shared helper
+(`assets/js/json-file.js`, root README "JSON import and export"; the app is the
+page's `apps/<slug>/`, "shevato" elsewhere); a Trip Planner copy is written as
+the Trip Planner data itself, which its Import JSON reads. A page that does not
+load the helper as a script gets it by dynamic `import()` at the click.
 
 **Tests.** `sync-system/tests/storage-sync-conditional-write.test.mjs` (each
 case shown to fail on the previous engine), the rules tests above, and

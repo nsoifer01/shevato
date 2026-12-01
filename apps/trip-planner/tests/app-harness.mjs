@@ -21,6 +21,19 @@ import { fileURLToPath } from 'node:url';
 const src = (name) => readFileSync(fileURLToPath(new URL(`../js/${name}`, import.meta.url)), 'utf8');
 const LOGIC_SRC = src('trip-logic.js');
 const APP_SRC = src('app.js');
+// The shared JSON export/import helper index.html loads before app.js.
+const JSON_FILE_SRC = readFileSync(fileURLToPath(new URL('../../../assets/js/json-file.js', import.meta.url)), 'utf8');
+
+// Node has File and Blob but no FileReader; this one reads through Blob.text()
+// and reports the way a browser's does (onload with `result`, or onerror).
+class FakeFileReader {
+  readAsText(blob) {
+    Promise.resolve().then(() => blob.text()).then(
+      (text) => { this.result = text; if (this.onload) this.onload({ target: this }); },
+      (err) => { this.error = err; if (this.onerror) this.onerror({ target: this }); },
+    );
+  }
+}
 
 export const LS_KEY = 'trip-planner:v1';
 
@@ -132,6 +145,9 @@ export function bootApp({ storage = makeStorage(), hash = '', sources = null, fe
   };
 
   const clipboard = []; // every text the app copied, in order
+  // Every file the app handed to the browser: the anchor's download name and
+  // its object URL (read back with downloadText()).
+  const downloads = [];
   const timers = [];
   const fetches = [];
   const errors = [];
@@ -144,7 +160,11 @@ export function bootApp({ storage = makeStorage(), hash = '', sources = null, fe
     querySelectorAll: (sel) => (sel === '.overlay.open'
       ? [...elements.values()].filter((e) => /Overlay$/.test(e.key) && e.classList.contains('open'))
       : []),
-    createElement: () => makeElement(),
+    createElement: (tag) => {
+      const el = makeElement();
+      if (String(tag).toLowerCase() === 'a') el.click = () => { downloads.push({ filename: el.download, href: el.href, attached: body.children.includes(el) }); };
+      return el;
+    },
     createTextNode: (t) => ({ textContent: t }),
     addEventListener() {},
     contains: () => false,
@@ -180,16 +200,30 @@ export function bootApp({ storage = makeStorage(), hash = '', sources = null, fe
     getComputedStyle: () => ({}),
     crypto: globalThis.crypto, Intl, URL, URLSearchParams, TextEncoder, TextDecoder, AbortController,
     Blob, Response, atob, btoa, structuredClone, CompressionStream, DecompressionStream,
+    File, FileReader: FakeFileReader,
   };
   Object.assign(window, globals);
   const ctx = vm.createContext(globals);
+  vm.runInContext(JSON_FILE_SRC, ctx, { filename: 'json-file.js' });
+  window.ShevatoJsonFile = ctx.ShevatoJsonFile;
   vm.runInContext(sources ? sources.logic : LOGIC_SRC, ctx, { filename: 'trip-logic.js' });
   vm.runInContext(sources ? sources.app : APP_SRC, ctx, { filename: 'app.js' });
 
   const fireWindow = (type, init) => (winListeners[type] || []).slice().map((fn) => fn({ type, ...init }));
 
   return {
-    $, storage, writes, fetches, errors, clipboard,
+    $, storage, writes, fetches, errors, clipboard, downloads,
+    /** The text of a file the app downloaded (by index into `downloads`). */
+    async downloadText(i) {
+      const { resolveObjectURL } = await import('node:buffer');
+      return resolveObjectURL(downloads[i].href).text();
+    },
+    /** Pick `file` in the Import JSON file input, as the change event delivers it. */
+    async pickImportFile(file) {
+      const input = { files: file ? [file] : [], value: 'C:\\fakepath\\x.json' };
+      await Promise.all($('#importFile').dispatch('change', { target: input }));
+      return input;
+    },
     /** Dispatch `type` on `$(sel)` and wait for any async listener. */
     async fire(sel, type, init) { await Promise.all($(sel).dispatch(type, init)); },
     /** A trip-menu row, as a click on the menu panel reaches it. */

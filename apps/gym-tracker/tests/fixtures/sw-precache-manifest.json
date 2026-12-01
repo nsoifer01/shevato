@@ -1,14 +1,14 @@
 {
-  "cacheVersion": "1.16.6",
+  "cacheVersion": "1.17.0",
   "files": {
-    "./": "9b9b42e10bbdbd2e",
+    "./": "e27669dc6c8a49cc",
     "./manifest.webmanifest": "6c315a53fd6b2577",
     "./offline/index.html": "b76ee50b6ff0b8b5",
     "./css/gym-tracker.css": "466fb42d31c9cc5f",
     "./css/refresh.css": "d760b2a08a39ce43",
     "./data/exercises-db.js": "c1f1c8a6d7b50754",
     "./data/exercises-db.json": "add8daa820e058e3",
-    "./js/app.js": "8e8e20b1d6a31ff1",
+    "./js/app.js": "7c8f8e9c4abff36c",
     "./js/models/Achievement.js": "8e10d9b67c55e980",
     "./js/models/Measurement.js": "10a04756682c51dd",
     "./js/models/Program.js": "35af62f7c9fb6564",
@@ -19,14 +19,14 @@
     "./js/models/WorkoutSession.js": "5c34a52b4c92e0a8",
     "./js/services/AchievementService.js": "f878fe00dfc68ccd",
     "./js/services/AnalyticsService.js": "82553ee45fde59a6",
-    "./js/services/StorageService.js": "5a5145533d9a261d",
+    "./js/services/StorageService.js": "2103f0006976073f",
     "./js/services/TimerService.js": "8fd0a41893bc6c0c",
     "./js/utils/analytics.js": "c0cd0f352f60f64b",
     "./js/utils/dark-calendar.js": "f55e4c2dbb206d29",
     "./js/utils/dark-select.js": "a2473d7c44e776d0",
     "./js/utils/event-bus.js": "3e54b49721938dd7",
     "./js/utils/exercise-feel.js": "27708fc68f56682b",
-    "./js/utils/helpers.js": "07f988103038b393",
+    "./js/utils/helpers.js": "a0c27354f96b38b6",
     "./js/utils/id-utils.js": "fe56c7bd309d6008",
     "./js/utils/modal-focus.js": "d583ecd1827b5294",
     "./js/utils/plate-calculator.js": "ad80726aa7cea5ec",
@@ -56,7 +56,8 @@
     "./js/views/measurements-view.js": "c0373528a648fbc6",
     "./js/views/paused-banner.js": "9138214f1a7d7ac6",
     "./js/views/programs-view.js": "a2e395fa7d7f03c7",
-    "./js/views/settings-view.js": "beb6e2e261450484",
-    "./js/views/workout-view.js": "4e528f0aa0d5fd3f"
+    "./js/views/settings-view.js": "94b5156734ede746",
+    "./js/views/workout-view.js": "bb5fa675e63b02eb",
+    "../../assets/js/json-file.js": "4d73d6c2572f04db"
   }
 }

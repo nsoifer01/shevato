@@ -46,6 +46,8 @@ const SUITES = [
   'tests/browser/suites/perf.mjs',
   'tests/browser/suites/pwa-gym.mjs',
   'tests/browser/suites/csp.mjs',
+  // Export JSON -> Import JSON in every app that has one, desktop and phone.
+  'tests/browser/suites/json-transfer.mjs',
   'apps/trip-planner/e2e/core.mjs',
   'apps/trip-planner/e2e/trips-sync.mjs',
   'apps/trip-planner/e2e/share.mjs',
@@ -164,6 +166,11 @@ const EXPECTED_CHECKS = {
   // reading the header as a string (audit F14): 1 header check, 4 blocking
   // checks, 2 per page across 13 pages, and 2 integration checks.
   'tests/browser/suites/csp.mjs': 33,
+  // 8 per app per viewport (file handed over, its name, the attached anchor,
+  // the app marker, export changed nothing, the restore, the repeat import,
+  // no JS errors) x 5 apps x 2 viewports, plus 2 for the sync engine's
+  // saved-copy download on a page without the helper script (2026-11-30).
+  'tests/browser/suites/json-transfer.mjs': 82,
   // 56 from the 2026-08-22 audit pass, plus, added 2026-08-23: 15 modal/header
   // stacking checks, 3 route-change checks, 30 overflow checks (6 views x 7
   // widths), 5 UTC+12 rendered-day checks, 3 stale-matrix-selection checks and
@@ -289,6 +296,7 @@ const SUITE_SECONDS = {
   'apps/fpl-planner/e2e/scenario.mjs': 75,
   'apps/trip-planner/e2e/assistant.mjs': 63,
   'tests/browser/suites/csp.mjs': 59,
+  'tests/browser/suites/json-transfer.mjs': 111,
   'apps/trip-planner/e2e/qa-fixes.mjs': 52,
   'apps/trip-planner/e2e/canonical-coordinates.mjs': 56,
   'apps/trip-planner/e2e/views.mjs': 50,

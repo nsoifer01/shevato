@@ -18,7 +18,7 @@
  * Old caches are pruned automatically on activate.
  */
 
-const CACHE_VERSION = '1.16.6';
+const CACHE_VERSION = '1.17.0';
 const PRECACHE = `gym-precache-${CACHE_VERSION}`;
 const RUNTIME = `gym-runtime-${CACHE_VERSION}`;
 
@@ -85,6 +85,7 @@ const PRECACHE_URLS = [
   './js/views/programs-view.js',
   './js/views/settings-view.js',
   './js/views/workout-view.js',
+  '../../assets/js/json-file.js',
 ];
 
 // Every request the worker makes on its own behalf bypasses the HTTP cache.

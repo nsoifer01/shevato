@@ -33,7 +33,7 @@
  * feature rather than the page.
  */
 
-const CACHE_VERSION = '2.7.10';
+const CACHE_VERSION = '2.7.12';
 const PRECACHE = `trip-precache-${CACHE_VERSION}`;
 const RUNTIME = `trip-runtime-${CACHE_VERSION}`;
 
@@ -48,11 +48,15 @@ const ESSENTIAL_URLS = [
   './index.html',
   './css/styles.css?v=72',
   './js/trip-logic.js?v=61',
-  './js/app.js?v=90',
+  './js/app.js?v=91',
   '../../assets/css/main.css',
   // The shared auth modal's stylesheet. index.html links it unconditionally,
   // so without it an offline load paints an unstyled auth card over the app.
   '../../assets/css/firebase-auth.css',
+  // The shared JSON export/import helper. Every download goes through it,
+  // including the save-failure banner's "Download a backup of all data",
+  // which is the one thing that must work when storage is failing offline.
+  '../../assets/js/json-file.js',
 ];
 
 // Everything else the shell references. A miss here costs a feature, not the

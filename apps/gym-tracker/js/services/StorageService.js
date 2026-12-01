@@ -5,6 +5,7 @@
 import { sameId } from '../utils/id-utils.js';
 import { IMPORT_MODES, isPlainObject, mergeImportedData } from '../utils/import-merge.js';
 import { sanitizeImportData } from '../utils/import-sanitize.js';
+import { readableActiveWorkout, hasRecoverableWorkout } from '../utils/active-workout.js';
 
 export class StorageService {
     constructor() {
@@ -361,6 +362,7 @@ export class StorageService {
     // Data Management
     exportAllData() {
         return {
+            app: 'gym-tracker',
             programs: this.getPrograms(),
             sessions: this.getWorkoutSessions(),
             settings: this.getSettings(),
@@ -526,17 +528,63 @@ export class StorageService {
                     programOrder: Array.isArray(payload.programOrder) ? payload.programOrder : before.programOrder,
                     programSort: typeof payload.programSort === 'string' ? payload.programSort : before.programSort,
                 };
-                const wrote = this.writeStores(after);
-                return { ok: wrote, mode, before, after, repairs, storageFull: !wrote };
+                return this.commitImport(mode, before, after, repairs, payload);
             }
 
             const after = mergeImportedData(before, payload);
-            const wrote = this.writeStores(after);
-            return { ok: wrote, mode: IMPORT_MODES.MERGE, before, after, repairs, storageFull: !wrote };
+            return this.commitImport(IMPORT_MODES.MERGE, before, after, repairs, payload);
         } catch (error) {
             console.error('Error importing data:', error);
             return { ok: false, mode, before: null, after: null, repairs: [] };
         }
+    }
+
+    /**
+     * Write an import's result, all or nothing. writeStores goes store by
+     * store, so a write refused part-way (storage full) used to leave the
+     * stores before it imported and the ones after it not, behind a "Failed
+     * to import data" toast. Every key an import can write is now put back
+     * exactly as it was stored (or removed, if it was absent) when any write
+     * fails.
+     *
+     * A rescue backup (the storage-full banner's download) also carries the
+     * in-progress workout as `activeWorkout`. It is restored so Resume offers
+     * it, but only when this device has no unfinished workout of its own and
+     * the file's sessions do not already hold it as finished: an import never
+     * replaces a live workout and never brings a finished one back.
+     */
+    commitImport(mode, before, after, repairs, payload) {
+        // The rollback restores the stored STRINGS, not `before`: writeStores
+        // skips a null value, so writing `before` back would leave in place
+        // every key this device never had (goals, warm-up, program order and
+        // sort) that the file had just written.
+        const keys = [
+            this.keys.PROGRAMS, this.keys.WORKOUT_SESSIONS, this.keys.SETTINGS, this.keys.ACHIEVEMENTS,
+            this.keys.CUSTOM_EXERCISES, this.keys.MEASUREMENTS, this.keys.ACTIVE_PROGRAM,
+            this.keys.MEASUREMENT_GOALS, this.keys.WARMUP_SETTINGS, this.keys.PROGRAM_ORDER, this.keys.PROGRAM_SORT,
+        ];
+        const stored = keys.map((k) => [k, localStorage.getItem(k)]);
+        if (!this.writeStores(after)) {
+            for (const [k, v] of stored) {
+                try {
+                    // untouched keys are left alone: a write here is a sync write
+                    if (localStorage.getItem(k) === v) continue;
+                    if (v === null) localStorage.removeItem(k);
+                    else localStorage.setItem(k, v);
+                } catch (error) {
+                    console.error(`Could not restore ${k} after a failed import:`, error);
+                }
+            }
+            return { ok: false, mode, before, after, repairs, storageFull: true };
+        }
+        let restoredWorkout = false;
+        const incoming = payload && payload.activeWorkout;
+        if (incoming && !hasRecoverableWorkout(this.getActiveWorkout())) {
+            const cleaned = readableActiveWorkout(sanitizeImportData({ sessions: [incoming] }).data.sessions?.[0]);
+            const finished = cleaned && (after.sessions || []).some((s) => sameId(s && s.id, cleaned.id));
+            if (cleaned && !finished) restoredWorkout = this.saveActiveWorkout(cleaned) !== false;
+        }
+        return { ok: true, mode, before, after, repairs, storageFull: false, restoredWorkout };
     }
 
     clearAllData() {
