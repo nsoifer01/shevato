@@ -1,10 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  resolveQueries, idCacheKey, detailsCacheKey,
+  resolveQueries as resolveQueriesAnyRating, idCacheKey, detailsCacheKey,
   PLACE_ID_TTL_MS, RATING_TTL_MS, NO_MATCH_TTL_MS, REJECT_TTL_MS,
   JUDGE_VERSION, rejectionSignature, REJECT_SIGNATURES_MAX,
 } from '../lib/tp-places-lookup.mjs';
+
+// Ratings are opt-in since 2026-11-30: a query fetches one only when it
+// carries `ratings: true`, which the client sends for an explicit "Check
+// rating". This suite pins the RATED path, so every query asks for one;
+// the rating-free default has its own tests (tp-places-ratings-opt-in).
+const asRated = q => (typeof q === 'string' ? { q, id: q, ratings: true } : { ...q, ratings: true });
+const resolveQueries = opts => resolveQueriesAnyRating({ ...opts, queries: (opts.queries || []).map(asRated) });
 
 // Every billed call in this app is a Place Details Enterprise call, so these
 // tests are as much about money as about correctness: a cache that misses is a
@@ -46,6 +53,7 @@ test('a cold query searches, fetches details and returns the rating', async () =
     rating: 4.2,
     userRatingCount: 12043,
     mapsUri: 'https://maps.google.com/?cid=1',
+    ratingIncluded: true,
     // No itinerary context was supplied, so the wrong-branch gate had nothing
     // to check: `verified` is false and the confidence is capped below the
     // verified threshold rather than reported as a full 1.
