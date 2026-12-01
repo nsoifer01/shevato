@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 92;
+  const TP_BUILD = 93;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -134,7 +134,7 @@
     byokErrorMessage, FORECAST_DAYS, forecastEligible, climateEndYear, forecastKey, forecastFresh, freshForecasts, summarizeForecast, forecastLine, forecastChipParts,
     extractTripActions, validateTripAction, buildAssistPackage, buildAssistSystemPrompt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
-    agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX,
+    agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
     packDetailsForStorage, unpackDetailsFromStorage, textHash,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown,
@@ -428,13 +428,39 @@
   // during a remote apply is the one thing the sync model asks us not to make
   // more common.
   const ITEM_TEXT_CAPS = [['location', 80], ['costNote', 80], ['confirmation', 40], ['details', DETAILS_STORE_MAX]];
+  // A capped field that arrives LONGER than its cap (storage written by
+  // something other than this app's form, importer or assistant, all of which
+  // cap first) is never cut away. Repair runs on every load and writes back,
+  // so a plain slice silently destroyed the end of the owner's 103-character
+  // flight note ("...to cancel the FU2OJS Jan 18 leg only" became "...to cancel
+  // the"). The field keeps a shortened copy ending in an ellipsis, and the
+  // whole original moves into `details`, labelled, which is already safe from
+  // older app copies (packDetailsForStorage). Once moved the field is within
+  // its cap, so a later load changes nothing.
+  const MOVED_FIELD_LABELS = { title: 'Title', location: 'Place', costNote: 'Cost note', confirmation: 'Confirmation' };
+  function keepWholeText(it, f, max) {
+    const full = it[f];
+    if (full.length <= max) return;
+    let cut = max - 1;
+    const c = full.charCodeAt(cut - 1);
+    if (c >= 0xd800 && c <= 0xdbff) cut -= 1; // never split a surrogate pair
+    it[f] = full.slice(0, cut).trimEnd() + '…';
+    const line = `${MOVED_FIELD_LABELS[f]} in full: ${full}`;
+    const d = typeof it.details === 'string' ? it.details : '';
+    if (!d.includes(line)) it.details = d ? `${d}\n\n${line}` : line;
+  }
   const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
   function repairItemFields(it) {
-    it.title = typeof it.title === 'string' ? it.title.slice(0, 120) : String(it.title == null ? '' : it.title).slice(0, 120);
+    it.title = typeof it.title === 'string' ? it.title : String(it.title == null ? '' : it.title);
     for (const [f, max] of ITEM_TEXT_CAPS) {
       if (it[f] === undefined) continue;
       if (typeof it[f] !== 'string') it[f] = String(it[f] == null ? '' : it[f]);
-      if (it[f].length > max) it[f] = it[f].slice(0, max);
+      // details first gets its own (generous) memory bound, unchanged
+      if (f === 'details' && it[f].length > max) it[f] = it[f].slice(0, max);
+    }
+    // after the details bound, so moved text is never cut by it
+    for (const [f, max] of Object.entries(TEXT_KEPT_WHOLE)) {
+      if (typeof it[f] === 'string') keepWholeText(it, f, max);
     }
     if (typeof it.startDate !== 'string') it.startDate = '';
     if (typeof it.endDate !== 'string') it.endDate = '';
@@ -5937,24 +5963,28 @@
     const out = {
       id: uid(),
       type: Object.prototype.hasOwnProperty.call(TYPE_META, raw.type) ? raw.type : 'note',
-      title: String(raw.title || '').slice(0, 120),
-      location: String(raw.location || '').slice(0, 80),
+      // capped below by keepWholeText, which never throws text away
+      title: String(raw.title || ''),
+      location: String(raw.location || ''),
       startDate: isDateInRange(raw.startDate) ? raw.startDate : '',
       endDate: isDateInRange(raw.endDate) ? raw.endDate : '',
       startTime: CLOCK_RE.test(raw.startTime || '') ? raw.startTime : '',
       endTime: CLOCK_RE.test(raw.endTime || '') ? raw.endTime : '',
       status: Object.prototype.hasOwnProperty.call(STATUS_META, raw.status) ? raw.status : 'to-book',
       cost: cost.value,
-      costNote: String(raw.costNote || '').slice(0, 80),
+      costNote: String(raw.costNote || ''),
       // same 40 as the form: an import or a share link must not be able to
       // smuggle in a code longer than the field that has to render it
-      confirmation: String(raw.confirmation || '').slice(0, 40),
+      confirmation: String(raw.confirmation || ''),
       // a booking deadline that is not a real date is dropped rather than
       // imported as a warning nobody can act on
       bookBy: isDateInRange(raw.bookBy) ? raw.bookBy : '',
       details: String(raw.details || '').slice(0, DETAILS_MAX),
       createdAt: new Date().toISOString(),
     };
+    // a file, a share link or a pasted agenda carrying a longer value keeps
+    // all of it: a shortened copy in the field, the whole text in details
+    for (const [f, max] of Object.entries(TEXT_KEPT_WHOLE)) keepWholeText(out, f, max);
     // the food & drink kind round-trips (export, share link), validated by the
     // same normalizer repair uses: junk drops, a legacy prefixed title migrates
     if (isMealKind(raw.meal)) out.meal = raw.meal;

@@ -786,8 +786,13 @@ test('details up to 5,000 characters import whole; beyond that the exact lost en
   assert.equal(over.ready, false);
   assert.deepEqual(over.shortened.map(s => [s.field, s.cap, s.length, s.lost]), [['details', 5000, 5003, 'AIL']]);
   assert.match(over.approvalRequired[0], /1 field is shortened/);
+  // a title (like a place, cost note or confirmation) over its cap loses
+  // nothing: the field keeps a shortened copy and the whole text goes into
+  // details (app.js keepWholeText), so it is a note, not an approval
   const title = plan(emptyTrip(), [{ type: 'activity', title: 'T'.repeat(119) + 'XY', startDate: '2027-01-14' }]);
-  assert.deepEqual(title.shortened.map(s => [s.field, s.lost]), [['title', 'Y']]);
+  assert.deepEqual(title.shortened, []);
+  assert.equal(title.ready, true);
+  assert.ok(title.notes.some(n => /title is 121 characters, longer than the 120 .* whole text goes into details/.test(n)), title.notes.join(' | '));
 });
 
 test('the long Gemini-style details (over the old 500 limit) import whole', () => {
