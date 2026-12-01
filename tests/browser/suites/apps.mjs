@@ -156,11 +156,11 @@ export async function run({ base, cdpPort }) {
   // (js/gameVersionManager.js prefix + 'Races', mk8d default) rendered into
   // #history-body.
   for (const [A, path, addLabel, exportLabel, storageKey, rowSel, ready] of [
-    ['football-h2h', '/apps/football-h2h/', 'Add Game', 'Export data',
+    ['football-h2h', '/apps/football-h2h/', 'Add Game', 'Export JSON',
       'footballH2HGames', '#gamesTableBody tr', 'Array.isArray(window.games)'],
     // mario row selector counts per-row edit buttons, because the Stats view's
     // empty state renders a placeholder <tr> that a bare tr count would see.
-    ['mario-kart', '/apps/mario-kart/', 'Add Race', 'Export Data',
+    ['mario-kart', '/apps/mario-kart/', 'Add Race', 'Export JSON',
       'marioKartRaces', '#history-body .edit-btn', "typeof window.getStorageKey === 'function'"],
   ]) {
     try {
@@ -439,7 +439,7 @@ export async function run({ base, cdpPort }) {
       JSON.stringify(dup));
 
     await trackDownloads(s);
-    await clickText(s, 'Export', { exact: true, settle: 1400 });
+    await clickText(s, 'Export JSON', { exact: true, settle: 1400 });
     t(`${A}: export produces a file`, (await evaluate(s, "window.__dl||''")) !== '');
 
     t(`${A}: no JS errors`, cleanErrors(s).length === 0, cleanErrors(s).slice(0, 2).join(' | '));
