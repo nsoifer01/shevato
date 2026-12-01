@@ -4160,6 +4160,10 @@ const TripLogic = (() => {
 
   const AGENDA_TYPES = ['flight', 'transport', 'local', 'activity', 'stay', 'note'];
   const AGENDA_STATUSES = ['booked', 'to-book', 'decide', 'cancelled'];
+  // What an AI agenda may set. Booked and Cancelled are facts only the
+  // traveller can record: a pasted reply carrying either lands as To book
+  // (validateAgendaItem), and the generated prompt offers exactly these.
+  const AGENDA_AI_STATUSES = ['to-book', 'decide'];
   const AGENDA_STATUS_WORDS = { 'booked': 'booked', 'to book': 'to-book', 'to-book': 'to-book', 'decide': 'decide', 'decide later': 'decide', 'cancelled': 'cancelled', 'canceled': 'cancelled' };
   const AGENDA_PAYMENTS = ['cash', 'card', 'prepaid'];
   // Every field an item can store. Anything else is reported as ignored.
@@ -4454,7 +4458,12 @@ const TripLogic = (() => {
       if (!AGENDA_CLOCK.test(t)) err(k, `"${String(v).slice(0, 10)}" is not a 24-hour time (HH:MM)`);
       else raw[k] = t;
     }
-    if (raw.type === 'stay' && raw.startTime) delete raw.startTime;
+    // A stay has no start clock in this app (check-in is a date); said, not
+    // dropped in silence.
+    if (raw.type === 'stay' && raw.startTime) {
+      notes.push(`a stay has no start time in Trip Planner, so ${raw.startTime} is not kept`);
+      delete raw.startTime;
+    }
     // Ending at an earlier clock than it starts, on no stated end date, is an
     // overnight activity (a New Year's Eve temple visit, 22:00 to 01:30). A
     // flight or a train may land at an earlier LOCAL clock the same day, so
@@ -4490,7 +4499,9 @@ const TripLogic = (() => {
       }
     }
 
-    const meal = str('meal');
+    // Case-insensitive like `type`: one "Dinner" blocked a whole agenda.
+    const mealIn = str('meal');
+    const meal = typeof mealIn === 'string' ? mealIn.trim().toLowerCase() : mealIn;
     if (meal !== undefined && meal !== '') {
       if (!isMealKind(meal)) err('meal', `must be one of ${Object.keys(MEAL_META).join(', ')}`);
       else if (raw.type && raw.type !== 'activity') err('meal', 'only applies to an activity');
@@ -4534,6 +4545,12 @@ const TripLogic = (() => {
       if (raw.status === 'booked') {
         raw.status = 'to-book';
         adjusted.push('was marked booked; added as To book, because a pasted reply cannot confirm a booking');
+      }
+      // Nor cancel one: an AI agenda proposes plans, and a Cancelled entry is
+      // a record of something the traveller called off.
+      if (raw.status === 'cancelled') {
+        raw.status = 'to-book';
+        adjusted.push('was marked cancelled; added as To book, because a pasted reply cannot record a cancellation');
       }
       if (raw.cost != null) {
         const was = `${raw.cost} ${raw.costCurrency || ''}`.trim();
@@ -4584,8 +4601,9 @@ const TripLogic = (() => {
   // the same nights for a stay, AND one of: the same name, the same Google
   // place ID, or the same maps query. They are a POSSIBLE duplicate (shown
   // and held for the traveller's decision, never silently dropped) when the
-  // type, day and city fit and the times overlap or start within an hour of
-  // each other (or either has no time), and one name contains the other
+  // type, day and city fit and the times overlap, or start within an hour of
+  // each other when either has no end time (or either has no time at all),
+  // and one name contains the other
   // ("Fushimi Inari" / "Fushimi Inari Taisha"), the maps queries or place
   // IDs agree, or both carry coordinates within 150 m. The same venue on
   // another day, or later the same day with no overlap, is a repeat visit and
@@ -4609,7 +4627,13 @@ const TripLogic = (() => {
     if (sa === sb) return 'same';
     const ea = agendaMin(a.endTime), eb = agendaMin(b.endTime);
     const endA = ea != null && ea > sa ? ea : sa, endB = eb != null && eb > sb ? eb : sb;
-    if (Math.abs(sa - sb) <= AGENDA_NEAR_MIN || (sa < endB && sb < endA)) return 'near';
+    if (sa < endB && sb < endA) return 'near';
+    // Two real spans that do not overlap are a SEQUENCE, however close: the
+    // market at 17:00-18:00 and dinner at that market at 18:00 are two plans
+    // (owner report, 2026-11-30). The hour window is for an entry with no end,
+    // whose length nobody knows.
+    const spans = ea != null && ea > sa && eb != null && eb > sb;
+    if (!spans && Math.abs(sa - sb) <= AGENDA_NEAR_MIN) return 'near';
     return 'apart';
   }
 
@@ -4668,8 +4692,10 @@ const TripLogic = (() => {
       && !String(it.confirmation || '').trim();
   }
 
-  const agendaLabel = (raw, index) => `Item ${index + 1}${raw && typeof raw.title === 'string' && raw.title.trim() ? ` "${raw.title.trim().slice(0, 60)}"` : ''}`;
-  const agendaItemName = it => `"${String((it && it.title) || '').slice(0, 60)}"`;
+  // a long title is cut at 60 with an ellipsis, so "longtail tou" never reads as a word
+  const agendaCut = t => (t.length > 60 ? t.slice(0, 59).trimEnd() + '\u2026' : t);
+  const agendaLabel = (raw, index) => `Item ${index + 1}${raw && typeof raw.title === 'string' && raw.title.trim() ? ` "${agendaCut(raw.title.trim())}"` : ''}`;
+  const agendaItemName = it => `"${agendaCut(String((it && it.title) || ''))}"`;
 
   /**
    * The whole import worked out against the trip, without touching it.
@@ -5296,7 +5322,26 @@ const TripLogic = (() => {
           // real distance to it and persist it on Add to trip - all of which a
           // venue with no reviews deserves exactly as much as a famous one.
           Object.assign(entry, placeIdentity(r));
+          entry.rated = true;
         }
+        out.push({ key, entry });
+        continue;
+      }
+      // RATINGS ARE OPT-IN (2026-11-30). A lookup nobody asked a rating of
+      // answers `ratingIncluded: false`: a resolved place (identity, position,
+      // hours) with `rated: false`, which is "not asked", never "no rating".
+      // Kept, not dropped: dropping it made the place a miss on every repaint.
+      if (r.status === 'ok' && r.ratingIncluded === false) {
+        const entry = {
+          status: 'ok',
+          name: typeof r.name === 'string' ? r.name : '',
+          mapsUri: typeof r.mapsUri === 'string' && /^https?:\/\//i.test(r.mapsUri) ? r.mapsUri : '',
+          rated: false,
+          ...placeIdentity(r),
+        };
+        const hours = sanitizeHours(r.hours);
+        if (hours) entry.hours = hours;
+        if (typeof r.foodType === 'string' && /^[a-z_]{1,40}$/.test(r.foodType)) entry.foodType = r.foodType;
         out.push({ key, entry });
         continue;
       }
@@ -5318,6 +5363,7 @@ const TripLogic = (() => {
         name: typeof r.name === 'string' ? r.name : '',
         rating: Math.round(r.rating * 10) / 10,
         userRatingCount: isFinite(count) && count > 0 ? Math.floor(count) : 0,
+        rated: true,
         mapsUri: uri,
         ...placeIdentity(r),
       };
@@ -5952,6 +5998,29 @@ const TripLogic = (() => {
     // wire, waiting in the queue, or deliberately parked after a failure. This
     // is the reservation that closes the duplicate-batch hole.
     const known = { has: key => cache.has(key) || entries.has(key) || inFlight.has(key) || deferredNow(key) };
+    // RATINGS ARE OPT-IN (2026-11-30). Does the cache already answer a lookup
+    // that wants (or does not want) a rating? Only an `ok` entry fetched
+    // WITHOUT one falls short of a rating request; a no_match is final either
+    // way, and an entry from before the flag existed was always rated.
+    const answers = (key, ratings) => {
+      const c = cache.get(key);
+      return !!c && (!ratings || c.status !== 'ok' || c.rated !== false);
+    };
+    const inFlightRated = new Set();
+    // Rating requests that arrived while the same place was already on the
+    // wire WITHOUT one: re-asked, with the rating, once that answer lands.
+    const ratingAfter = new Map(); // key -> entry
+    const knownRated = {
+      has: key => {
+        const e = entries.get(key);
+        if (e) { e.ratings = true; return true; }   // unsent: it simply asks for one
+        if (inFlight.has(key)) {
+          if (!inFlightRated.has(key) && !ratingAfter.has(key)) ratingAfter.set(key, null);
+          return true;
+        }
+        return deferredNow(key) || answers(key, true);
+      },
+    };
 
     function wake(ms) {
       if (waking) return;
@@ -5976,9 +6045,10 @@ const TripLogic = (() => {
           const key = list.shift();
           const e = entries.get(key);
           // dropped by a generation change, or resolved by an overlapping batch
-          if (!e || cache.has(key)) { entries.delete(key); continue; }
+          if (!e || answers(key, e.ratings)) { entries.delete(key); continue; }
           entries.delete(key);
           inFlight.add(key);
+          if (e.ratings) inFlightRated.add(key);
           batch.push(e);
         }
         if (batch.length >= batchMax) break;
@@ -5993,7 +6063,8 @@ const TripLogic = (() => {
     function requeue(batch) {
       for (const e of batch) {
         inFlight.delete(e.key);
-        if (cache.has(e.key)) continue;
+        inFlightRated.delete(e.key);
+        if (answers(e.key, e.ratings)) continue;
         e.attempts += 1;
         if (e.attempts >= maxAttempts) { deferred.set(e.key, now() + deferMs); continue; }
         if (e.gen !== gen) continue;
@@ -6016,7 +6087,12 @@ const TripLogic = (() => {
           // The wire form carries the AREA, not just the text: two cities
           // asking about the same business name are two questions, and the
           // server answers each against its own geography.
-          .then(() => send(batch.map(e => placeLookupRequest(e) || e.query)))
+          .then(() => send(batch.map(e => {
+            const req = placeLookupRequest(e);
+            if (!req) return e.query;
+            if (e.ratings) req.ratings = true;
+            return req;
+          })))
           .then(res => settle(batch, res || {}))
           .catch(() => settle(batch, { ok: false, transient: true }))
           .then(() => { busy -= 1; pump(); });
@@ -6025,9 +6101,17 @@ const TripLogic = (() => {
 
     function settle(batch, res) {
       if (res.ok) {
-        for (const e of batch) inFlight.delete(e.key);
+        for (const e of batch) { inFlight.delete(e.key); inFlightRated.delete(e.key); }
         const results = Array.isArray(res.results) ? res.results : [];
         for (const u of placesCacheUpdates(results)) cache.set(u.key, u.entry);
+        // the rating asked for while this batch was on the wire
+        for (const e of batch) {
+          if (!ratingAfter.has(e.key)) continue;
+          ratingAfter.delete(e.key);
+          if (answers(e.key, true) || entries.has(e.key)) continue;
+          entries.set(e.key, { ...e, ratings: true, priority: 'urgent', attempts: 0, gen });
+          hi.push(e.key);
+        }
         // `unavailable` holds no Google content and is never cached; it is
         // parked so the next repaint does not re-ask, and becomes eligible
         // again once the defer window passes.
@@ -6040,7 +6124,7 @@ const TripLogic = (() => {
         onUpdate(results);
         return;
       }
-      if (res.off) { off = true; hi = []; lo = []; entries.clear(); for (const e of batch) inFlight.delete(e.key); onUpdate([]); return; }
+      if (res.off) { off = true; hi = []; lo = []; entries.clear(); ratingAfter.clear(); for (const e of batch) { inFlight.delete(e.key); inFlightRated.delete(e.key); } onUpdate([]); return; }
       if (res.status === 429) stats.batches429 += 1;
       const attempt = Math.max(1, ...batch.map(e => e.attempts + 1));
       const ms = res.retryAfterMs != null
@@ -6065,10 +6149,13 @@ const TripLogic = (() => {
         // difference is that a half-resolved candidate set makes its winner
         // badges wrong, while a row without a rating is just a plain link.
         const priority = opt.priority === 'urgent' ? 'urgent' : 'normal';
-        const { misses } = planPlacesLookup(queries, known);
+        // `ratings: true` only for an explicit request (a "Check rating" click
+        // or a confirmed bulk load); everything else resolves without one.
+        const ratings = opt.ratings === true;
+        const { misses } = planPlacesLookup(queries, ratings ? knownRated : known);
         if (!misses.length) return 0;
         for (const m of misses) {
-          entries.set(m.key, { key: m.key, query: m.query, area: m.area || null, priority, gen, attempts: 0 });
+          entries.set(m.key, { key: m.key, query: m.query, area: m.area || null, ratings, priority, gen, attempts: 0 });
           (priority === 'urgent' ? hi : lo).push(m.key);
         }
         pump();
@@ -6110,6 +6197,10 @@ const TripLogic = (() => {
       // Consumed by the Photon top-up, which must not chase a venue whose
       // billed lookup is already going to answer with a better point.
       isPending: key => entries.has(key) || inFlight.has(key),
+      // Parked after Google did not answer (an `unavailable` result or a
+      // failed batch past its retries): asking again sends nothing until the
+      // defer window passes, so a caller must not offer it as a lookup.
+      isDeferred: key => deferredNow(key),
       // A trip switch invalidates work that has not been SENT. In-flight
       // batches are already paid for, so they are left to land in the shared
       // cache; only the queue is cleared.
@@ -6380,6 +6471,28 @@ const TripLogic = (() => {
     const coarseStandinStart = a.precision === 'city' && a.standin === true;
     if (!coarseEnd && !coarseStandinStart) return false;
     return !!a.cityKey && a.cityKey === b.cityKey;
+  }
+
+  // CAN THIS PAIR CARRY A WARNING? A stricter question than unmeasurableLeg,
+  // because a warning is a claim ("216 km from your hotel", "cannot reach it in
+  // time") where a chip is a labelled estimate (owner report, 2026-11-30: the
+  // agenda import measured every unresolved Khao Lak stop from Nominatim's
+  // "Khao Lak", a peak in Phatthalung 216 km away, and every Phi Phi stop from
+  // the Trat islet 607 km away, and printed both as findings).
+  //
+  // Two venue points always qualify. A city centroid qualifies only when the
+  // app's own classifier VOUCHED for it (conf 'confident', see cityAnchor in
+  // app.js) and the two ends are in DIFFERENT cities: inside one city a
+  // centroid resolves nothing, and a `low` centroid can sit in another
+  // province. A point with no precision at all (a caller that predates the
+  // field) is taken as before, so this can only ever remove a warning.
+  function warnablePair(a, b) {
+    if (!a || !b) return false;
+    const coarseA = a.precision === 'city';
+    const coarseB = b.precision === 'city';
+    if (!coarseA && !coarseB) return true;
+    if ((coarseA && a.conf !== 'confident') || (coarseB && b.conf !== 'confident')) return false;
+    return !!a.cityKey && !!b.cityKey && a.cityKey !== b.cityKey;
   }
 
   // Two points close enough that a leg between them would be a lie: they came
@@ -7612,6 +7725,8 @@ const TripLogic = (() => {
       const a = rows[i - 1], b = rows[i];
       const have = b.at - a.at;
       if (have < 0) continue;
+      // a pair the app cannot honestly measure makes no claim either way
+      if (!warnablePair(a, b)) continue;
       const hop = fastestHop(distKm(a, b));
       if (!hop) continue;
       // Compared at the precision the sentence is WRITTEN in. Using the raw
@@ -9130,6 +9245,16 @@ const TripLogic = (() => {
     + 'Never introduce a slot type the traveller did not request. '
     + 'Write your normal explanation as plain prose around the JSON block.';
 
+  // The importable agenda's contract: adds only. The general contract above
+  // also offers update, remove and a "group" for alternatives, which the
+  // agenda request then forbids two paragraphs later (found 2026-11-30); a
+  // reply that follows the first instruction leaves the one-press import.
+  const ASSIST_CONTRACT_AGENDA = 'Put every item in a ```json fenced block as {"tripActions":[{"op":"add","item":{...}}, ...]}: '
+    + 'op "add" with a full item for every stop, and no "update", "remove" or "group". '
+    + 'Never set status to booked or cancelled. '
+    + 'Never introduce a slot type the traveller did not request. '
+    + 'Write your normal explanation as plain prose around the JSON block.';
+
   // Fed to ALL THREE tiers from this one place, including the copy/paste package
   // handed to an external AI, so one edit covers every path a model reads.
   //
@@ -9408,14 +9533,14 @@ const TripLogic = (() => {
       [['title'], `title (required, ${caps.title} characters or shorter: the venue or activity name alone)`],
       [['startDate'], 'startDate (required, YYYY-MM-DD)'],
       [['endDate'], 'endDate (YYYY-MM-DD: required for a stay as the check-out date; the arrival date of an overnight flight or train; the next day for an activity that ends after midnight)'],
-      [['startTime', 'endTime'], 'startTime and endTime (HH:MM, 24-hour)'],
+      [['startTime', 'endTime'], 'startTime and endTime (HH:MM, 24-hour; a stay takes no startTime)'],
       [['location'], `location (the city, ${caps.location} characters or shorter)`],
       [['mapsQuery'], `mapsQuery (one specific venue plus its neighbourhood and city, ${caps.mapsQuery} characters or shorter)`],
       [['meal'], `meal (activity only: one of ${Object.keys(MEAL_META).join(', ')})`],
       [['estCost', 'estCostCurrency'], 'estCost (a number) and estCostCurrency (a 3-letter code such as JPY)'],
       [['costNote'], `costNote (${caps.costNote} characters or shorter)`],
       [['details'], `details (${caps.details} characters or shorter: what it is, what to order, how to reserve, ticket and entry information, how to get there, the official website, useful advice, and the opening hours you planned around, written as "Hours to check: ...")`],
-      [['status'], 'status (optional, and only "to-book" or "decide"; leave it out and the app marks the item To book)'],
+      [['status'], `status (optional, and only ${AGENDA_AI_STATUSES.map(v => `"${v}"`).join(' or ')}; leave it out and the app marks the item To book)`],
     ];
   }
   function assistImportFormat() {
@@ -9454,7 +9579,7 @@ const TripLogic = (() => {
     parts.push('Here is the current trip as JSON:');
     parts.push(JSON.stringify(slimTripForAssistant(trip)));
     if (!agenda) parts.push(ASSIST_SCHEMA);
-    parts.push(ASSIST_CONTRACT);
+    parts.push(agenda ? ASSIST_CONTRACT_AGENDA : ASSIST_CONTRACT);
     parts.push(ASSIST_KINDS);
     parts.push(ASSIST_PLACE_FACTS);
     parts.push(ASSIST_AGENDA);
@@ -12110,7 +12235,7 @@ const TripLogic = (() => {
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, validateAgendaItem, planAgendaImport,
     assistImportFormat, assistImportFields, ASSIST_IMPORT_EXAMPLE,
     sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
-    AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, DETAILS_MAX,
+    AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_AI_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, DETAILS_MAX,
     packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
     textHash,
     fitAssistContext, ASSIST_DETAILS_BUDGET, ASSIST_TRUNCATED_NOTE,
@@ -12138,7 +12263,7 @@ const TripLogic = (() => {
     VENUE_TTL_MS, VENUE_CACHE_MAX, venueFresh, normalizeVenueCache, rememberVenue,
     placesLocationUpdates, pickVenueFeature, validCoord, resultKey,
     placeUnresolved, unlocatedSummary, legsBoundToStay,
-    SAME_SPOT_KM, sameSpot, unmeasurableLeg, distancePoint, dayAnchor, dayDistanceChain, contradictoryPair,
+    SAME_SPOT_KM, sameSpot, unmeasurableLeg, warnablePair, distancePoint, dayAnchor, dayDistanceChain, contradictoryPair,
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,
     ROUTE_EXACT_MAX, shortestRoute, routeStops, setDistanceUnit, getDistanceUnit, fmtDist, distanceChipLabel, distanceChipTitle, routeFooterText,
     assistDistanceChipLabel, assistDistanceChipTitle, shortHopHint, hopTravel, fmtMins, WALKABLE_KM,

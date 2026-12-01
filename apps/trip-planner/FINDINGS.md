@@ -2161,6 +2161,126 @@ schedule round added for a different reason. Without it the app could not tell
 a broken plan from an ordinary conversational answer, and would have to guess
 from the prose.
 
+## The 2026-11-30 round: the agenda import's own distance check, and opt-in ratings
+
+**The report.** The owner pasted a one-day-per-stop agenda (43 items, Tokyo to
+Phuket) into "Add the AI's reply". The summary said every new stop on the
+Khao Lak day was "about 216 km from that night's stay, X10 Khaolak Resort"
+(the resort's own pool included), every Phi Phi stop "about 607 km" from
+Chaokoh Phi Phi Hotel And Resort, raised two impossible-travel lines on the
+same numbers, left 41 timed places "not checked", and held one item back.
+
+**Root cause 1: a new path that bypassed the centroid rules.** Reproduced from
+live Nominatim answers (2026-11-30) scored by the app's own `classifyGeoMatch`:
+
+| name | Nominatim's top answer | conf | distance to the real stay |
+| --- | --- | --- | --- |
+| `Khao Lak` | a peak in Phatthalung Province | `low` | 215.6 km |
+| `Ko Phi Phi` | Ko Phi, an islet in Trat Province | `low` | 607.1 km |
+
+The stays were right (their persisted Google records). The new stops had no
+record yet, so `placePoint` handed each one its city centroid as a `standin`,
+which is the honest "roughly here" rung for a chip. PR #697's
+`agendaDistanceChecks` then measured that centroid against the stay with a raw
+`distKm` and fed it to `impossibleHops`, reading no precision, no `standin` and
+no confidence. The Days chain never had this bug: `unmeasurableLeg` refuses a
+centroid inside its own city, so the same rows drew no chip. The 2026-09-05/06
+fixes were correct and still hold; the import was a new consumer that rebuilt
+the ladder's inputs itself (`cachedPointOf` also passed every activity's title
+to the hotel-picker rung, which only a stay may use) instead of going through
+the path the rows use. Not stale data, not a regression of an old fix: an
+overlooked new path.
+
+**Fix: one rule for any distance WARNING, one derivation of where an item is.**
+`warnablePair` (trip-logic) decides whether two points may carry a claim: two
+venue points always; a city centroid only when `classifyGeoMatch` vouched for
+it (`confident`) AND the other end is in a different city. `impossibleHops`
+applies it, so the assistant cards' schedule line (which passed only lat/lon
+and had the same hole) and the import both inherit it; the import's
+far-from-stay check applies it directly and counts what it could not measure.
+`itemLocation` (app.js) is now the one derivation of an item's placePoint
+inputs, used by the Days rows (`itemDistAttrs`) and the import
+(`cachedPointOf`). Chips are unchanged: a weak centroid stays the labelled
+"roughly here" estimate the 2026-09-05 round chose (Kata Beach and Railay
+Beach score `low` with correct points), and same-city legs on one stay
+refused. A WARNING is a claim, so it is held to the stricter rule. Remaining
+limitation: a chip for a leg BETWEEN two cities can still be measured from a
+`low` centroid, as it was before this round.
+
+**Root cause 2: the held item was a rule bug.** "Bang Niang Market" 17:00-18:00
+and "Bang Niang Market - street food" 18:00-19:30 were held as a possible
+duplicate because `agendaTimeRelation` called any two starts within 60
+minutes "near", spans or not, contradicting its own comment and the README
+("later the same day with no overlap is a repeat visit"). Two real spans that
+do not overlap are now a sequence; the hour window applies only when an
+entry's length is unknown.
+
+**Root cause 3: "41 not checked" was by design, and now has a door.** The import
+made no lookup, so hours existed only for places this session had already
+resolved. The summary now offers **Check opening hours on Google (N places)**:
+one press, a dialog with the count and the lookups left (the bulk-ratings
+pattern), then the same queue, dedupe and quota as every lookup, without
+ratings. Verdicts use the cards' minimum visit window (`recommendWindowMin`);
+the import used to count "closes too soon" as open. Google's dated hours cover
+only the coming days, so a later holiday or seasonal closure is said to be
+unknown, never implied checked.
+
+**Google ratings are opt-in (owner, 2026-11-30).** Before: every assistant card,
+Review-one-by-one card, stay anchor, hotel pick and discovery request fetched
+`rating,userRatingCount`, and any rating in the session cache was painted on
+every surface. Now a query carries `ratings: true` only for an explicit
+"Check rating" (row, card, form hotel) or the confirmed bulk load, and
+`tp-places` uses `detailsMaskFor(false)` otherwise. Measured on the request
+(the field mask a fake Google honours), not on the UI.
+
+- **Cost.** No saving per lookup: `regularOpeningHours`/`currentOpeningHours`
+  are Place Details Enterprise, the same SKU as `rating` (Google's data-fields
+  table, re-read 2026-11-30), and a request bills once at its highest SKU. A
+  place resolved without a rating and then rated costs TWO lookups where it
+  used to cost one. What changes is that no rating is requested that nobody
+  asked for.
+- **Consent is per surface family.** `rowRatingAsked` (rows, bulk load) and
+  `cardRatingAsked` (cards, the form's hotel) are separate, so a rating checked
+  on a Days row never appears on an import card unasked, nor the reverse. A
+  row whose place holds a rating it did not ask for reads `idle`, not `loaded`
+  (found by the Places e2e: the button hid with no star beside it).
+- **Discovery** no longer drops unrated candidates (it cannot know), and
+  `placeQualityScore` ranks without a rating unless one was asked for.
+- **Server sharing** of one Details call inside a request is keyed by the
+  rating question: a rated call may answer a query that did not ask (the star
+  is stripped for it), never the reverse. In a mixed batch where the rating-free
+  query happens to start first, the place is fetched twice.
+
+**The import contract audit** (same round): `meal` is case-insensitive like
+`type` (one `"Dinner"` used to block a whole agenda); an AI paste marked
+`cancelled` lands To book and says so, like `booked`; a stay's dropped start
+time is noted; the agenda copy prompt's contract offers adds only (the general
+one offered update, remove and group, which the import format then forbade)
+and takes its status list from `AGENDA_AI_STATUSES`. `costNote` is 80
+characters everywhere (form, sanitizer, importer, prompt); there is no 110
+limit anywhere in the code or history (`git log -S`). A `costCurrency` with a
+null `cost` is still stored as given; nothing was found reading it.
+
+**Found in the final review (independent read of the whole diff).** The hours
+check offered and counted places a press could not send (already in flight,
+or parked ten minutes after an `unavailable` answer), so its dialog promised
+lookups that never happened, and a `no_match` place read "not looked up on
+Google yet". `agendaScheduleCheck` now gives each unchecked place its real
+reason and offers only sendable ones (`createPlacesQueue().isDeferred`). And a
+`no_match / unrated` entry, which only a RATING request produces, crossed
+consent: a card's check made the itinerary row read "No rating yet" unasked.
+`rowRatingState` and `paintRatingSlot` now treat it as a rating answer.
+
+**An open, pre-existing hazard seen in the owner's real export (2026-11-30),
+not changed here.** The export carried a 103-character `costNote` ("...to cancel
+the FU2OJS Jan 18 leg only"). `repairItemFields` (2026-08-22) caps `costNote`
+at 80 on EVERY load and writes the repair back, so one boot stores "...to cancel
+the" with no notice; reproduced on master and on this branch. How a 103-character
+note reached storage was not established (the form, the importer and the
+assistant all cap at 80). `details` solved the same problem with split
+storage (`detailsOverflow`), so older clients never cut it; `costNote` has no
+such path.
+
 ## The 2026-09-06 round: identity without position is still a guess
 
 **The report.** Jan 27 2027, Ko Phi Phi. ChaoKoh Hotel Phi Phi Island -> The

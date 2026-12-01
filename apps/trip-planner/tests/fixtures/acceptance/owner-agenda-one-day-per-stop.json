@@ -1,0 +1,886 @@
+{
+  "tripActions": [
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Ebisuholic Hotel — breakfast",
+        "location": "Tokyo",
+        "startDate": "2027-01-05",
+        "endDate": "",
+        "startTime": "09:00",
+        "endTime": "09:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Breakfast then allow 35–50 minutes by train to Ueno.",
+        "mapsQuery": "Ebisuholic Hotel Tokyo",
+        "estCost": 1200,
+        "estCostCurrency": "JPY",
+        "meal": "breakfast"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tokyo National Museum",
+        "location": "Tokyo",
+        "startDate": "2027-01-05",
+        "endDate": "",
+        "startTime": "10:45",
+        "endTime": "12:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Japanese art and historical objects. Official normal Tuesday hours 09:30–17:00, reopened Jan 1 after year-end closure; some galleries closed for maintenance. Source: https://www.tnm.jp/modules/r_free_page/index.php?id=113l&lang=en",
+        "mapsQuery": "Tokyo National Museum Tokyo",
+        "estCost": 1000,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Ameyoko Shopping Street",
+        "location": "Tokyo",
+        "startDate": "2027-01-05",
+        "endDate": "",
+        "startTime": "13:00",
+        "endTime": "14:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Choose an open stall or casual restaurant for donburi or noodles.",
+        "mapsQuery": "Ameyoko Shopping Street Tokyo",
+        "estCost": 1800,
+        "estCostCurrency": "JPY",
+        "meal": "lunch"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Ueno Park",
+        "location": "Tokyo",
+        "startDate": "2027-01-05",
+        "endDate": "",
+        "startTime": "14:15",
+        "endTime": "15:15",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Short outdoor stroll before heading south; leave by 15:15 for Kamata, allow 60–75 minutes.",
+        "mapsQuery": "Ueno Park Tokyo",
+        "estCost": 0,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Keikyu Kamata Station — dining area",
+        "location": "Tokyo",
+        "startDate": "2027-01-05",
+        "endDate": "",
+        "startTime": "16:20",
+        "endTime": "17:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Early dinner near venue; choose an open ramen or curry shop, allowing time for ticket check.",
+        "mapsQuery": "Keikyu Kamata Station Tokyo",
+        "estCost": 1800,
+        "estCostCurrency": "JPY",
+        "meal": "dinner"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "NJPW NEW YEAR DASH!!",
+        "location": "Tokyo",
+        "startDate": "2027-01-05",
+        "endDate": "",
+        "startTime": "18:30",
+        "endTime": "21:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Official January 5 doors 17:00, bell 18:30 at EBARA WAVE ARENA Ota, NOT Korakuen Hall. Prefer elevated first-row stand if available. End time and ticket inventory unconfirmed; check whether already purchased before booking. Official schedule: https://www.njpw1972.com/schedule/.",
+        "mapsQuery": "Ota City General Gymnasium EBARA WAVE ARENA Ota Tokyo",
+        "estCost": 13200,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Cross Hotel Kyoto — breakfast",
+        "location": "Kyoto",
+        "startDate": "2027-01-12",
+        "endDate": "",
+        "startTime": "09:00",
+        "endTime": "09:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Breakfast then leave by 09:45 for Arashiyama.",
+        "mapsQuery": "Cross Hotel Kyoto Kyoto",
+        "estCost": 3000,
+        "estCostCurrency": "JPY",
+        "meal": "breakfast"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tenryu-ji Temple and Arashiyama Bamboo Grove",
+        "location": "Kyoto",
+        "startDate": "2027-01-12",
+        "endDate": "",
+        "startTime": "10:45",
+        "endTime": "12:15",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Zen garden then bamboo paths; allow 45–60 minutes from central Kyoto. Winter hours may shorten. Official visitor information: https://www.tenryuji.com/en/visit/.",
+        "mapsQuery": "Tenryu-ji Temple and Arashiyama Bamboo Grove Kyoto",
+        "estCost": 800,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Arashiyama Yoshimura",
+        "location": "Kyoto",
+        "startDate": "2027-01-12",
+        "endDate": "",
+        "startTime": "12:30",
+        "endTime": "13:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Soba overlooking the river; check availability.",
+        "mapsQuery": "Arashiyama Yoshimura Kyoto",
+        "estCost": 2500,
+        "estCostCurrency": "JPY",
+        "meal": "lunch"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Iwatayama Monkey Park",
+        "location": "Kyoto",
+        "startDate": "2027-01-12",
+        "endDate": "",
+        "startTime": "13:45",
+        "endTime": "15:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Steep walking route and macaques; verify winter last admission and weather closure; do not touch wildlife.",
+        "mapsQuery": "Iwatayama Monkey Park Kyoto",
+        "estCost": 800,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Togetsukyo Bridge",
+        "location": "Kyoto",
+        "startDate": "2027-01-12",
+        "endDate": "",
+        "startTime": "15:45",
+        "endTime": "16:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Riverside photos and short walk before sunset; return to town by train.",
+        "mapsQuery": "Togetsukyo Bridge Kyoto",
+        "estCost": 0,
+        "estCostCurrency": "JPY"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Katsukura Sanjo Main Shop",
+        "location": "Kyoto",
+        "startDate": "2027-01-12",
+        "endDate": "",
+        "startTime": "18:30",
+        "endTime": "20:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "JPY",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Tonkatsu dinner near hotel; published normal hours until 21:00; exact-date service subject to confirmation. Source: https://www.katsukura.jp/en/",
+        "mapsQuery": "Katsukura Sanjo Main Shop Kyoto",
+        "estCost": 3000,
+        "estCostCurrency": "JPY",
+        "meal": "dinner"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Sotetsu Grand Fresa Bangkok — breakfast",
+        "location": "Bangkok",
+        "startDate": "2027-01-18",
+        "endDate": "",
+        "startTime": "09:30",
+        "endTime": "10:15",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Hotel breakfast after late night; inclusion and service hours unconfirmed.",
+        "mapsQuery": "Sotetsu Grand Fresa Bangkok Bangkok",
+        "estCost": 450,
+        "estCostCurrency": "THB",
+        "meal": "breakfast"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Wat Pho",
+        "location": "Bangkok",
+        "startDate": "2027-01-18",
+        "endDate": "",
+        "startTime": "11:00",
+        "endTime": "12:15",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "MRT to Sanam Chai; reclining Buddha and temple courtyards. Dress respectfully; check ceremonies.",
+        "mapsQuery": "Wat Pho Bangkok",
+        "estCost": 300,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tha Tien Market",
+        "location": "Bangkok",
+        "startDate": "2027-01-18",
+        "endDate": "",
+        "startTime": "12:30",
+        "endTime": "13:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Eat at an open riverside Thai restaurant or market stall near Wat Pho.",
+        "mapsQuery": "Tha Tien Market Bangkok",
+        "estCost": 350,
+        "estCostCurrency": "THB",
+        "meal": "lunch"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Wat Arun",
+        "location": "Bangkok",
+        "startDate": "2027-01-18",
+        "endDate": "",
+        "startTime": "13:45",
+        "endTime": "15:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Cross by ferry, explore porcelain-clad riverside temple; verify ferry service and temple hours.",
+        "mapsQuery": "Wat Arun Bangkok",
+        "estCost": 200,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Talat Noi",
+        "location": "Bangkok",
+        "startDate": "2027-01-18",
+        "endDate": "",
+        "startTime": "15:45",
+        "endTime": "17:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Walk historic alleys and street art after crossing back and taking taxi/boat toward Chinatown.",
+        "mapsQuery": "Talat Noi Bangkok",
+        "estCost": 0,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Yaowarat Road",
+        "location": "Bangkok",
+        "startDate": "2027-01-18",
+        "endDate": "",
+        "startTime": "17:15",
+        "endTime": "18:15",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Early Chinatown street-food dinner; Monday some stalls close, so use an open fixed restaurant if necessary.",
+        "mapsQuery": "Yaowarat Road Bangkok",
+        "estCost": 500,
+        "estCostCurrency": "THB",
+        "meal": "dinner"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Rajadamnern Stadium — Muay Thai",
+        "location": "Bangkok",
+        "startDate": "2027-01-18",
+        "endDate": "",
+        "startTime": "19:00",
+        "endTime": "22:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Monday fight format typically Knockout; Jan 18 listed by event calendar at 19:00. Official ticket inventory/card still unconfirmed. Choose elevated club/class seats; allow 30–45 min road transfer. Date-specific listing: https://muaythaitickets.net/promotions/rajadamnern-knockout. Source: https://rajadamnern.com/tickets/ Source: https://www.bkkpulse.com/muay-thai-bangkok",
+        "mapsQuery": "Rajadamnern Stadium Bangkok",
+        "estCost": 2500,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "X10 Khaolak Resort — breakfast",
+        "location": "Khao Lak",
+        "startDate": "2027-01-20",
+        "endDate": "",
+        "startTime": "09:00",
+        "endTime": "09:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Resort breakfast; check inclusion.",
+        "mapsQuery": "X10 Khaolak Resort Khao Lak",
+        "estCost": 500,
+        "estCostCurrency": "THB",
+        "meal": "breakfast"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Khao Lak–Lam Ru National Park — Small Sandy Beach",
+        "location": "Khao Lak",
+        "startDate": "2027-01-20",
+        "endDate": "",
+        "startTime": "10:15",
+        "endTime": "12:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Coastal forest walk and secluded beach. Published typical park hours 08:30–16:30; check trail/sea closures. Wear shoes; taxi each way. Source: https://static.thainationalparks.com/khao-lak-lam-ru-national-park",
+        "mapsQuery": "Khao Lak Lam Ru National Park Small Sandy Beach",
+        "estCost": 200,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Khao Lak–Lam Ru National Park restaurant",
+        "location": "Khao Lak",
+        "startDate": "2027-01-20",
+        "endDate": "",
+        "startTime": "13:15",
+        "endTime": "14:15",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Lunch near park entrance if open; otherwise return to resort.",
+        "mapsQuery": "Khao Lak–Lam Ru National Park restaurant Khao Lak",
+        "estCost": 350,
+        "estCostCurrency": "THB",
+        "meal": "lunch"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "X10 Khaolak Resort — swimming pool",
+        "location": "Khao Lak",
+        "startDate": "2027-01-20",
+        "endDate": "",
+        "startTime": "15:00",
+        "endTime": "16:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Unstructured resort time after hiking.",
+        "mapsQuery": "X10 Khaolak Resort — swimming pool Khao Lak",
+        "estCost": 0,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Bang Niang Market",
+        "location": "Khao Lak",
+        "startDate": "2027-01-20",
+        "endDate": "",
+        "startTime": "17:00",
+        "endTime": "18:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Published Wednesday market 14:00–22:00; browse southern Thai food and local goods. Market operator lists Wednesday 14:00–22:00: https://bangniangmarket.com/.",
+        "mapsQuery": "Bang Niang Market Khao Lak",
+        "estCost": 0,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Bang Niang Market — street food",
+        "location": "Khao Lak",
+        "startDate": "2027-01-20",
+        "endDate": "",
+        "startTime": "18:00",
+        "endTime": "19:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Dinner at open market vendors; try grilled fish, curries, and fresh fruit. Market operator lists Wednesday 14:00–22:00: https://bangniangmarket.com/.",
+        "mapsQuery": "Bang Niang Market — street food Khao Lak",
+        "estCost": 500,
+        "estCostCurrency": "THB",
+        "meal": "dinner"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Wanna’s Place — The L Resort",
+        "location": "Krabi",
+        "startDate": "2027-01-22",
+        "endDate": "",
+        "startTime": "19:30",
+        "endTime": "21:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Conditional dinner after arrival and hotel check-in; the hotel confirms this restaurant exists (https://www.thelresort.com/restaurants/). Exact opening hours and arrival time unconfirmed. Existing Cheow Lan Lake transport conflicts with the Ao Nang stay; resolve routing before committing. If delayed, skip dinner booking.",
+        "mapsQuery": "Wanna's Place The L Resort Ao Nang Krabi",
+        "estCost": 800,
+        "estCostCurrency": "THB",
+        "meal": "dinner"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Railay Bay Resort & Spa — breakfast",
+        "location": "Railay Beach",
+        "startDate": "2027-01-24",
+        "endDate": "",
+        "startTime": "09:00",
+        "endTime": "09:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Breakfast near the hotel; allow time to walk or take transit.",
+        "mapsQuery": "Railay Bay Resort & Spa Railay Beach",
+        "estCost": 500,
+        "estCostCurrency": "THB",
+        "meal": "breakfast"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Phra Nang Cave Beach",
+        "location": "Railay Beach",
+        "startDate": "2027-01-24",
+        "endDate": "",
+        "startTime": "10:00",
+        "endTime": "12:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Walk via Railay East path; visit Princess Cave respectfully and swim if safe; tide and crowds vary.",
+        "mapsQuery": "Phra Nang Cave Beach Railay Beach",
+        "estCost": 0,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Railay East — walking street dining",
+        "location": "Railay Beach",
+        "startDate": "2027-01-24",
+        "endDate": "",
+        "startTime": "12:15",
+        "endTime": "13:15",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Choose an open Thai restaurant; keep lunch light before climbing.",
+        "mapsQuery": "Railay East — walking street dining Railay Beach",
+        "estCost": 400,
+        "estCostCurrency": "THB",
+        "meal": "lunch"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "King Climbers — afternoon rock climbing",
+        "location": "Railay Beach",
+        "startDate": "2027-01-24",
+        "endDate": "",
+        "startTime": "13:30",
+        "endTime": "18:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Plan for 13:30 check-in and published 14:00–18:00 beginner half-day session; confirm exact Jan 24 availability, pickup location and finish time. Use qualified guide, helmet and appropriate equipment. Source: https://chillpainai.com/public/index.php/en/products/KingClimbers--program-mkp Source: https://www.tripstorekrabi.com/Activities/Krabi/Private-Half-Day-Rock-Climbing-Course-at-Railay-Beach-by-King-Climbers",
+        "mapsQuery": "King Climbers Railay Beach Krabi",
+        "estCost": 1800,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Kohinoor Indian Restaurant & Pizza",
+        "location": "Railay Beach",
+        "startDate": "2027-01-24",
+        "endDate": "",
+        "startTime": "19:00",
+        "endTime": "20:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Casual dinner on Railay walking street; check operating hours.",
+        "mapsQuery": "Kohinoor Indian Restaurant & Pizza Railay Beach",
+        "estCost": 600,
+        "estCostCurrency": "THB",
+        "meal": "dinner"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tew Lay Bar",
+        "location": "Railay Beach",
+        "startDate": "2027-01-24",
+        "endDate": "",
+        "startTime": "20:15",
+        "endTime": "21:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Relaxed Railay East waterside bar; verify opening and walking route in darkness.",
+        "mapsQuery": "Tew Lay Bar Railay Beach",
+        "estCost": 500,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Chaokoh Phi Phi Hotel And Resort — breakfast",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-01-27",
+        "endDate": "",
+        "startTime": "09:00",
+        "endTime": "09:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Breakfast near the hotel; allow time to walk or take transit.",
+        "mapsQuery": "Chaokoh Phi Phi Hotel And Resort Ko Phi Phi",
+        "estCost": 500,
+        "estCostCurrency": "THB",
+        "meal": "breakfast"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Long Beach (Hat Yao)",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-01-27",
+        "endDate": "",
+        "startTime": "10:15",
+        "endTime": "11:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Walk or take local longtail to a quieter beach; check conditions and allow 30–45 minutes back.",
+        "mapsQuery": "Long Beach (Hat Yao) Ko Phi Phi",
+        "estCost": 0,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tonsai Village — lunch",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-01-27",
+        "endDate": "",
+        "startTime": "12:00",
+        "endTime": "13:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Return to village before tour check-in; light lunch and water.",
+        "mapsQuery": "Tonsai Village — lunch Ko Phi Phi",
+        "estCost": 400,
+        "estCostCurrency": "THB",
+        "meal": "lunch"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Tonsai Pier — afternoon Maya Bay and snorkeling longtail tour",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-01-27",
+        "endDate": "",
+        "startTime": "13:30",
+        "endTime": "18:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Published example afternoon tour departs 14:00 with check-in 13:30. Include Maya Bay park fee (budget 400 THB) within estimate; swimming prohibited at Maya Bay itself; snorkel elsewhere only if permitted. Confirm provider, Jan 27 slot, marine park rules, sea and return time. Published seasonal reopening: October 1, 2026 through July 31, 2027, subject to park restrictions: https://www.visit-thailand.org/islands/22-phi-phi-islands/maya-bay. Source: https://www.expedia.com.ph/things-to-do/from-phiphi-half-day-longtail-tour-to-maya-bay-snorkeling.a53256832.activity-details",
+        "mapsQuery": "Tonsai Pier Phi Phi Island",
+        "estCost": 2000,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "ACQUA Restaurant Phi Phi",
+        "location": "Ko Phi Phi",
+        "startDate": "2027-01-27",
+        "endDate": "",
+        "startTime": "19:15",
+        "endTime": "20:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Dinner after tour; verify opening and adjust for actual return.",
+        "mapsQuery": "ACQUA Restaurant Phi Phi Ko Phi Phi",
+        "estCost": 750,
+        "estCostCurrency": "THB",
+        "meal": "dinner"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Sugar Marina Hotel - FASHION - Kata Beach — breakfast",
+        "location": "Phuket",
+        "startDate": "2027-01-31",
+        "endDate": "",
+        "startTime": "09:00",
+        "endTime": "09:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Breakfast near the hotel; allow time to walk or take transit.",
+        "mapsQuery": "Sugar Marina Hotel - FASHION - Kata Beach Phuket",
+        "estCost": 500,
+        "estCostCurrency": "THB",
+        "meal": "breakfast"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Phuket Old Town — Thalang Road and Soi Romanee",
+        "location": "Phuket",
+        "startDate": "2027-01-31",
+        "endDate": "",
+        "startTime": "10:30",
+        "endTime": "12:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Taxi 45–70 minutes from Kata; historic Sino-Portuguese architecture and murals.",
+        "mapsQuery": "Phuket Old Town — Thalang Road and Soi Romanee Phuket",
+        "estCost": 0,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Raya Restaurant",
+        "location": "Phuket",
+        "startDate": "2027-01-31",
+        "endDate": "",
+        "startTime": "12:45",
+        "endTime": "14:00",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Southern Phuket cuisine in historic house; verify Sunday lunch hours.",
+        "mapsQuery": "Raya Restaurant Phuket",
+        "estCost": 900,
+        "estCostCurrency": "THB",
+        "meal": "lunch"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Phuket Thai Hua Museum",
+        "location": "Phuket",
+        "startDate": "2027-01-31",
+        "endDate": "",
+        "startTime": "14:15",
+        "endTime": "15:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Museum of local Chinese migrant history; exact Sunday opening not confirmed; if closed, explore Dibuk Road.",
+        "mapsQuery": "Phuket Thai Hua Museum Phuket",
+        "estCost": 200,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Phuket Sunday Walking Street (Lard Yai)",
+        "location": "Phuket",
+        "startDate": "2027-01-31",
+        "endDate": "",
+        "startTime": "16:00",
+        "endTime": "17:45",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "TAT publishes Sunday market 16:00–22:00 on Thalang Road; Jan 31 is Sunday. Check municipal cancellation. Weekly schedule: https://thaipedia.asia/en/travel/phuket/sights/phuket-sunday-market/. Source: https://www.tourismthailand.org/Attraction/phuket-old-town",
+        "mapsQuery": "Phuket Sunday Walking Street (Lard Yai) Phuket",
+        "estCost": 0,
+        "estCostCurrency": "THB"
+      }
+    },
+    {
+      "op": "add",
+      "item": {
+        "type": "activity",
+        "title": "Lard Yai — street-food dinner",
+        "location": "Phuket",
+        "startDate": "2027-01-31",
+        "endDate": "",
+        "startTime": "17:45",
+        "endTime": "19:30",
+        "status": "to-book",
+        "cost": null,
+        "costCurrency": "THB",
+        "costNote": "Estimated per person; not booked. Recheck exact-date hours and availability.",
+        "details": "Sample Hokkien noodles, grilled snacks and southern desserts; live street performances when available.",
+        "mapsQuery": "Phuket Sunday Walking Street Thalang Road",
+        "estCost": 600,
+        "estCostCurrency": "THB",
+        "meal": "dinner"
+      }
+    }
+  ]
+}

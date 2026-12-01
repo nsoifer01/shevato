@@ -5,7 +5,14 @@ import {
   resolutionConfidence, matchConfidence, hasCompetingDiscriminator,
   AREA_MAX_KM, UNCHECKED_MAX_CONFIDENCE,
 } from '../lib/tp-places-match.mjs';
-import { resolveQueries, idCacheKey, areaCacheKey, toEntry } from '../lib/tp-places-lookup.mjs';
+import { resolveQueries as resolveQueriesAnyRating, idCacheKey, areaCacheKey, toEntry } from '../lib/tp-places-lookup.mjs';
+
+// Ratings are opt-in since 2026-11-30: a query fetches one only when it
+// carries `ratings: true`, which the client sends for an explicit "Check
+// rating". This suite pins the RATED path, so every query asks for one;
+// the rating-free default has its own tests (tp-places-ratings-opt-in).
+const asRated = q => (typeof q === 'string' ? { q, id: q, ratings: true } : { ...q, ratings: true });
+const resolveQueries = opts => resolveQueriesAnyRating({ ...opts, queries: (opts.queries || []).map(asRated) });
 import { rectangleAround, clampBody } from '../tp-places.mjs';
 
 // THE ROUND THIS FILE PINS (2026-08-27). The assistant proposed "Royce'

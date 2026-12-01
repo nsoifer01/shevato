@@ -74,13 +74,29 @@ test('hours ride the ok result, and the lookup still spends exactly one call', a
   assert.equal(s.calls.details.length, 1);
 });
 
-test('an unrated confident match still carries its hours', async () => {
+test('an unrated confident match still carries its hours (a rating was asked for, Google has none)', async () => {
   const cache = memCache();
   const s = spies({ name: 'Above The Grid', rating: null, userRatingCount: 0, mapsUri: '', hours: HOURS });
-  const { results } = await run(['Above The Grid Louisville'], cache, s);
+  const { results } = await run([{ q: 'Above The Grid Louisville', id: 'Above The Grid Louisville', ratings: true }], cache, s);
   assert.equal(results[0].status, 'no_match');
   assert.equal(results[0].reason, 'unrated');
   assert.deepEqual(results[0].hours, HOURS);
+});
+
+// Ratings are opt-in (2026-11-30): a lookup made only to check opening hours
+// (the assistant's cards, the import's "Check opening hours") carries no
+// rating field, and its hours arrive exactly as a rated lookup's do.
+test('a lookup that did not ask for a rating still carries its hours, and no rating', async () => {
+  const cache = memCache();
+  const s = spies({ name: 'Above The Grid', rating: 4.6, userRatingCount: 812, mapsUri: 'https://maps.google.com/?cid=1', hours: HOURS });
+  const { results, spent } = await run(['Above The Grid Louisville'], cache, s);
+  assert.equal(results[0].status, 'ok');
+  assert.deepEqual(results[0].hours, HOURS);
+  assert.equal(results[0].rating, undefined);
+  assert.equal(results[0].userRatingCount, undefined);
+  assert.equal(results[0].ratingIncluded, false);
+  assert.equal(results[0].placeId, 'place-1');
+  assert.equal(spent, 1);
 });
 
 test('a low-confidence match gets no hours: a different business would lie', async () => {
