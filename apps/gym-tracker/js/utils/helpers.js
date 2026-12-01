@@ -292,34 +292,31 @@ export function generateNumericId() {
 }
 
 /**
- * Download JSON file
+ * Download a JSON file. Both downloads go through the site's shared helper
+ * (assets/js/json-file.js, loaded as a classic script by index.html), so the
+ * anchor, the object-URL lifetime and the JSON formatting are the same in
+ * every app. It is read at call time, never imported: a static import would
+ * put a file outside this app's precache into the module graph, and one
+ * offline miss there would stop the whole app from booting.
  */
 export function downloadJSON(data, filename) {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    return globalThis.ShevatoJsonFile.downloadJson(filename, data);
 }
 
 /**
- * Download a text file (CSV export). Mirrors downloadJSON: a Blob object
- * URL, so the download works fully offline with no network round-trip.
+ * Download a text file (the CSV export), through the same shared anchor as
+ * downloadJSON: a Blob object URL, so it works fully offline.
  */
 export function downloadText(text, filename, mimeType = 'text/plain') {
-    const blob = new Blob([text], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    return globalThis.ShevatoJsonFile.downloadText(filename, text, mimeType);
+}
+
+/**
+ * The standard export filename (gym-tracker[-<data>]-YYYY-MM-DD_HH-mm-ss.json,
+ * local time), from the shared helper.
+ */
+export function exportFilename(data) {
+    return globalThis.ShevatoJsonFile.exportFilename('gym-tracker', data);
 }
 
 /**

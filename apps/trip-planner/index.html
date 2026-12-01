@@ -128,20 +128,20 @@
           <button data-act="packing">🎒 Packing list</button>
           <div class="sep"></div>
           <div class="tp-menu-cap">Import &amp; export</div>
-          <button data-act="export-trip">⬇️ Export trip (JSON)</button>
+          <button data-act="export-trip" title="Download this trip as a JSON file">⬇️ Export trip (JSON)</button>
           <button data-act="export-csv">⬇️ Export trip (CSV)</button>
           <button data-act="export-ics">⬇️ Export trip (.ics)</button>
           <!-- the map's route as a file. Enabled only once the Map view has
                located two places, because its coordinates come from that
                view's cache and nothing here geocodes (see syncGpxMenuRow) -->
           <button data-act="export-gpx">⬇️ Export route (GPX)</button>
-          <button data-act="export-all">⬇️ Backup all trips</button>
+          <button data-act="export-all" title="Download every trip as one JSON file">⬇️ Export all trips (JSON)</button>
           <!-- the itinerary a person can read, not a file: the same text the
                day cards copy, for the whole trip. Read-only, so it stays live
                on a shared trip like the other export rows (SHARED_MENU_ACTS) -->
           <button data-act="copy-trip-text">📋 Copy trip as text</button>
           <button data-act="share-trip">🔗 Share itinerary</button>
-          <button data-act="import">⬆️ Import JSON</button>
+          <button data-act="import" title="Add the trips in a Trip Planner JSON file. Trips already here are skipped; nothing is replaced">⬆️ Import JSON</button>
           <button data-act="import-booking">📄 Read a booking PDF</button>
           <div class="sep"></div>
           <div class="tp-menu-cap" id="tripMenuPrefsCap">Preferences</div>
@@ -1002,8 +1002,9 @@
     }
   </script>
 
+  <script src="../../assets/js/json-file.js"></script>
   <script src="js/trip-logic.js?v=60"></script>
-  <script src="js/app.js?v=89"></script>
+  <script src="js/app.js?v=90"></script>
   <script src="/assets/js/back-to-top.js" defer></script>
 </body>
 </html>

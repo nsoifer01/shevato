@@ -4997,3 +4997,15 @@ function (added 2026-09-07, F11). Stale copies, errors, 404s and every 429 are
   outside the window, or 120 inside it (the probe above: 529 + 18 + 53 = 600). `Netlify-CDN-Cache-Control`
   itself is consumed by the edge and never reaches the client, so read it from
   the `ttl=` value or from a local handler test, not from the response.
+
+## No JSON file backup (2026-11-30)
+
+FPL Planner deliberately has no JSON export/import (root README, "JSON import
+and export"). Its only input is a team ID and three settings (horizon, risk,
+last view); squads, fixtures and prices are fetched from FPL. The plan history
+(`fplPlannerPlanHistory`) is the one thing re-entering a team ID does NOT bring
+back: it is the planner's own past recommendations, carried by sign-in sync,
+and on a signed-out device it lives only there. That loss was judged
+acceptable because it is a record of output for comparing plans within a
+season, not anything the user entered. Reconsider if the app gains
+user-authored data or the history becomes something people rely on.

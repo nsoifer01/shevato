@@ -13,7 +13,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { makeContext, loadInto, evalIn } = require('./harness');
+const { makeContext, loadInto, evalIn, settle } = require('./harness');
 
 const ESCAPE_HTML = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'js', 'escape-html.js'), 'utf8');
 
@@ -237,56 +237,57 @@ test('D3 the delete modal escapes the race date', () => {
 
 // --- D5 / D14: one validator for import and restore ---------------------------------
 
-function importFile(app, payload) {
+async function importFile(app, payload) {
   function FakeFileReader() {}
   FakeFileReader.prototype.readAsText = function (file) { this.onload({ target: { result: file.text } }); };
   app.ctx.FileReader = FakeFileReader;
   app.ctx.updatePlayerCount = () => {};
   delete app.elements['confirm-import'];
   app.ctx.importData({ target: { files: [{ text: typeof payload === 'string' ? payload : JSON.stringify(payload) }], value: '' } });
+  await settle();
   // Import asks before it replaces the log (2026-09 audit M-3, pinned in
   // audit-2026-09.test.js). These tests are about the validator, so accept.
   const confirm = app.elements['confirm-import'];
   if (confirm && typeof confirm.onclick === 'function') confirm.onclick();
 }
 
-test('D14 import: a non-JSON file and a null entry get plain-language messages, never internals', () => {
+test('D14 import: a non-JSON file and a null entry get plain-language messages, never internals', async () => {
   const app = appContext();
-  importFile(app, '{not json');
-  assert.equal(app.errors().at(-1), 'Import failed: that file is not valid JSON');
+  await importFile(app, '{not json');
+  assert.equal(app.errors().at(-1), 'Import failed: That file is not valid JSON. Nothing was changed.');
   assert.equal(app.stored(), null);
 
   const app2 = appContext();
-  importFile(app2, { races: [null, RACES[0]] });
+  await importFile(app2, { races: [null, RACES[0]] });
   assert.equal(app2.errors().length, 0, 'an empty entry is dropped, not fatal');
   assert.match(app2.messages.at(-1).msg, /Imported 1 races \(repaired: dropped an empty entry\)/);
   assert.equal(app2.stored().length, 1);
   assert.ok(!app2.messages.some((m) => /hasOwnProperty|TypeError/.test(m.msg)));
 });
 
-test('D14 import: garbage dates are rejected with the offending race named', () => {
+test('D14 import: garbage dates are rejected with the offending race named', async () => {
   const app = appContext();
-  importFile(app, { races: [RACES[0], { ...RACES[1], date: '2026-13-45' }] });
+  await importFile(app, { races: [RACES[0], { ...RACES[1], date: '2026-13-45' }] });
   assert.equal(app.errors().at(-1), 'Import failed: race #2 has an invalid date (2026-13-45); dates must be YYYY-MM-DD');
   assert.equal(app.stored(), null, 'nothing persisted on failure');
 
   const app2 = appContext();
-  importFile(app2, { races: [{ ...RACES[0], date: 'garbage' }] });
+  await importFile(app2, { races: [{ ...RACES[0], date: 'garbage' }] });
   assert.match(app2.errors().at(-1), /race #1 has an invalid date \(garbage\)/);
 });
 
-test('D14 import: numeric player names fall back to defaults instead of crashing', () => {
+test('D14 import: numeric player names fall back to defaults instead of crashing', async () => {
   const app = appContext();
   let setAllWith = null;
   app.ctx.window.PlayerNameManager.setAll = (names) => { setAllWith = names; };
-  importFile(app, { races: [RACES[0]], playerNames: { player1: 12, player2: '  Zed  ', player3: 'x'.repeat(80) } });
+  await importFile(app, { races: [RACES[0]], playerNames: { player1: 12, player2: '  Zed  ', player3: 'x'.repeat(80) } });
   assert.equal(app.errors().length, 0);
   assert.equal(JSON.stringify(setAllWith), JSON.stringify({ player2: 'Zed', player3: 'x'.repeat(40) }));
 });
 
-test('D3 import: hostile timestamps and course tags are dropped, not stored', () => {
+test('D3 import: hostile timestamps and course tags are dropped, not stored', async () => {
   const app = appContext();
-  importFile(app, { races: [{ ...RACES[0], timestamp: HOSTILE, course: 42 }] });
+  await importFile(app, { races: [{ ...RACES[0], timestamp: HOSTILE, course: 42 }] });
   assert.equal(app.errors().length, 0);
   const [race] = app.stored();
   assert.equal(race.timestamp, undefined);
@@ -294,7 +295,7 @@ test('D3 import: hostile timestamps and course tags are dropped, not stored', ()
   assert.match(app.messages.at(-1).msg, /dropped an unreadable time.*dropped an unreadable course tag/);
 });
 
-test('D5 import: decimal, out-of-range and duplicate positions are rejected; whole-number text is converted', () => {
+test('D5 import: decimal, out-of-range and duplicate positions are rejected; whole-number text is converted', async () => {
   for (const [race, re] of [
     [{ ...RACES[0], player1: 2.5 }, /race #1 has an invalid player 1 position \(2\.5\)/],
     [{ ...RACES[0], player1: 13 }, /race #1 has an invalid player 1 position \(13\)/],
@@ -303,17 +304,17 @@ test('D5 import: decimal, out-of-range and duplicate positions are rejected; who
     [{ ...RACES[0], player2: 1 }, /race #1: players cannot have the same position \(1\)/],
   ]) {
     const app = appContext();
-    importFile(app, { races: [race] });
+    await importFile(app, { races: [race] });
     assert.match(app.errors().at(-1), re);
     assert.equal(app.stored(), null);
   }
   const app = appContext();
-  importFile(app, { races: [{ ...RACES[0], player1: '1' }] });
+  await importFile(app, { races: [{ ...RACES[0], player1: '1' }] });
   assert.equal(app.errors().length, 0);
   assert.equal(app.stored()[0].player1, 1);
 });
 
-test('D5 import: a real older-shape export (slav/mike/nikita keys, 24:MM stamp) still imports', () => {
+test('D5 import: a real older-shape export (slav/mike/nikita keys, 24:MM stamp) still imports', async () => {
   const legacy = {
     version: '1.0',
     exportDate: '2024-11-02T05:12:00.000Z',
@@ -324,7 +325,7 @@ test('D5 import: a real older-shape export (slav/mike/nikita keys, 24:MM stamp) 
     playerNames: { player1: 'Slav', player2: 'Mike', player3: 'Nikita' },
   };
   const app = appContext();
-  importFile(app, legacy);
+  await importFile(app, legacy);
   assert.equal(app.errors().length, 0, app.errors().join(' | '));
   const stored = app.stored();
   assert.equal(stored.length, 2);
