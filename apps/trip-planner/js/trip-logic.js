@@ -6197,6 +6197,10 @@ const TripLogic = (() => {
       // Consumed by the Photon top-up, which must not chase a venue whose
       // billed lookup is already going to answer with a better point.
       isPending: key => entries.has(key) || inFlight.has(key),
+      // Parked after Google did not answer (an `unavailable` result or a
+      // failed batch past its retries): asking again sends nothing until the
+      // defer window passes, so a caller must not offer it as a lookup.
+      isDeferred: key => deferredNow(key),
       // A trip switch invalidates work that has not been SENT. In-flight
       // batches are already paid for, so they are left to land in the shared
       // cache; only the queue is cleared.

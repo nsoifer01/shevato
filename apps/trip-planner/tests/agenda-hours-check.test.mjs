@@ -100,3 +100,68 @@ test('one confirmed press looks the places up WITHOUT ratings and the summary ju
   assert.doesNotMatch(html, /★|⭐|out of 5/, 'no rating anywhere in the summary');
   assert.deepEqual(app.errors, []);
 });
+
+// Final review, 2026-11-30: the button offered places that a press could not
+// send (already on the wire, or parked after Google did not answer), and a
+// place Google had answered "no match" for read "not looked up on Google yet".
+// Each state, with the reason the summary must give and what a press sends.
+async function pasteAgenda(app, text = AGENDA) {
+  await app.settle(40);
+  app.$('#assistPasteBox').value = text;
+  await Promise.all(app.$('#assistTierBody').dispatch('input', { target: app.$('#assistPasteBox') }));
+  return summary(app);
+}
+async function pressAndConfirm(app) {
+  await Promise.all(app.$('#assistTierBody').dispatch('click', { target: target({ matches: ['#agendaCheckHours'] }) }));
+  await app.fire('#confirmYes', 'click');
+}
+
+test('while the lookups are on the wire the button is gone and the places read "being looked up"', async () => {
+  const log = [];
+  let release;
+  const held = server(log);
+  const app = bootApp({ storage: boot([]).storage, fetch: (url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.budget === true || !(body.queries || []).length) return held(url, init);
+    return new Promise(res => { release = () => res(held(url, init)); });
+  } });
+  await pasteAgenda(app);
+  await pressAndConfirm(app);
+  const during = await summary(app);
+  assert.doesNotMatch(during, /Check opening hours on Google/, 'nothing left a press could send');
+  assert.match(during, /opening hours for 3 places being looked up on Google now/);
+  release();
+  const after = await summary(app);
+  assert.match(after, /: closed/);
+});
+
+test('when Google does not answer, the places say so and are not offered again until the queue retries', async () => {
+  const log = [];
+  const app = bootApp({ storage: boot([]).storage, fetch: async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.budget === true) return new Response(JSON.stringify({ left: 500, scope: 'free_month', resetAt: 0 }), { status: 200 });
+    log.push(body);
+    return new Response(JSON.stringify({ results: (body.queries || []).map(q => ({ id: q.id, query: q.q, status: 'unavailable', reason: 'upstream' })) }), { status: 200 });
+  } });
+  await pasteAgenda(app);
+  await pressAndConfirm(app);
+  const html = await summary(app);
+  assert.equal(log.flatMap(b => b.queries).length, 3);
+  assert.match(html, /opening hours for 3 places Google did not answer for \(try again in a few minutes\)/);
+  assert.doesNotMatch(html, /Check opening hours on Google/, 'a press would send nothing, so it is not offered');
+  assert.doesNotMatch(html, /not looked up on Google yet/);
+});
+
+test('a place Google found no confident match for says so, never "not looked up yet"', async () => {
+  const log = [];
+  const app = boot(log);
+  const html0 = await pasteAgenda(app, JSON.stringify([
+    ...JSON.parse(AGENDA),
+    { type: 'activity', title: 'Nowhere Cafe', location: 'Kyoto', startDate: '2027-01-14', startTime: '12:00', mapsQuery: 'Nowhere Cafe Kyoto' },
+  ]));
+  assert.match(html0, /Check opening hours on Google \(4 places\)/);
+  await pressAndConfirm(app);
+  const html = await summary(app);
+  assert.match(html, /opening hours for 1 place with no confident Google match/);
+  assert.doesNotMatch(html, /not looked up on Google yet/);
+});

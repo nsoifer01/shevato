@@ -10526,7 +10526,8 @@
   // the span overlaps the warnings panel does not check, and opening hours
   // for the venues whose hours this session ALREADY holds (no lookup is made).
   function agendaScheduleCheck(trip, plan) {
-    const out = { warnings: [], clashes: [], hoursVerified: [], hoursOk: 0, hoursUnchecked: 0, hoursNone: 0, hoursLookups: [] };
+    const out = { warnings: [], clashes: [], hoursVerified: [], hoursOk: 0, hoursUnchecked: 0, hoursNone: 0,
+      hoursPending: 0, hoursFailed: 0, hoursNoMatch: 0, hoursUnknown: 0, hoursLookups: [] };
     if (!trip || !plan.add.length) return out;
     const { built, items } = agendaTrialItems(trip, plan);
     try {
@@ -10549,11 +10550,17 @@
       if (!isPlaceType(it) || !/^\d{2}:\d{2}$/.test(it.startTime || '')) continue;
       const lookup = placeFor(it, trip);
       const entry = lookup && placesCache.get(lookup.key);
+      // Each unchecked place says WHY, and only a place a press can actually
+      // send is offered and counted: one already on the wire, or parked after
+      // Google did not answer, would be promised in the dialog and never sent.
       if (!entry || !entry.hours) {
-        if (entry && entry.status === 'ok') out.hoursNone++;
+        if (entry && (entry.status === 'ok' || entry.placeId)) out.hoursNone++;
+        else if (entry) out.hoursNoMatch++;
+        else if (lookup && placesQueue.isPending(lookup.key)) out.hoursPending++;
+        else if (lookup && placesQueue.isDeferred(lookup.key)) out.hoursFailed++;
         else {
           out.hoursUnchecked++;
-          if (lookup && !entry) want.set(lookup.key, lookup);
+          if (lookup) want.set(lookup.key, lookup);
         }
         continue;
       }
@@ -10564,7 +10571,7 @@
       else if (v.status === 'beforeOpen') out.hoursVerified.push(`${at}: not open yet (Google Maps hours that day: ${day()})`);
       else if (v.status === 'closingSoon') out.hoursVerified.push(`${at}: closes too soon after the planned time for this kind of visit (Google Maps hours that day: ${day()})`);
       else if (v.status === 'open') out.hoursOk++;
-      else out.hoursUnchecked++;
+      else out.hoursUnknown++;
     }
     out.hoursLookups = [...want.values()];
     return out;
@@ -10628,7 +10635,11 @@
   function agendaUncheckedHtml(c) {
     const parts = [];
     if (c.hoursUnchecked) parts.push(`opening hours, weekly closing days and holidays for ${plural(c.hoursUnchecked, 'timed place')} (not looked up on Google yet)`);
+    if (c.hoursPending) parts.push(`opening hours for ${plural(c.hoursPending, 'place')} being looked up on Google now`);
+    if (c.hoursFailed) parts.push(`opening hours for ${plural(c.hoursFailed, 'place')} Google did not answer for (try again in a few minutes)`);
+    if (c.hoursNoMatch) parts.push(`opening hours for ${plural(c.hoursNoMatch, 'place')} with no confident Google match`);
     if (c.hoursNone) parts.push(`opening hours for ${plural(c.hoursNone, 'place')} Google lists without any hours`);
+    if (c.hoursUnknown) parts.push(`opening hours for ${plural(c.hoursUnknown, 'place')} whose listed hours do not cover the planned day and time`);
     if (c.distanceUnchecked) parts.push(`travel time and distance for ${plural(c.distanceUnchecked, 'item')} with no exact location on this device (an area-level guess is not measured)`);
     let html = parts.length ? `<p class="afs-unchecked">Not checked: ${esc(parts.join('; '))}.</p>` : '';
     if (c.hoursOk) {
@@ -10664,7 +10675,7 @@
       `Check ${plural(n, 'place')}`,
       () => {
         agendaHoursAsked = true;
-        placesQueue.request(lookups, { priority: 'urgent' });
+        if (!placesQueue.request(lookups, { priority: 'urgent' })) toast('Nothing was sent: those places are already being looked up, or Google did not answer for them just now.');
         renderAgendaPreview();
       },
       { icon: '🕒', tone: 'primary' });
@@ -11115,6 +11126,12 @@
     //
     // 'unavailable' is deliberately NOT handled here: it is transient (quota,
     // upstream hiccup), it is never cached, and a later batch may still answer.
+    // "No stars yet" is a rating answer: a card that did not ask offers the check
+    const key = el.dataset.placeKey || '';
+    if (entry.status === 'no_match' && entry.reason === 'unrated' && !cardRatingAsked.has(key)) {
+      el.innerHTML = cardRatingButtonHtml(key);
+      return;
+    }
     const state = placeStateLabel(entry);
     if (state) {
       el.dataset.painted = '1';
@@ -11141,7 +11158,6 @@
     // the place (identity, position, opening hours) WITHOUT a rating; a star
     // is shown only after "Check rating" on this card asked for one. A rating
     // checked elsewhere (a Days row) is not shown here unasked.
-    const key = el.dataset.placeKey || '';
     if (!cardRatingAsked.has(key) || typeof entry.rating !== 'number') {
       el.innerHTML = cardRatingButtonHtml(key);
       return;
@@ -11463,8 +11479,12 @@
     // for another reason (a card's check) is not shown, so the row offers one
     const hasStar = entry && entry.status === 'ok' && Number.isFinite(entry.rating);
     if (hasStar && rowRatingAsked.has(key)) return { state: 'loaded' };
-    // resolved without a rating, or rated but not asked here: still offered
-    const unasked = entry && entry.status === 'ok' && (entry.rated === false || hasStar);
+    // resolved without a rating, or rated but not asked here: still offered.
+    // "No stars yet" is a rating ANSWER (only a rating request produces it), so
+    // a row that did not ask is offered the check, never shown the answer.
+    const unratedAnswer = entry && entry.status === 'no_match' && entry.reason === 'unrated';
+    const unasked = (entry && entry.status === 'ok' && (entry.rated === false || hasStar))
+      || (unratedAnswer && !rowRatingAsked.has(key));
     if (entry && !unasked) {
       const label = placeStateLabel(entry);
       return { state: 'settled', text: label ? label.text : 'Rating unavailable', why: label ? label.why : '' };

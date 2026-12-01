@@ -1743,5 +1743,57 @@ Enjoy!
     });
   }
 
+  /* ------- P12. a "no stars yet" answer is a RATING answer (final review, 2026-11-30) --
+     Only a rating request can produce `no_match / unrated`, and it replaces the
+     place's shared cache entry. A card's Check rating on a place Google has no
+     stars for must not make the itinerary row for the same place read "No
+     rating yet" unasked: the row keeps offering its own Check rating. */
+  freshIds();
+  {
+    const day = iso(22);
+    const p12log = [];
+    const p12Net = (url, request) => {
+      if (!url.includes('tp-places')) return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+      let body = {};
+      try { body = JSON.parse(request.postData || '{}'); } catch { /* recorded empty */ }
+      const entries = (body.queries || []).map(toEntry);
+      p12log.push(entries);
+      return { status: 200, body: { results: entries.map(e => (e.ratings === true
+        ? { id: e.id, query: e.q, status: 'no_match', reason: 'unrated', ratingIncluded: true, placeId: 'PID_QUIET', verified: true, areaBasis: 'point', confidence: 1, lat: 35.66, lon: 139.70 }
+        : { id: e.id, query: e.q, status: 'ok', name: e.q, ratingIncluded: false, mapsUri: 'https://maps.google.com/?cid=9', placeId: 'PID_QUIET', verified: true, areaBasis: 'point', confidence: 1, lat: 35.66, lon: 139.70 })) } };
+    };
+    const p12Trip = trip({ name: 'P12 quiet', items: [
+      item({ type: 'activity', title: 'P12 Quiet Cafe', location: 'Tokyo', startDate: day, startTime: '10:00', mapsQuery: 'P12 Quiet Cafe Tokyo' }),
+    ] });
+    const REPLY = `One stop.
+
+\`\`\`json
+{"tripActions":[{"op":"add","item":{"type":"activity","title":"P12 Quiet Cafe","location":"Tokyo","startDate":"${day}","startTime":"15:00","mapsQuery":"P12 Quiet Cafe Tokyo"}}]}
+\`\`\``;
+    await withPage('tp-places P12', { db: dbOf([p12Trip]), net: p12Net }, async (s) => {
+      await clickSel(s, '#assistBtn');
+      await waitForExpr(s, `!!document.querySelector('#assistTierGroup')`, { timeout: 6000 });
+      await evaluate(s, `(()=>{const r=document.querySelector('#assistTierGroup input[value="copy"]'); if (r && !r.checked) r.click(); return 1})()`);
+      await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
+      await setValue(s, '#assistPasteBox', REPLY);
+      await clickSel(s, '#assistPasteReview', { settle: 500 });
+      await waitForExpr(s, `!!document.querySelector('#assistMessages .ap-rating [data-act="check-rating"]')`, { timeout: 8000 });
+      await clickSel(s, '#assistMessages .ap-rating [data-act="check-rating"]', { settle: 400 });
+      const answered = await waitForExpr(s, `/No rating yet/.test((document.querySelector('#assistMessages .ap-rating')||{}).textContent||'')`, { timeout: 8000 });
+      await t('tp-places P12: the card that asked shows Google\'s answer', answered === true, String(answered), s);
+      await evaluate(s, `(document.querySelector('#assistCloseBtn').click(), 1)`);
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('#daysList .tpm-check[data-place-key*="p12 quiet cafe"]')`, { timeout: 8000 });
+      const row = await evaluate(s, `(()=>{const b=document.querySelector('#daysList .tpm-check[data-place-key*="p12 quiet cafe"]'); return { state: b.dataset.state, text: b.textContent, hidden: b.hidden }})()`);
+      await t('tp-places P12: the row did not ask, so it offers Check rating instead of the card\'s answer',
+        row.state === 'idle' && /Check rating/.test(row.text) && !row.hidden, JSON.stringify(row), s);
+      const sentBefore = p12log.flat().length;
+      await clickSel(s, '#daysList .tpm-check[data-place-key*="p12 quiet cafe"]', { settle: 500 });
+      const after = await evaluate(s, `(()=>{const b=document.querySelector('#daysList .tpm-check[data-place-key*="p12 quiet cafe"]'); return { state: b.dataset.state, text: b.textContent }})()`);
+      await t('tp-places P12: the row\'s own press then shows the answer the session holds, with no second request',
+        after.state === 'settled' && /No rating yet/.test(after.text) && p12log.flat().length === sentBefore, JSON.stringify({ after, sent: p12log.flat().length - sentBefore }), s);
+    });
+  }
+
   return R;
 }
