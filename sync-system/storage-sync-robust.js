@@ -3652,7 +3652,11 @@ export function downloadConflictCopies(ids) {
   // moment it is needed.
   const write = (jsonFile) => jsonFile.downloadJson(jsonFile.exportFilename(jsonFile.APPS[app] ? app : 'shevato', 'saved-copy'), one);
   if (globalThis.ShevatoJsonFile) write(globalThis.ShevatoJsonFile);
-  else import('../assets/js/json-file.js').then(() => write(globalThis.ShevatoJsonFile));
+  else {
+    import('../assets/js/json-file.js')
+      .then(() => write(globalThis.ShevatoJsonFile))
+      .catch((error) => console.error('Download the saved copy: the JSON helper could not be loaded', error));
+  }
   return true;
 }
 

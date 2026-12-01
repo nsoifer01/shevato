@@ -33,7 +33,7 @@ function el(id) {
   };
 }
 
-function device({ stored = null } = {}) {
+function device({ stored = null, version = 'mk8d', icons: seedIcons = {} } = {}) {
   const elements = {};
   const messages = [];
   const downloads = [];
@@ -67,19 +67,24 @@ function device({ stored = null } = {}) {
   ctx.escapeHtml = ctx.window.escapeHtml;
   const names = { player1: 'Ana', player2: 'Ben', player3: 'Cy', player4: 'Player 4' };
   ctx.window.PlayerNameManager = { get: (k) => names[k], getAll: () => ({ ...names }), set() {}, setAll(n) { Object.assign(names, n); }, subscribe() {}, initialize() {} };
+  // the real manager's contract (playerIconManager.js): a map of player key -> data URL
+  const icons = {};
+  ctx.window.PlayerIconManager = { getAllIcons: () => ({ ...icons }), clearAllIcons() { for (const k of Object.keys(icons)) delete icons[k]; }, setIcon(k, v) { icons[k] = v; } };
+  ctx.window.getCurrentGameVersion = () => version;
   ctx.presentModal = ({ html }) => { elements.__modal = { html, open: true }; return { close() { elements.__modal.open = false; } }; };
   for (const f of ['utils.js', 'dataManager.js', 'undoRedo.js', 'playerManager.js', 'dateFilter.js', 'statistics.js', 'main.js', 'backup.js']) loadInto(ctx, f);
   evalIn(ctx, 'playerCount = 3; players = rosterForCount(playerCount)');
   const capture = (msg, isError) => messages.push({ msg, isError: Boolean(isError) });
   ctx.showMessage = capture;
   ctx.window.showMessage = capture;
+  Object.assign(icons, seedIcons);
   if (stored) {
     ctx.localStorage.setItem('marioKartRaces', JSON.stringify(stored));
     ctx.loadSavedData();
   }
   const snapshot = () => JSON.stringify(['marioKartRaces', 'marioKartAutoBackup', 'marioKartPlayerNames'].map((k) => ctx.localStorage.getItem(k)));
   return {
-    ctx, elements, messages, downloads, snapshot, names,
+    ctx, elements, messages, downloads, snapshot, names, icons,
     fileText: (i) => resolveObjectURL(downloads[i].href).text(),
     stored: () => JSON.parse(ctx.localStorage.getItem('marioKartRaces')),
     async pick(text) {
@@ -98,7 +103,7 @@ test('export: standard filename and payload, and the auto-backup and everything 
   const before = d.snapshot();
   d.ctx.exportData();
   assert.equal(d.downloads.length, 1);
-  assert.equal(d.downloads[0].filename, 'mario-kart-2026-11-30_17-54-06.json');
+  assert.equal(d.downloads[0].filename, 'mario-kart-mk8-deluxe-2026-11-30_17-54-06.json');
   assert.ok(d.downloads[0].attached);
   const payload = JSON.parse(await d.fileText(0));
   assert.equal(payload.app, 'mario-kart');
@@ -106,7 +111,8 @@ test('export: standard filename and payload, and the auto-backup and everything 
   assert.deepEqual(payload.races.map((r) => r.id), ['mk-a', 'mk-b']);
   assert.deepEqual(payload.playerNames, { player1: 'Ana', player2: 'Ben', player3: 'Cy', player4: 'Player 4' });
   assert.equal(d.snapshot(), before, 'exporting writes nothing, so Restore still brings back the older snapshot');
-  assert.match(d.messages.at(-1).msg, /Exported 2 races to mario-kart-2026-11-30_17-54-06\.json/);
+  assert.match(d.messages.at(-1).msg, /Exported 2 races to mario-kart-mk8-deluxe-2026-11-30_17-54-06\.json/);
+  assert.equal(payload.gameVersion, 'mk8d');
 });
 
 test('round trip: the export replaces the log on another device, races and ids intact, no duplicates', async () => {
@@ -136,3 +142,42 @@ for (const [label, text, expect] of [
     assert.equal(d.snapshot(), before);
   });
 }
+
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+test('round trip: uploaded player pictures travel with the file (they used to be dropped)', async () => {
+  const from = device({ stored: RACES, icons: { player1: PNG } });
+  from.ctx.exportData();
+  const payload = JSON.parse(await from.fileText(0));
+  assert.deepEqual(payload.playerIcons, { player1: PNG });
+  const to = device({ stored: RACES });
+  await to.pick(JSON.stringify(payload));
+  assert.match(to.elements.__modal.html, /The player names, symbols and pictures are replaced with the file's too\./);
+  to.elements['confirm-import'].onclick();
+  assert.deepEqual({ ...to.icons }, { player1: PNG });
+});
+
+test('imported pictures: only uploaded-image data URLs for player1..4 are accepted', async () => {
+  const to = device({ stored: RACES });
+  await to.pick(JSON.stringify({ races: RACES, playerIcons: { player1: PNG, player2: 'javascript:alert(1)', player3: 'https://x.test/a.png', player9: PNG, player4: 'data:text/html;base64,PHA+' } }));
+  to.elements['confirm-import'].onclick();
+  assert.deepEqual({ ...to.icons }, { player1: PNG });
+});
+
+test('a Mario Kart World file is refused while tracking MK8 Deluxe (and named by its game)', async () => {
+  const from = device({ stored: RACES, version: 'mkworld' });
+  from.ctx.exportData();
+  assert.match(from.downloads[0].filename, /^mario-kart-world-2026-11-30_17-54-06\.json$/);
+  const text = await from.fileText(0);
+  const to = device({ stored: RACES.slice(0, 1) });
+  const before = to.snapshot();
+  await to.pick(text);
+  assert.match(to.errors().at(-1), /that file holds Mario Kart World races and you are tracking Mario Kart 8 Deluxe\. Switch games first, then import it\. Nothing was changed\./);
+  assert.equal(to.elements.__modal, undefined);
+  assert.equal(to.snapshot(), before);
+  // a file that names no game (every export before this change) goes into the game on screen
+  const legacy = JSON.parse(text);
+  delete legacy.gameVersion;
+  await to.pick(JSON.stringify(legacy));
+  assert.ok(to.elements.__modal, 'a legacy file is accepted');
+});

@@ -543,8 +543,9 @@ export class StorageService {
      * Write an import's result, all or nothing. writeStores goes store by
      * store, so a write refused part-way (storage full) used to leave the
      * stores before it imported and the ones after it not, behind a "Failed
-     * to import data" toast. Every store is now put back from `before` when
-     * any write fails.
+     * to import data" toast. Every key an import can write is now put back
+     * exactly as it was stored (or removed, if it was absent) when any write
+     * fails.
      *
      * A rescue backup (the storage-full banner's download) also carries the
      * in-progress workout as `activeWorkout`. It is restored so Resume offers
@@ -553,8 +554,25 @@ export class StorageService {
      * replaces a live workout and never brings a finished one back.
      */
     commitImport(mode, before, after, repairs, payload) {
+        // The rollback restores the stored STRINGS, not `before`: writeStores
+        // skips a null value, so writing `before` back would leave in place
+        // every key this device never had (goals, warm-up, program order and
+        // sort) that the file had just written.
+        const keys = [
+            this.keys.PROGRAMS, this.keys.WORKOUT_SESSIONS, this.keys.SETTINGS, this.keys.ACHIEVEMENTS,
+            this.keys.CUSTOM_EXERCISES, this.keys.MEASUREMENTS, this.keys.ACTIVE_PROGRAM,
+            this.keys.MEASUREMENT_GOALS, this.keys.WARMUP_SETTINGS, this.keys.PROGRAM_ORDER, this.keys.PROGRAM_SORT,
+        ];
+        const stored = keys.map((k) => [k, localStorage.getItem(k)]);
         if (!this.writeStores(after)) {
-            this.writeStores(before);
+            for (const [k, v] of stored) {
+                try {
+                    if (v === null) localStorage.removeItem(k);
+                    else localStorage.setItem(k, v);
+                } catch (error) {
+                    console.error(`Could not restore ${k} after a failed import:`, error);
+                }
+            }
             return { ok: false, mode, before, after, repairs, storageFull: true };
         }
         let restoredWorkout = false;

@@ -143,3 +143,20 @@ test('a refused games write changes nothing else: names, icons and games stay as
     assert.equal(runIn(d.ctx, 'games.length'), 2);
     assert.equal(d.modals.success, null);
 });
+
+for (const failing of ['footballH2HPlayers', 'footballH2HPlayerIcons']) {
+    test(`a refused ${failing} write puts the games back too: nothing is half-imported`, async () => {
+        const d = device({ games: GAMES, players: { player1: 'Alex', player2: 'Sam' }, icons: { player1: '🦁', player2: '🐺' } });
+        const before = JSON.stringify(d.stored());
+        await d.pick(JSON.stringify({ players: { player1: 'New1', player2: 'New2' }, playerIcons: { player1: '⭐', player2: '⭐' }, games: [{ id: 9, player1Goals: 1, player2Goals: 0, dateTime: NOW }] }));
+        const set = d.ctx.localStorage.setItem;
+        d.ctx.localStorage.setItem = (k, v) => { if (k === failing) throw new Error('QuotaExceededError'); return set(k, v); };
+        d.modals.confirm.onConfirm();
+        d.ctx.localStorage.setItem = set;
+        assert.equal(JSON.stringify(d.stored()), before);
+        assert.equal(runIn(d.ctx, 'games.length'), 2);
+        assert.equal(runIn(d.ctx, 'player1Name'), 'Alex');
+        assert.equal(d.modals.success, null);
+        assert.match(d.modals.error.message, /out of storage space\. Nothing was changed\./);
+    });
+}

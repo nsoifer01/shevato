@@ -1939,8 +1939,12 @@ undercounted west of UTC. Both now use the local-date helpers. Pinned in
 - **A failed import write is rolled back.** `writeStores` writes store by
   store, so a write refused part-way (storage full) used to leave the stores
   before it imported and the rest not, behind "Failed to import data".
-  `StorageService.commitImport` now writes `before` back when any write fails,
-  and the toast says nothing was changed.
+  `StorageService.commitImport` now restores every key the import can write
+  to the exact stored string (or removes it when it was absent) when any
+  write fails, and the toast says nothing was changed. Restoring from the
+  parsed `before` snapshot was not enough: `writeStores` skips null values,
+  so keys this device never had (goals, warm-up, program order and sort)
+  kept the file's values (found by the independent audit, 2026-11-30).
 - **The rescue backup's workout is restorable.** The storage-full banner's
   file carries `activeWorkout`, which import used to ignore, so the one thing
   the rescue was for could not come back. It is restored (sanitised like a

@@ -221,7 +221,7 @@ second gets `-2`, `-3`. Examples:
 | Gym Tracker | rollback before a Replace import | `gym-tracker-rollback-2026-11-30_17-54-06.json` |
 | Gym Tracker | storage-full rescue backup | `gym-tracker-rescue-backup-2026-11-30_17-54-06.json` |
 | MapTap Rivals | Export JSON | `maptap-rivals-2026-11-30_17-54-06.json` |
-| Mario Kart | Export JSON | `mario-kart-2026-11-30_17-54-06.json` |
+| Mario Kart | Export JSON (Mario Kart 8 Deluxe / Mario Kart World) | `mario-kart-mk8-deluxe-2026-11-30_17-54-06.json`, `mario-kart-world-2026-11-30_17-54-06.json` |
 | Trip Planner | Export trip (JSON) | `trip-planner-japan-thailand-2027-2026-11-30_17-54-06.json` |
 | Trip Planner | Export all trips (JSON), and the two "Download a backup of all data" buttons | `trip-planner-full-backup-2026-11-30_17-54-06.json` |
 | every app | sync conflict "Download the saved copy" | `<app>-saved-copy-2026-11-30_17-54-06.json` (`shevato-...` outside `apps/`) |
@@ -252,24 +252,36 @@ delete or duplicate without saying so, or half-apply on a failed write):
 
 | App | Import | Duplicates | A refused write |
 | --- | --- | --- | --- |
-| Football H2H | Replaces games, player names and (when the file has them) icons, after a confirmation naming the counts and changes | n/a (replace) | games are written first; nothing else changes |
+| Football H2H | Replaces games, player names and (when the file has them) icons, after a confirmation naming the counts and changes | n/a (replace) | games, names and icons are all put back |
 | Gym Tracker | You choose Merge (keeps everything, adds by record id) or Replace (per store the file carries, rollback file downloaded first). A rescue backup's unfinished workout is offered for Resume when this device has none | Merge matches by id | every store is put back |
 | MapTap Rivals | Replaces rivals and games; saved predictions are only added | n/a (replace) | every key is put back |
-| Mario Kart | Replaces the race log after a confirmation; the auto-backup is refreshed first so Restore can undo it | n/a (replace) | the log is left as it was |
-| Trip Planner | Adds the file's trips as new trips; never replaces one | a trip identical to one already here is skipped and counted | every imported trip is taken back out |
+| Mario Kart | Replaces the current game's race log, and the player names, symbols and pictures the file carries, after a confirmation naming them; the auto-backup is refreshed first so Restore can undo it. A file naming the other game (`gameVersion`) is refused until you switch games | n/a (replace) | the log is left as it was |
+| Trip Planner | Adds the file's trips as new trips; never replaces one. "Import as my trip" on a share link follows the same rule | a trip identical to one already here is skipped and counted | every imported trip is taken back out |
 
 **Labels.** Every control names the format, in the app's own pattern: `Export
 JSON` / `Import JSON` beside Gym Tracker's `Export CSV` and in the Football H2H,
 Mario Kart and MapTap Rivals panels; `Export trip (JSON)`, `Export all trips
 (JSON)` and `Import JSON` in Trip Planner's menu beside its `(CSV)`, `(.ics)`
-and `(GPX)` rows. Each button's tooltip says what it exports, or that the
-import replaces or merges.
+and `(GPX)` rows. Each JSON button's tooltip says what it exports, or that
+the import replaces, merges or adds. How a message is shown stays each app's
+own: a modal (Football H2H), a toast (Gym Tracker, Mario Kart, Trip Planner)
+or the browser's own dialog (MapTap Rivals, as for its other confirmations);
+the refusal sentences are the shared ones.
+
+**Deliberately not in a file.** MapTap Rivals leaves out your own MapTap
+profile link (re-verifying on a new device is one click and keeps the profile
+snapshot honest, `apps/maptap-rivals/FINDINGS.md`). Trip Planner leaves out
+attached documents (device-only by design, `privacy.html`). Football H2H has
+nothing to export until a game exists, and its import refuses a file with no
+games, so names alone never travel.
 
 **Apps without a JSON backup, and why.** Arena keeps its data in the signed-in
 account's Firestore profile; its one user-authored item, a custom trivia pack,
 is pasted as JSON and shown back as JSON in the same box, so it already copies
 out and back in. FPL Planner's only input is a team ID and three settings; the
-rest is fetched from FPL or recorded plans computed from it. Rising Shows
+rest is fetched from FPL, except the plan history, the planner's own past
+recommendations, which sign-in sync carries and which a signed-out device
+keeps only locally (accepted: it is a record of output, not user input). Rising Shows
 stores two small sets (watched seasons and the compare list) that sign-in
 sync carries across devices, and the compare list also travels as a
 `#compare=` link. Each of these is a judgement recorded in the app's

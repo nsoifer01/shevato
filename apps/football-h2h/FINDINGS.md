@@ -343,9 +343,11 @@ the same shape and got the same policy.
   names, so a restore on a new device came back with two footballs. The file
   now carries `playerIcons`; an import restores them only when present, so
   every older file leaves the current icons alone.
-- The confirm step used to write names and icons before the games; a games
-  write refused by a full storage left the new names on the old games. The
-  games are written first now and nothing else changes when that fails.
+- The confirm step wrote names and icons before the games, unguarded; a
+  write refused by a full storage left part of the file applied. It now
+  snapshots the three keys and the in-memory state, and any refused write
+  (games, names or icons) puts all of them back and says "Nothing was
+  changed".
 - The export was a `data:` URI on a detached anchor named with the UTC date
   (`football-h2h-data-YYYY-MM-DD.json`, a day off for an evening export in the
   Americas). It is the shared helper's Blob download and local-time filename

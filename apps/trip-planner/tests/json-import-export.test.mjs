@@ -230,3 +230,40 @@ test('the pasted-agenda reader still recognises the export shape with the new ap
   assert.equal(found.payloads[0].shape, 'export');
   assert.equal(found.payloads[0].entries.length, TOKYO_ITEMS.length);
 });
+
+test('a refused import keeps an earlier unsaved edit\'s warning: it restores the banner state, never clears it', async () => {
+  const app = bootApp({ storage: makeStorage({ [LS_KEY]: dbOf([tokyo()]) }) });
+  await app.settle();
+  // the warning is taken down by #saveBanner.remove(), and only then
+  let cleared = 0;
+  app.$('#saveBanner').remove = () => { cleared++; };
+  const set = app.storage.map.set.bind(app.storage.map);
+  app.storage.map.set = (k, v) => { if (k === LS_KEY) throw new Error('QuotaExceededError'); return set(k, v); };
+  await app.menu('duplicate-trip'); // an ordinary edit fails: it exists only in memory now
+  await app.settle();
+  await app.pickImportFile(file(JSON.stringify(dbOf([trip('t-9', 'Porto', [item()])]))));
+  await app.settle();
+  assert.equal(cleared, 0, 'the failed import must not take down the earlier edit\'s warning');
+  app.storage.map.set = set;
+  await app.menu('duplicate-trip'); // storage works again: this save carries both duplicates
+  await app.settle();
+  assert.equal(cleared, 1, 'the warning comes down once a save succeeds');
+  assert.equal(app.storage.json(LS_KEY).trips.length, 3, 'the earlier unsaved duplicate was kept in memory and stored now');
+});
+
+test('share link: "Import as my trip" twice adds the trip once and opens the copy already here', async () => {
+  const { bytesToBase64url } = TL;
+  const shared = { name: 'Friend weekend', currency: 'EUR', items: [{ type: 'activity', title: 'Cliff walk', location: 'Lisbon', startDate: '2027-06-10', startTime: '10:00', status: 'booked' }] };
+  const bytes = new TextEncoder().encode(JSON.stringify({ version: 1, trip: shared }));
+  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'));
+  const hash = '#share=' + bytesToBase64url(new Uint8Array(await new Response(stream).arrayBuffer()));
+  const storage = makeStorage({ [LS_KEY]: dbOf([trip('M', 'My own plans', [])]) });
+  for (let i = 0; i < 2; i++) {
+    const app = bootApp({ storage, hash });
+    await app.until(() => app.bodyHas('tp-shared'), 'the shared view');
+    await app.fire('#sharedImport', 'click');
+    await app.settle();
+    if (i === 1) assert.ok(app.toasts().some((t) => /Friend weekend.{0,6} is already in your planner\. Nothing was added\./.test(t)), app.toasts().join(' | '));
+  }
+  assert.deepEqual(storage.json(LS_KEY).trips.map((t) => t.name), ['My own plans', 'Friend weekend']);
+});

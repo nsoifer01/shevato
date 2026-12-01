@@ -491,10 +491,10 @@
             
 
             <div class="action-buttons">
-                <button onclick="exportData()" class="export-btn" title="Download every race, player name and symbol as a JSON file">
+                <button onclick="exportData()" class="export-btn" title="Download this game's races and every player name, symbol and picture as a JSON file">
                     📤 Export JSON
                 </button>
-                <button onclick="document.getElementById('importFile').click()" class="import-btn" title="Restore from a Mario Kart JSON file. It replaces your races, after asking">
+                <button onclick="document.getElementById('importFile').click()" class="import-btn" title="Restore from a Mario Kart JSON file. It replaces this game's races and the players' names, symbols and pictures, after asking">
                     📥 Import JSON
                 </button>
                 <input type="file" id="importFile" accept="application/json,.json" class="hidden" onchange="importData(event)">

@@ -97,8 +97,8 @@ class TooltipManager {
             '.close-btn': 'Close',
             
             // Action buttons
-            'button[onclick*="exportData"]': 'Download every race, player name and symbol as a JSON file',
-            'button[onclick*="importData"]': 'Restore from a Mario Kart JSON file',
+            'button[onclick*="exportData"]': 'Download this game\'s races and every player name, symbol and picture as a JSON file',
+            'button[onclick*="importFile"]': 'Restore from a Mario Kart JSON file',
             '.toggle-date-btn': 'Set custom race date',
             
             // Tab buttons

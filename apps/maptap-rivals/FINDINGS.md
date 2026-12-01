@@ -2053,9 +2053,11 @@ fixtures.
   one key at a time and its catch said "Nothing was changed" even when a
   write had already landed (storage full part-way). It snapshots those keys
   and the in-memory state first and puts both back on any throw.
-- A Football H2H export also has a `games` list; the shared
-  `wrongAppMessage` (by its `players` block) refuses it by name before
-  `sanitizeBackup` reads its rows as games with no scores.
+- A Football H2H export also has a `games` list. `sanitizeBackup` already
+  refused it (no `rivals` list); the shared `wrongAppMessage` now names it
+  ("That file is a Football H2H export...") instead of the generic refusal.
+- Your own MapTap profile link (`maptapRivalsMyMapTap`) stays out of the
+  backup, per "Audit recommendations deliberately not taken (2026-08-22)" above.
 - Export: `maptap-rivals-YYYY-MM-DD_HH-mm-ss.json` through the shared helper
   (it was `maptap-rivals-data-<local date>.json` on a detached anchor whose
   URL was revoked synchronously), marked `app`, with an "Exported to <file>"

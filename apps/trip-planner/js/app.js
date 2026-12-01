@@ -5783,6 +5783,7 @@
         // All trips land in ONE save: a refused write (storage full) takes
         // every one of them back out, so an import never half-lands.
         const openBefore = openTripId;
+        const failedBefore = saveFailed;
         db.trips.push(...built);
         setActiveTrip(built[built.length - 1].id);
         const stored = save();
@@ -5790,8 +5791,9 @@
           const added = new Set(built.map(t => t.id));
           db.trips = db.trips.filter(t => !added.has(t.id));
           if (openBefore && db.trips.some(t => t.id === openBefore)) setActiveTrip(openBefore);
-          // storage still holds exactly what it held before the import
-          setSaveFailed(false);
+          // back to the banner state from before the import: an edit that had
+          // already failed to save is still only in memory, so its warning stays
+          setSaveFailed(failedBefore);
           render();
           toastError('Import failed: this device is out of storage space. Nothing was changed.');
           return;
@@ -6601,9 +6603,18 @@
     undoFuture.length = 0;
     markSaved();
     ensureTrip();
-    db.trips.push(nt);
-    setActiveTrip(nt.id);
-    save(`Imported "${nt.name}"`);
+    // The same link imported twice (or a trip this planner already holds) is
+    // not added again: the copy already here opens instead, as Import JSON does.
+    const key = tripContentKey(nt);
+    const already = db.trips.find(t => tripContentKey(t) === key);
+    if (already) {
+      setActiveTrip(already.id);
+      toast(`"${already.name}" is already in your planner. Nothing was added.`);
+    } else {
+      db.trips.push(nt);
+      setActiveTrip(nt.id);
+      save(`Imported "${nt.name}"`);
+    }
     history.replaceState(null, '', location.pathname + location.search);
     document.body.classList.remove('tp-shared');
     const b = $('#sharedBanner');

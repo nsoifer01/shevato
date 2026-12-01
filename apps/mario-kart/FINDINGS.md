@@ -560,6 +560,17 @@ a backup. The same fix as Football H2H's (its FINDINGS has the reproduction).
 - Filename: `mario-kart-YYYY-MM-DD_HH-mm-ss.json` in local time through the
   shared helper (`assets/js/json-file.js`), replacing the UTC-dated
   `mario-kart-data-YYYY-MM-DD.json`. Payload unchanged apart from `app`.
+- **Pictures and the game now travel with the file.** Uploaded player
+  pictures (`marioKartPlayerIcons`) were never exported although the import
+  has restored `playerIcons` since file version 1.2, so a round trip lost
+  them; the export writes them now, and the import accepts only
+  `data:image/(png|jpeg|svg+xml);base64` strings for player1..4 (it used to
+  store any string). Races are stored per game, but a file did not say which,
+  so a Mario Kart World export imported silently into the MK8 Deluxe log. The
+  file carries `gameVersion` and names it (`mario-kart-world-...`); a file
+  for the other game is refused until you switch, and older files go into the
+  game on screen as before. The confirmation names the names, symbols and
+  pictures it replaces.
 - The import button's `aria-describedby="import-help"` pointed at no element;
   it is a `title` now, as on the export button.
 - `importData` reads through `readJsonFile`, which resolves a Promise, so the

@@ -104,7 +104,7 @@ const APPS = [
     count: (st) => st.maptapRivalsGames.length + st.maptapRivalsRivals.length,
   },
   {
-    app: 'mario-kart', path: '/apps/mario-kart/', ready: "typeof window.getStorageKey === 'function'",
+    app: 'mario-kart', path: '/apps/mario-kart/', ready: "typeof window.getStorageKey === 'function'", data: 'mk8-deluxe',
     seed: {
       marioKartRaces: [
         { id: 'mk-jt-1', date: day(1), timestamp: '10:00:00 CDT', player1: 1, player2: 2, player3: 3, player4: null },
@@ -205,6 +205,32 @@ export async function run({ base, cdpPort }) {
       } finally {
         if (s) try { await closePage(cdpPort, s); } catch { /* gone */ }
       }
+    }
+  }
+  // The sync engine's "Download the saved copy" on a page that does NOT load
+  // the helper as a script (FPL Planner): the engine imports it at the click.
+  {
+    let s = null;
+    try {
+      s = await newPage(cdpPort);
+      await setViewport(s, 1280, 900, false);
+      await goto(s, base + '/apps/fpl-planner/', { settle: 600 });
+      const helperTag = await evaluate(s, "!!document.querySelector('script[src*=\"json-file.js\"]')");
+      await evaluate(s, `(localStorage.setItem('shevato:sync-conflict:jt-1', JSON.stringify({ key: 'fplPlannerSettings', value: { horizon: 5 }, reason: 'test', at: '2026-11-30T00:00:00.000Z' })), 1)`);
+      const hooked = await waitForExpr(s, "typeof window.__shevatoDownloadConflictCopies === 'function'", { timeout: 15000 });
+      await evaluate(s, CAPTURE);
+      const offered = hooked && await evaluate(s, "window.__shevatoDownloadConflictCopies(['shevato:sync-conflict:jt-1'])");
+      const got = offered && await waitForExpr(s, 'window.__jt.files.length === 1', { timeout: 8000 });
+      const f = got ? await evalAsync(s, `(async () => { const f = window.__jt.files[0]; return { name: f.name, text: await window.__jt.blobs[f.url].text() }; })()`) : null;
+      t('fpl-planner: "Download the saved copy" loads the helper on demand and names the file by the app',
+        !helperTag && !!f && NAME('fpl-planner', 'saved-copy').test(f.name) && /fplPlannerSettings/.test(f.text),
+        `tag=${helperTag} hooked=${hooked} offered=${offered} ${f ? f.name : 'no file'}`);
+      const errs = cleanErrors(s);
+      t('fpl-planner: saved-copy download raised no JS errors', errs.length === 0, errs.slice(0, 2).join(' | '));
+    } catch (e) {
+      t('fpl-planner: saved-copy block ran', false, String(e && e.message).slice(0, 200));
+    } finally {
+      if (s) try { await closePage(cdpPort, s); } catch { /* gone */ }
     }
   }
   return R;

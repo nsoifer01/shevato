@@ -1039,7 +1039,7 @@ function handleImportedData(importedData) {
                 createErrorModal({
                     icon: '❌',
                     title: 'Import Failed',
-                    message: 'Invalid file format. Please select a valid Football H2H export file.'
+                    message: 'Invalid file format. Please select a valid Football H2H export file. Nothing was changed.'
                 });
                 return;
             }
@@ -1092,31 +1092,46 @@ function handleImportedData(importedData) {
                 isDestructive: true,
                 confirmText: 'Import',
                 onConfirm: () => {
-                    // The games are written FIRST: if storage refuses them,
-                    // nothing else (names, icons, undo stack) changes, so a
-                    // failed import never leaves half of the file applied.
-                    const previousGames = games;
+                    // All or nothing: the three keys and the in-memory state
+                    // are put back exactly as they were if any write is
+                    // refused (storage full), so a failed import never leaves
+                    // the new games beside the old names.
+                    const stored = [STORAGE_KEY, PLAYERS_KEY, ICONS_KEY].map((k) => [k, localStorage.getItem(k)]);
+                    const before = { games, player1Name, player2Name, playerIcons };
+                    const restore = () => {
+                        for (const [k, v] of stored) {
+                            try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* best effort */ }
+                        }
+                        ({ games, player1Name, player2Name, playerIcons } = before);
+                        window.games = games;
+                        window.playerIcons = playerIcons;
+                    };
                     games = parsed.games;
                     migrateGameDates(games);
+                    // saveGames reports its own failure (the storage toast).
                     if (!saveGames(true)) {
-                        games = previousGames;
-                        window.games = games;
+                        restore();
+                        return;
+                    }
+                    try {
+                        player1Name = incomingPlayer1;
+                        player2Name = incomingPlayer2;
+                        savePlayers();
+                        if (incomingIcons) {
+                            playerIcons = incomingIcons;
+                            window.playerIcons = playerIcons;
+                            savePlayerIcons();
+                        }
+                    } catch (error) {
+                        console.error('Football H2H: import could not be stored', error);
+                        restore();
+                        importErrorModal('This device is out of storage space. Nothing was changed.');
                         return;
                     }
                     // The old undo stack belongs to the replaced list.
                     if (typeof resetActionHistory === 'function') resetActionHistory();
-
-                    player1Name = incomingPlayer1;
-                    player2Name = incomingPlayer2;
-                    savePlayers();
                     applyPlayerNameChanges(player1Name, player2Name);
-
-                    if (incomingIcons) {
-                        playerIcons = incomingIcons;
-                        window.playerIcons = playerIcons;
-                        savePlayerIcons();
-                        updatePlayerIconDisplays();
-                    }
+                    if (incomingIcons) updatePlayerIconDisplays();
 
                     updateUI();
 

@@ -19,7 +19,7 @@
     "./js/models/WorkoutSession.js": "5c34a52b4c92e0a8",
     "./js/services/AchievementService.js": "f878fe00dfc68ccd",
     "./js/services/AnalyticsService.js": "82553ee45fde59a6",
-    "./js/services/StorageService.js": "43c0436181ae8b13",
+    "./js/services/StorageService.js": "9ae238549facc4ba",
     "./js/services/TimerService.js": "8fd0a41893bc6c0c",
     "./js/utils/analytics.js": "c0cd0f352f60f64b",
     "./js/utils/dark-calendar.js": "f55e4c2dbb206d29",

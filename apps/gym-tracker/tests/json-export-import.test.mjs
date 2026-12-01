@@ -101,6 +101,33 @@ test('a write refused part-way puts every store back (no half-imported state)', 
     assert.deepEqual(svc.getPrograms().map((p) => p.name), ['Push Day']);
 });
 
+test('a refused write also removes keys the device never had (goals, warm-up, program order and sort)', () => {
+    const { svc, store } = device();
+    svc.savePrograms([{ id: 1, name: 'Push Day' }]);
+    const before = new Map(store);
+    for (const k of [svc.keys.MEASUREMENT_GOALS, svc.keys.WARMUP_SETTINGS, svc.keys.PROGRAM_ORDER, svc.keys.PROGRAM_SORT]) {
+        assert.equal(store.has(k), false, `${k} starts absent`);
+    }
+    const set = globalThis.localStorage.setItem;
+    globalThis.localStorage.setItem = (k, v) => {
+        // the LAST store writeStores writes, so every other key has landed
+        if (k === svc.keys.PROGRAM_SORT) throw new Error('QuotaExceededError');
+        return set(k, v);
+    };
+    const result = quiet(() => svc.importAllData({
+        version: '2.0',
+        programs: [{ id: 2, name: 'Imported' }],
+        measurementGoals: { weight: 75 },
+        warmupSettings: { enabled: false },
+        programOrder: [2],
+        programSort: 'name',
+    }, { mode: IMPORT_MODES.REPLACE }));
+    globalThis.localStorage.setItem = set;
+    assert.equal(result.ok, false);
+    assert.deepEqual([...store.keys()].sort(), [...before.keys()].sort(), 'no key the file brought is left behind');
+    for (const [k, v] of before) assert.equal(store.get(k), v, `${k} is exactly as it was`);
+});
+
 const LIVE = { id: 501, date: '2026-11-30', programId: 1, isQuickWorkout: false, completed: false, exercises: [{ exerciseId: 3, sets: [{ weight: 60, reps: 8, completed: true }] }] };
 
 test('rescue backup: the unfinished workout is offered for Resume on a device that has none', () => {

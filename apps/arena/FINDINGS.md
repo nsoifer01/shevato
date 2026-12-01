@@ -1492,8 +1492,9 @@ recorder read 0.00000 with no player at all.
 
 ## No JSON file backup (2026-11-30)
 
-Arena is the one app without the site's JSON export/import (root README, "JSON
-import and export"), deliberately. Its data lives in the signed-in account's
+Arena is one of three apps without the site's JSON export/import (root README,
+"JSON import and export"; FPL Planner and Rising Shows are the others),
+deliberately. Its data lives in the signed-in account's
 Firestore profile, not in this browser, so there is nothing local to lose; and
 its one user-authored item, the custom trivia pack, is entered as pasted JSON
 and shown back as JSON in the same box after saving, so it already copies out

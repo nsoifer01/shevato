@@ -4571,7 +4571,11 @@ traveller their working key looks invalid.
 - **A refused import write is undone.** Import pushed trips and then saved; a
   refused save left them in memory under the "NOT being saved" banner. All
   trips land in one save now, and a refused one takes them back out and
-  clears the banner, since storage still holds what it held.
+  puts the save banner back to its state before the import: an edit that
+  had already failed to save is still only in memory, so its warning must
+  stay (clearing it unconditionally was caught by the independent audit).
+- "Import as my trip" on a share link uses the same duplicate rule: the same
+  link imported twice opens the copy already here instead of adding another.
 - Three copies of "download every trip" existed (the menu row, the
   save-failure banner, the render error card), each writing
   `trip-planner-backup.json`. All three call `exportAll()` now and get the
