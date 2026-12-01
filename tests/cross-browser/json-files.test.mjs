@@ -17,8 +17,9 @@
 // Third-party requests are answered from the CDP harness's mirror
 // (tests/browser/vendor/third-party/), so the sync engine and Firebase SDK
 // load exactly as they do there, and nothing reaches a real service.
-// Engine availability follows smoke.test.mjs: a missing engine is a skip on a
-// developer machine and a failure under CROSS_BROWSER_REQUIRE=1 (CI).
+// Engine availability follows smoke.test.mjs: a missing Firefox or WebKit is a
+// skip on a developer machine and a failure under CROSS_BROWSER_REQUIRE=1 (CI);
+// Chromium is optional everywhere.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -32,7 +33,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
 // smoke.test.mjs uses 8215; this file gets its own so both can run at once.
 const PORT = Number(process.env.CROSS_BROWSER_JSON_PORT || 8216);
-const BASE = `http://127.0.0.1:${PORT}`;
+// CROSS_BROWSER_JSON_BASE runs the same checks against a deployed copy (a PR's
+// DEV draft) instead of a local server.
+const REMOTE = process.env.CROSS_BROWSER_JSON_BASE ? process.env.CROSS_BROWSER_JSON_BASE.replace(/\/$/, '') : '';
+const BASE = REMOTE || `http://127.0.0.1:${PORT}`;
 const REQUIRE_ENGINES = process.env.CROSS_BROWSER_REQUIRE === '1';
 
 const NAME = (app, data = '') => new RegExp(`^${app}${data ? `-${data}` : ''}-\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}(-\\d+)?\\.json$`);
@@ -61,7 +65,9 @@ const APPS = [
       && JSON.stringify(st.footballH2HPlayerIcons) === JSON.stringify(seed.footballH2HPlayerIcons),
   },
   {
-    app: 'gym-tracker', path: '/apps/gym-tracker/', ready: () => !!window.gymApp,
+    // gymApp exists a moment before the app's own first route (#home); a click
+    // into Settings inside that window is undone by it, so wait for the route
+    app: 'gym-tracker', path: '/apps/gym-tracker/', ready: () => !!window.gymApp && /^#\w/.test(window.location.hash),
     seed: {
       gymTrackerOnboardingSeen: 'true',
       gymTrackerPrograms: [{ id: 900001, name: 'XB Push', description: '', exercises: [{ exerciseId: 3, exerciseName: 'Barbell Bench Press', sets: [{ repsMin: 8, repsMax: 10 }], restSeconds: 60, restAfterSeconds: 60, notes: '', order: 0, groupId: null }], restMode: 'custom', uniformRestSeconds: 60, scheduleDays: [], createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-11-01T10:00:00.000Z' }],
@@ -125,6 +131,7 @@ const httpOk = (url) => new Promise((resolve) => {
 });
 
 before(async () => {
+  if (REMOTE) return;
   server = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: REPO, stdio: 'ignore' });
   const start = Date.now();
   while (!(await httpOk(`${BASE}/home.html`))) {
@@ -134,12 +141,17 @@ before(async () => {
 });
 after(() => { try { server && server.kill(); } catch { /* already gone */ } });
 
+// Firefox and WebKit are what the weekly job installs and requires. Chromium
+// runs where it is installed (a developer machine) and is never required: the
+// CDP suite covers it on every PR.
+const OPTIONAL_ENGINES = new Set(['chromium']);
+
 async function launch(t, engine) {
   let pw;
   try { pw = await import('playwright'); } catch { throw new Error('playwright is not installed. Run: npm install && npx playwright install'); }
   try { return await pw[engine].launch({ headless: true }); } catch (e) {
     const why = String(e.message).split('\n')[0];
-    if (REQUIRE_ENGINES) throw new Error(`${engine} is REQUIRED here and could not launch: ${why}`);
+    if (REQUIRE_ENGINES && !OPTIONAL_ENGINES.has(engine)) throw new Error(`${engine} is REQUIRED here and could not launch: ${why}`);
     t.skip(`${engine} cannot launch here: ${why}`);
     return null;
   }
@@ -153,6 +165,7 @@ async function context(browser, engine, mobile) {
     ...(mobile && engine !== 'firefox' ? { isMobile: true, hasTouch: true } : {}),
   });
   await ctx.route('**/*', (route) => {
+    if (route.request().url().startsWith(BASE)) return route.continue();
     const r = thirdPartyResponse(route.request().url());
     if (r === null) return route.continue();
     if (r === 'fail') return route.abort();

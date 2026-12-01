@@ -68,7 +68,7 @@ const APPS = [
     count: (st) => st.footballH2HGames.length,
   },
   {
-    app: 'gym-tracker', path: '/apps/gym-tracker/', ready: '!!window.gymApp',
+    app: 'gym-tracker', path: '/apps/gym-tracker/', ready: "!!window.gymApp && /^#\\w/.test(location.hash)",
     seed: {
       gymTrackerOnboardingSeen: 'true',
       gymTrackerPrograms: [{ id: 900001, name: 'JT Push', description: '', exercises: [{ exerciseId: 3, exerciseName: 'Barbell Bench Press', sets: [{ repsMin: 8, repsMax: 10 }], restSeconds: 60, restAfterSeconds: 60, notes: '', order: 0, groupId: null }], restMode: 'custom', uniformRestSeconds: 60, scheduleDays: [], createdAt: '2026-11-01T10:00:00.000Z', updatedAt: '2026-11-01T10:00:00.000Z' }],

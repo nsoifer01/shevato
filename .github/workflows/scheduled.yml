@@ -14,7 +14,9 @@ name: scheduled
 #                    about 2.5 times as much (606 s against 245 s on a runner,
 #                    2026-09-14) and up to eight times as much for one file,
 #                    and coverage moves over weeks.
-#   cross-browser .. Firefox + WebKit smoke of every page and app. Engine
+#   cross-browser .. Firefox + WebKit smoke of every page and app, plus each
+#                    app's JSON export saved and imported back as a real file
+#                    (tests/cross-browser/json-files.test.mjs). Engine
 #                    regressions arrive with browser releases, not with commits.
 #   mutation ....... the FPL Planner's curated mutation check: breaks each
 #                    guarded rule on purpose and expects its tests to go red
