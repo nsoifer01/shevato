@@ -549,3 +549,21 @@ policy that disagreement raised a sync-conflict banner and kept a whole race log
 as a recovery copy. They are declared `derived` in `APP_SYNC_CONFIG`: both ends
 still converge on one deterministic winner, and the Restore button still finds
 a backup. The same fix as Football H2H's (its FINDINGS has the reproduction).
+
+## JSON export and import (2026-11-30)
+
+- **Export no longer rewrites the auto-backup.** Export used to refresh the
+  auto-backup too (absorbed from the old "Download Backup" button). That
+  replaced the snapshot Restore brings back with whatever was on screen, so
+  exporting right after a mistake destroyed the way back. Exporting now reads
+  and writes nothing; the 10-minute timer, Clear and Import still refresh it.
+- Filename: `mario-kart-YYYY-MM-DD_HH-mm-ss.json` in local time through the
+  shared helper (`assets/js/json-file.js`), replacing the UTC-dated
+  `mario-kart-data-YYYY-MM-DD.json`. Payload unchanged apart from `app`.
+- The import button's `aria-describedby="import-help"` pointed at no element;
+  it is a `title` now, as on the export button.
+- `importData` reads through `readJsonFile`, which resolves a Promise, so the
+  vm tests await `settle()` (tests/harness.js) after `importData()`. The
+  harness loads the real json-file.js and mirrors it onto its separate
+  `window` object. Pinned by `tests/json-export-import.test.js` and
+  `tests/browser/suites/json-transfer.mjs`.

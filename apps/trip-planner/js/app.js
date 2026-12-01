@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 89;
+  const TP_BUILD = 90;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -353,7 +353,7 @@
       <span class="sb-actions"><button type="button" class="btn primary" id="saveBannerBackup">Download a backup of all data</button></span>`;
     const wrap = document.querySelector('.tp-wrap');
     wrap.insertBefore(b, wrap.firstChild);
-    $('#saveBannerBackup').addEventListener('click', () => download('trip-planner-backup.json', JSON.stringify(db, null, 2)));
+    $('#saveBannerBackup').addEventListener('click', exportAll);
   }
 
   function restoreSnapshot(snapshot) {
@@ -1472,7 +1472,7 @@
           <button class="btn primary" id="errBackup">Download a backup of all data</button>
         </div>`;
       const b = $('#errBackup');
-      if (b) b.addEventListener('click', () => download('trip-planner-backup.json', JSON.stringify(db, null, 2)));
+      if (b) b.addEventListener('click', exportAll);
     }
   }
 
@@ -5542,7 +5542,7 @@
   // not spelled out again below, because the last one written here went stale
   // the moment a row was added.
   //
-  // "Backup all trips" is deliberately not on this list even though it only
+  // "Export all trips (JSON)" is deliberately not on this list even though it only
   // reads: shared mode parks the visitor's own trips aside and leaves `db`
   // holding nothing but the borrowed trip, so the file it writes would be
   // named like a full backup while containing a stranger's itinerary and none
@@ -5656,18 +5656,21 @@
   }
 
   // ---------- import / export ----------
+  // Every file this app writes (JSON, CSV, ICS, GPX) goes through the site's
+  // shared download helper (assets/js/json-file.js). The JSON files are also
+  // named by its convention, trip-planner-<trip>-YYYY-MM-DD_HH-mm-ss.json;
+  // the other formats keep their own names.
+  const jsonFile = () => window.ShevatoJsonFile;
   function download(filename, text, mime) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: mime || 'application/json' }));
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    return jsonFile().downloadText(filename, text, mime || 'application/json');
   }
   const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'trip';
 
+  // One trip. Exporting reads the trip and changes nothing.
   function exportTrip() {
     const t = activeTrip();
-    download(`${slug(t.name)}.json`, JSON.stringify({ version: 1, trip: t }, null, 2));
+    const name = jsonFile().exportFilename('trip-planner', t.name, { fallback: 'trip' });
+    toast(`Exported to ${download(name, JSON.stringify({ app: 'trip-planner', version: 1, trip: t }, null, 2))}`);
   }
   function exportIcs() {
     const t = activeTrip();
@@ -5720,8 +5723,12 @@
       syncGpxMenuRow();
     }
   }
+  // Every trip, in the stored db's own shape (plus the app marker), which is
+  // what Import JSON reads back. Also the save-failure banner's and the render
+  // error card's "Download a backup of all data".
   function exportAll() {
-    download('trip-planner-backup.json', JSON.stringify(db, null, 2));
+    const name = jsonFile().exportFilename('trip-planner', 'full-backup');
+    toast(`Exported to ${download(name, JSON.stringify({ app: 'trip-planner', ...db }, null, 2))}`);
   }
   function exportCsv() {
     const t = activeTrip();
@@ -5730,39 +5737,92 @@
     download(`${slug(t.name)}.csv`, buildCsv(t, t.currency || 'USD', activeRates(t)), 'text/csv');
   }
 
+  // Import JSON adds trips; it never replaces or deletes one. A one-trip
+  // export, a full backup, or a bare {items} file each become new trips,
+  // built field by field by buildImportedTrip. A trip whose content is
+  // identical to one already here (importing the same file twice, restoring a
+  // backup over a device that already has those trips) is skipped and
+  // counted rather than added a second time; a trip that differs in any way
+  // is added alongside, so nothing is overwritten.
   function importJson(file) {
-    const reader = new FileReader();
-    reader.onload = () => {
+    return jsonFile().readJsonFile(file).then(read => {
+      if (!read.ok) {
+        if (read.reason !== 'cancelled') toastError(`Import failed: ${read.message}`);
+        return;
+      }
       try {
-        const data = JSON.parse(reader.result);
+        const data = read.data;
+        const wrongApp = jsonFile().wrongAppMessage(data, 'trip-planner');
+        if (wrongApp) throw new Error(wrongApp);
         const incoming = [];
-        if (data && Array.isArray(data.trips)) incoming.push(...data.trips);
-        else if (data && data.trip && Array.isArray(data.trip.items)) incoming.push(data.trip);
-        else if (data && Array.isArray(data.items)) incoming.push(data);
-        else throw new Error('Unrecognized format');
-        let added = 0;
+        if (Array.isArray(data.trips)) incoming.push(...data.trips);
+        else if (data.trip && Array.isArray(data.trip.items)) incoming.push(data.trip);
+        else if (Array.isArray(data.items)) incoming.push(data);
+        else throw new Error('This is not a Trip Planner export. Nothing was changed.');
         const drops = [];
         // a file written by an older copy of the app carries long notes split
         unpackDetailsFromStorage({ trips: incoming });
+        const known = new Set(db.trips.map(tripContentKey));
+        const built = [];
+        let already = 0;
         for (const t of incoming) {
           if (!t || !Array.isArray(t.items)) continue;
-          const nt = buildImportedTrip(t, drops);
-          db.trips.push(nt);
-          setActiveTrip(nt.id);
-          added++;
+          const tripDrops = [];
+          const nt = buildImportedTrip(t, tripDrops);
+          const key = tripContentKey(nt);
+          if (known.has(key)) { already++; continue; }
+          known.add(key);
+          drops.push(...tripDrops);
+          built.push(nt);
         }
-        if (!added) throw new Error('No trips found in the file');
-        const stored = save(); render();
-        if (stored) reportImportDrops(`Imported ${added} trip${added === 1 ? '' : 's'}`, drops);
+        if (!built.length && !already) throw new Error('No trips found in the file. Nothing was changed.');
+        if (!built.length) {
+          toast(already === 1 ? 'That trip is already here. Nothing was added.' : `All ${already} trips in the file are already here. Nothing was added.`);
+          return;
+        }
+        // All trips land in ONE save: a refused write (storage full) takes
+        // every one of them back out, so an import never half-lands.
+        const openBefore = openTripId;
+        db.trips.push(...built);
+        setActiveTrip(built[built.length - 1].id);
+        const stored = save();
+        if (!stored) {
+          const added = new Set(built.map(t => t.id));
+          db.trips = db.trips.filter(t => !added.has(t.id));
+          if (openBefore && db.trips.some(t => t.id === openBefore)) setActiveTrip(openBefore);
+          // storage still holds exactly what it held before the import
+          setSaveFailed(false);
+          render();
+          toastError('Import failed: this device is out of storage space. Nothing was changed.');
+          return;
+        }
+        render();
+        const skipped = already ? ` (${already} already here, skipped)` : '';
+        reportImportDrops(`Imported ${built.length} trip${built.length === 1 ? '' : 's'}${skipped}`, drops);
       } catch (err) {
         toastError(`Import failed: ${err.message}`);
       }
+    });
+  }
+
+  // What a trip IS, for import duplicate detection: the trip as
+  // buildImportedTrip would store it, minus everything an import regenerates
+  // (ids, createdAt stamps), as a canonical string. Running the stored trip
+  // through the same sanitizer as the incoming one means two copies of the
+  // same trip compare equal however each was written.
+  function tripContentKey(trip) {
+    const strip = (v) => {
+      if (Array.isArray(v)) return v.map(strip);
+      if (!v || typeof v !== 'object') return v;
+      const out = {};
+      for (const k of Object.keys(v).sort()) {
+        if (k === 'id' || k === 'createdAt') continue;
+        out[k] = strip(v[k]);
+      }
+      return out;
     };
-    // A read that never completes (the file moved, a permissions error, an
-    // unreadable device) fired nothing at all, so the picker closed and the
-    // traveller was told nothing. Same voice as the parse failures above.
-    reader.onerror = () => toastError('Import failed: the file could not be read');
-    reader.readAsText(file);
+    try { return JSON.stringify(strip(buildImportedTrip(JSON.parse(JSON.stringify(trip)), []))); }
+    catch { return `unreadable:${trip && trip.id}`; }
   }
 
   // shared sanitizer for both file import and share-link import: a fresh id,

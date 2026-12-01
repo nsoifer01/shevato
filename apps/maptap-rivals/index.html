@@ -574,19 +574,19 @@
       <span class="settings-divider" aria-hidden="true"></span>
 
       <div class="settings-actions" role="group" aria-label="Data">
-        <button type="button" class="settings-btn" id="export-btn" title="Download a JSON backup">
+        <button type="button" class="settings-btn" id="export-btn" title="Download your name, icon, rivals, games and saved predictions as a JSON file">
           <svg class="settings-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 19h14"/>
           </svg>
-          <span>Export</span>
+          <span>Export JSON</span>
         </button>
-        <button type="button" class="settings-btn" id="import-btn" title="Import a JSON backup">
+        <button type="button" class="settings-btn" id="import-btn" title="Restore from a MapTap Rivals JSON file. It replaces your rivals and games, after asking">
           <svg class="settings-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M5 19h14"/>
           </svg>
-          <span>Import</span>
+          <span>Import JSON</span>
         </button>
-        <input type="file" id="import-file" accept="application/json" hidden>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
         <button type="button" class="settings-btn" id="wa-import-btn" title="Import paired games from a WhatsApp chat export (.txt)">
           <svg class="settings-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4 19l1.4-3.6A8 8 0 1 1 8.5 19L4 19z"/>
@@ -774,6 +774,7 @@
   <script src="/assets/js/chart-4.4.1.umd.min.js" integrity="sha384-bs/nf9FbdNouRbMiFcrcZfLXYPKiPaGVGplVbv7dLGECccEXDW+S3zjqSKR5ZEaD"></script>
 
   <!-- App -->
+  <script src="../../assets/js/json-file.js"></script>
   <script src="js/stats.js"></script>
   <script src="js/network.js"></script>
   <script src="js/whatsapp.js"></script>

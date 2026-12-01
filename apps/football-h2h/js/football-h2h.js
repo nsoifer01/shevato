@@ -951,7 +951,9 @@ function confirmClearData() {
     });
 }
 
-// Export data as JSON
+// Export data as JSON: the whole history (games, player names and icons) in
+// one file named by the shared convention (assets/js/json-file.js).
+// Exporting reads state and changes none of it.
 function exportData() {
     if (games.length === 0) {
         createWarningModal({
@@ -963,54 +965,70 @@ function exportData() {
         });
         return;
     }
-    
+
+    const jsonFile = window.ShevatoJsonFile;
     const exportData = {
+        app: 'football-h2h',
         players: {
             player1: player1Name,
             player2: player2Name
         },
+        // Icons are part of the player setup the app stores, so a restore on
+        // a new device brings them back too (older files simply lack them).
+        playerIcons: { player1: playerIcons.player1, player2: playerIcons.player2 },
         games: games,
         exportDate: new Date().toISOString()
     };
-    
-    const dataStr = JSON.stringify(exportData, null, 2);
-    const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
-    
-    const exportFileDefaultName = `football-h2h-data-${new Date().toISOString().split('T')[0]}.json`;
-    
-    const linkElement = document.createElement('a');
-    linkElement.setAttribute('href', dataUri);
-    linkElement.setAttribute('download', exportFileDefaultName);
-    linkElement.click();
-    
+
+    const exportFileDefaultName = jsonFile.downloadJson(jsonFile.exportFilename('football-h2h'), exportData);
+
     createSuccessModal({
         icon: '📤',
         title: 'Export Complete',
-        message: `Successfully exported ${games.length} ${games.length === 1 ? 'game' : 'games'} to <strong>${exportFileDefaultName}</strong>`
+        message: `Successfully exported ${games.length} ${games.length === 1 ? 'game' : 'games'} to <strong>${escapeHtml(exportFileDefaultName)}</strong>`
     });
 }
 
-// Import data from JSON file
+// The two player icons from an imported file, or null when the file carries
+// none (every export before 2026-11-30). Same rule as loadPlayerIcons: a
+// non-empty string, trimmed, at most 8 characters, else the default ball.
+function importedPlayerIcons(data) {
+    const raw = data && data.playerIcons;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const pick = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 8) : '⚽');
+    return { player1: pick(raw.player1), player2: pick(raw.player2) };
+}
+
+function importErrorModal(message) {
+    createErrorModal({ icon: '❌', title: 'Import Failed', message: escapeHtml(message) });
+}
+
+// Import data from JSON file. Replaces the games, player names and (when the
+// file has them) player icons, after a confirmation that says so.
 function importData() {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.json';
-    
+    input.accept = 'application/json,.json';
+
     input.onchange = function(event) {
         const file = event.target.files[0];
         if (!file) return;
-        
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            let importedData;
-            try {
-                importedData = JSON.parse(e.target.result);
-            } catch (error) {
-                createErrorModal({
-                    icon: '❌',
-                    title: 'Import Error',
-                    message: 'Error importing file. Please make sure it\'s a valid JSON file.'
-                });
+        window.ShevatoJsonFile.readJsonFile(file).then((read) => {
+            if (!read.ok) {
+                if (read.reason !== 'cancelled') importErrorModal(read.message);
+                return;
+            }
+            handleImportedData(read.data);
+        });
+    };
+
+    input.click();
+}
+
+function handleImportedData(importedData) {
+            const wrongApp = window.ShevatoJsonFile.wrongAppMessage(importedData, 'football-h2h');
+            if (wrongApp) {
+                importErrorModal(wrongApp);
                 return;
             }
 
@@ -1028,6 +1046,7 @@ function importData() {
 
             const incomingPlayer1 = parsed.players.player1;
             const incomingPlayer2 = parsed.players.player2;
+            const incomingIcons = importedPlayerIcons(importedData);
             const gameCount = parsed.games.length;
 
             // A file with no usable games would replace the whole list with
@@ -1062,6 +1081,9 @@ function importData() {
             if (incomingPlayer1 !== player1Name || incomingPlayer2 !== player2Name) {
                 message += `<br><br>Player names will change from "${escapeHtml(player1Name)}" and "${escapeHtml(player2Name)}" to "${escapeHtml(incomingPlayer1)}" and "${escapeHtml(incomingPlayer2)}".`;
             }
+            if (incomingIcons && (incomingIcons.player1 !== playerIcons.player1 || incomingIcons.player2 !== playerIcons.player2)) {
+                message += `<br>Player icons will change to ${escapeHtml(incomingIcons.player1)} and ${escapeHtml(incomingIcons.player2)}.`;
+            }
 
             createConfirmationModal({
                 icon: '📥',
@@ -1070,16 +1092,32 @@ function importData() {
                 isDestructive: true,
                 confirmText: 'Import',
                 onConfirm: () => {
+                    // The games are written FIRST: if storage refuses them,
+                    // nothing else (names, icons, undo stack) changes, so a
+                    // failed import never leaves half of the file applied.
+                    const previousGames = games;
+                    games = parsed.games;
+                    migrateGameDates(games);
+                    if (!saveGames(true)) {
+                        games = previousGames;
+                        window.games = games;
+                        return;
+                    }
+                    // The old undo stack belongs to the replaced list.
+                    if (typeof resetActionHistory === 'function') resetActionHistory();
+
                     player1Name = incomingPlayer1;
                     player2Name = incomingPlayer2;
                     savePlayers();
                     applyPlayerNameChanges(player1Name, player2Name);
 
-                    games = parsed.games;
-                    migrateGameDates(games);
-                    // The old undo stack belongs to the replaced list.
-                    if (typeof resetActionHistory === 'function') resetActionHistory();
-                    saveGames(true);
+                    if (incomingIcons) {
+                        playerIcons = incomingIcons;
+                        window.playerIcons = playerIcons;
+                        savePlayerIcons();
+                        updatePlayerIconDisplays();
+                    }
+
                     updateUI();
 
                     createSuccessModal({
@@ -1090,11 +1128,6 @@ function importData() {
                 },
                 onCancel: () => {}
             });
-        };
-        reader.readAsText(file);
-    };
-    
-    input.click();
 }
 
 // Player Management Functions

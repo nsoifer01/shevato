@@ -336,3 +336,21 @@ icons it copies are synced under their own keys, the games with the per-record
 merge. It is now declared `derived` in `APP_SYNC_CONFIG`, so both ends still
 converge on one winner, without a copy or a banner. The Mario Kart backups had
 the same shape and got the same policy.
+
+## JSON export and import (2026-11-30)
+
+- The export dropped the player icons although they are stored setup like the
+  names, so a restore on a new device came back with two footballs. The file
+  now carries `playerIcons`; an import restores them only when present, so
+  every older file leaves the current icons alone.
+- The confirm step used to write names and icons before the games; a games
+  write refused by a full storage left the new names on the old games. The
+  games are written first now and nothing else changes when that fails.
+- The export was a `data:` URI on a detached anchor named with the UTC date
+  (`football-h2h-data-YYYY-MM-DD.json`, a day off for an evening export in the
+  Americas). It is the shared helper's Blob download and local-time filename
+  (`assets/js/json-file.js`, root README "JSON import and export").
+- Reading, empty/malformed/other-app refusals and their wording come from the
+  shared helper; the row validation stays in `parseImportPayload`. Pinned by
+  `tests/json-export-import.test.js` (each defect case shown failing against
+  master's `football-h2h.js`) and `tests/browser/suites/json-transfer.mjs`.

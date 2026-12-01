@@ -33,7 +33,7 @@
  * feature rather than the page.
  */
 
-const CACHE_VERSION = '2.7.10';
+const CACHE_VERSION = '2.7.11';
 const PRECACHE = `trip-precache-${CACHE_VERSION}`;
 const RUNTIME = `trip-runtime-${CACHE_VERSION}`;
 
@@ -48,7 +48,7 @@ const ESSENTIAL_URLS = [
   './index.html',
   './css/styles.css?v=72',
   './js/trip-logic.js?v=60',
-  './js/app.js?v=89',
+  './js/app.js?v=90',
   '../../assets/css/main.css',
   // The shared auth modal's stylesheet. index.html links it unconditionally,
   // so without it an offline load paints an unstyled auth card over the app.
@@ -74,6 +74,9 @@ const OPTIONAL_URLS = [
   '../../assets/js/breakpoints.min.js',
   '../../assets/js/util.js',
   '../../assets/js/main.js',
+  // the shared JSON export/import helper: without it Import JSON and every
+  // export are what stops working offline, not the page
+  '../../assets/js/json-file.js',
   // The sync shell. These were the gap between "the timeline works offline"
   // and the page actually loading clean: index.html requests them, the FIRST
   // visit runs uncontrolled (registration lands after the subresource

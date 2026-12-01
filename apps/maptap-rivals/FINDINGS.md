@@ -2046,3 +2046,20 @@ figures. Pinned by the round-order tests in
 (both fail on the position-based parser). No stranger's profile was fetched
 to find this: the evidence is MapTap's public client code and synthetic
 fixtures.
+
+## JSON export and import (2026-11-30)
+
+- The import persisted rivals, the day map, games, name, icon and snapshots
+  one key at a time and its catch said "Nothing was changed" even when a
+  write had already landed (storage full part-way). It snapshots those keys
+  and the in-memory state first and puts both back on any throw.
+- A Football H2H export also has a `games` list; the shared
+  `wrongAppMessage` (by its `players` block) refuses it by name before
+  `sanitizeBackup` reads its rows as games with no scores.
+- Export: `maptap-rivals-YYYY-MM-DD_HH-mm-ss.json` through the shared helper
+  (it was `maptap-rivals-data-<local date>.json` on a detached anchor whose
+  URL was revoked synchronously), marked `app`, with an "Exported to <file>"
+  toast. Native `confirm`/`alert` remain this app's dialogs for import, as
+  for its other confirmations.
+- Pinned by `tests/json-backup.test.js` and
+  `tests/browser/suites/json-transfer.mjs` (the click-through round trip).

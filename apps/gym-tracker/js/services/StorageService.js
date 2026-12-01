@@ -5,6 +5,7 @@
 import { sameId } from '../utils/id-utils.js';
 import { IMPORT_MODES, isPlainObject, mergeImportedData } from '../utils/import-merge.js';
 import { sanitizeImportData } from '../utils/import-sanitize.js';
+import { readableActiveWorkout, hasRecoverableWorkout } from '../utils/active-workout.js';
 
 export class StorageService {
     constructor() {
@@ -361,6 +362,7 @@ export class StorageService {
     // Data Management
     exportAllData() {
         return {
+            app: 'gym-tracker',
             programs: this.getPrograms(),
             sessions: this.getWorkoutSessions(),
             settings: this.getSettings(),
@@ -526,17 +528,43 @@ export class StorageService {
                     programOrder: Array.isArray(payload.programOrder) ? payload.programOrder : before.programOrder,
                     programSort: typeof payload.programSort === 'string' ? payload.programSort : before.programSort,
                 };
-                const wrote = this.writeStores(after);
-                return { ok: wrote, mode, before, after, repairs, storageFull: !wrote };
+                return this.commitImport(mode, before, after, repairs, payload);
             }
 
             const after = mergeImportedData(before, payload);
-            const wrote = this.writeStores(after);
-            return { ok: wrote, mode: IMPORT_MODES.MERGE, before, after, repairs, storageFull: !wrote };
+            return this.commitImport(IMPORT_MODES.MERGE, before, after, repairs, payload);
         } catch (error) {
             console.error('Error importing data:', error);
             return { ok: false, mode, before: null, after: null, repairs: [] };
         }
+    }
+
+    /**
+     * Write an import's result, all or nothing. writeStores goes store by
+     * store, so a write refused part-way (storage full) used to leave the
+     * stores before it imported and the ones after it not, behind a "Failed
+     * to import data" toast. Every store is now put back from `before` when
+     * any write fails.
+     *
+     * A rescue backup (the storage-full banner's download) also carries the
+     * in-progress workout as `activeWorkout`. It is restored so Resume offers
+     * it, but only when this device has no unfinished workout of its own and
+     * the file's sessions do not already hold it as finished: an import never
+     * replaces a live workout and never brings a finished one back.
+     */
+    commitImport(mode, before, after, repairs, payload) {
+        if (!this.writeStores(after)) {
+            this.writeStores(before);
+            return { ok: false, mode, before, after, repairs, storageFull: true };
+        }
+        let restoredWorkout = false;
+        const incoming = payload && payload.activeWorkout;
+        if (incoming && !hasRecoverableWorkout(this.getActiveWorkout())) {
+            const cleaned = readableActiveWorkout(sanitizeImportData({ sessions: [incoming] }).data.sessions?.[0]);
+            const finished = cleaned && (after.sessions || []).some((s) => sameId(s && s.id, cleaned.id));
+            if (cleaned && !finished) restoredWorkout = this.saveActiveWorkout(cleaned) !== false;
+        }
+        return { ok: true, mode, before, after, repairs, storageFull: false, restoredWorkout };
     }
 
     clearAllData() {

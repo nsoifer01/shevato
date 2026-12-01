@@ -2485,3 +2485,13 @@ job limit: after the pause from 14 September (last run 21:46 UTC) to
 1 October, run 36928708099 was cut off, saved its cache on cancel, and the
 next run finished in 3h22m. The site
 kept serving the last good data throughout.
+
+## No JSON file backup (2026-11-30)
+
+Rising Shows deliberately has no JSON export/import (root README, "JSON import
+and export"). Its only user data is two small sets, watched seasons and the
+compare list; sign-in sync carries both across devices, and the compare list
+also travels as a `#compare=` link. It has no settings surface a backup would
+belong in, and adding one for two lists was judged not worth the new UI. The
+Kometa YAML and MDBList exports are catalogue exports, not user data, and are
+unchanged. Reconsider if a signed-out user's watched list needs a backup.

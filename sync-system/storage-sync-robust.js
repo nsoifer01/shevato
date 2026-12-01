@@ -3646,14 +3646,26 @@ export function downloadConflictCopies(ids) {
   const copies = (Array.isArray(ids) ? ids : []).map((id) => syncManager.readConflictCopy(id)).filter(Boolean);
   if (!copies.length || typeof document === 'undefined' || typeof Blob === 'undefined') return false;
   const one = copies.length === 1 && copies[0].value && Array.isArray(copies[0].value.trips) ? copies[0].value : copies;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(one, null, 2)], { type: 'application/json' }));
-  a.download = `shevato-saved-copy-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(a.href);
+  const app = conflictCopyApp(typeof location !== 'undefined' ? location.pathname : '');
+  // Named and downloaded by the shared helper (assets/js/json-file.js). Pages
+  // that do not load it as a script get it on demand: the click is the only
+  // moment it is needed.
+  const write = (jsonFile) => jsonFile.downloadJson(jsonFile.exportFilename(jsonFile.APPS[app] ? app : 'shevato', 'saved-copy'), one);
+  if (globalThis.ShevatoJsonFile) write(globalThis.ShevatoJsonFile);
+  else import('../assets/js/json-file.js').then(() => write(globalThis.ShevatoJsonFile));
   return true;
+}
+
+/**
+ * The app a recovery copy belongs to, for its filename: the `apps/<slug>/`
+ * the page sits under, or "shevato" anywhere else.
+ *
+ * @param {string} pathname location.pathname
+ * @returns {string}
+ */
+export function conflictCopyApp(pathname) {
+  const m = /^\/apps\/([a-z0-9-]+)(?:\/|$)/.exec(String(pathname || ''));
+  return m ? m[1] : 'shevato';
 }
 
 /**

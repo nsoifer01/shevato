@@ -307,7 +307,7 @@ scenario('THE DEFECT: a stale device reconnecting does not undo a 147-item impor
   let body = null;
   try { body = file && JSON.parse(file.text); } catch { /* not JSON */ }
   check('Download the saved copy hands over a .json file of the Trip Planner data with B\'s offline edit in it',
-    !!file && /^shevato-saved-copy-\d{4}-\d{2}-\d{2}\.json$/.test(file.name) && !!body && Array.isArray(body.trips)
+    !!file && /^trip-planner-saved-copy-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(-\d+)?\.json$/.test(file.name) && !!body && Array.isArray(body.trips)
     && JSON.stringify(body).includes('Offline note from B'), file ? file.name : 'no file');
 });
 

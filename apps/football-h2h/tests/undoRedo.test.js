@@ -264,7 +264,7 @@ test('clear all data: empties the undo stack, and undo afterwards changes nothin
     assert.equal(h.ids(), '3');
 });
 
-test('import: empties the undo stack so a foreign delete cannot replay into the imported list', () => {
+test('import: empties the undo stack so a foreign delete cannot replay into the imported list', async () => {
     const h = clearCtx([game(1, 2, 1)]);
     h.ctx.addToHistory({ type: 'add_game', data: game(1, 2, 1) });
     assert.equal(h.undoBtn.title, 'Undo: add game');
@@ -277,6 +277,7 @@ test('import: empties the undo stack so a foreign delete cannot replay into the 
     };
     h.ctx.importData();
     input.onchange({ target: { files: [{ content: JSON.stringify({ games: [{ id: 9, player1Goals: 3, player2Goals: 0, dateTime: '2026-05-09T12:00:00Z' }] }) }] } });
+    await new Promise((resolve) => setImmediate(resolve));
     const confirm = h.modals.find((m) => m.title === 'Import Data?');
     confirm.onConfirm();
     assert.equal(h.ids(), '9');

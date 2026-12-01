@@ -22,6 +22,7 @@ const vm = require('node:vm');
 // MK_JS_DIR lets a test run point at another copy of js/ (used once per fix
 // round to prove a new regression fails against the pre-fix sources).
 const JS_DIR = process.env.MK_JS_DIR || path.join(__dirname, '..', 'js');
+const JSON_FILE_SRC = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'js', 'json-file.js'), 'utf8');
 
 function makeContext(extra = {}) {
   const noopFn = () => null;
@@ -63,7 +64,19 @@ function makeContext(extra = {}) {
   };
   sandbox.window = sandbox.window || {};
   sandbox.window.localStorage = sandbox.localStorage;
-  return vm.createContext(sandbox);
+  const ctx = vm.createContext(sandbox);
+  // The REAL shared JSON export/import helper, as index.html loads it. It
+  // publishes itself on globalThis; this harness's `window` is a separate
+  // object, so it is mirrored there the way a browser's window would see it.
+  vm.runInContext(JSON_FILE_SRC, ctx, { filename: 'json-file.js' });
+  sandbox.window.ShevatoJsonFile = ctx.ShevatoJsonFile;
+  return ctx;
+}
+
+// Lets an import that read its file through the shared helper (a Promise)
+// finish before the test looks at the result.
+function settle() {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 function loadInto(ctx, file) {
@@ -92,4 +105,4 @@ function evalIn(ctx, expression) {
   return vm.runInContext(expression, ctx);
 }
 
-module.exports = { JS_DIR, makeContext, loadInto, freezeDate, evalIn };
+module.exports = { JS_DIR, makeContext, loadInto, freezeDate, evalIn, settle };

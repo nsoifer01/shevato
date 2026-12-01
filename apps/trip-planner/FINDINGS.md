@@ -4556,3 +4556,32 @@ as `auth` only with `API_KEY_INVALID` and as the new `request` class otherwise
 as auth and model). The "My API key" path reads the body too
 (`TripLogic.byokErrorMessage`), so a refused request no longer tells the
 traveller their working key looks invalid.
+
+## JSON export and import (2026-11-30)
+
+- **Re-importing duplicated trips.** Import always pushed new trips, so the
+  same file twice (or a full backup restored onto a device that still had its
+  trips) gave two copies of everything. `tripContentKey` runs both the stored
+  and the incoming trip through `buildImportedTrip` and compares them without
+  the ids and `createdAt` stamps an import regenerates; an identical trip is
+  skipped and counted ("Imported 1 trip (1 already here, skipped)"). A trip
+  that differs at all is still added alongside, never over the stored one.
+  Attachments are local-only and never in a file, so they do not make a
+  re-import look different.
+- **A refused import write is undone.** Import pushed trips and then saved; a
+  refused save left them in memory under the "NOT being saved" banner. All
+  trips land in one save now, and a refused one takes them back out and
+  clears the banner, since storage still holds what it held.
+- Three copies of "download every trip" existed (the menu row, the
+  save-failure banner, the render error card), each writing
+  `trip-planner-backup.json`. All three call `exportAll()` now and get the
+  standard name. Every download (JSON, CSV, ICS, GPX) goes through the shared
+  `downloadText`, which attaches the anchor and revokes the URL a second
+  later; CSV/ICS/GPX keep their `<trip>.<ext>` names.
+- Export trip (JSON) was named `<trip slug>.json` with no app or date. The
+  `app` field is additive: trip-logic's `agendaShapeOf` still reads the
+  export as shape `export`, so pasting an export into the assistant works as
+  before (pinned).
+- Pinned by `tests/json-import-export.test.mjs` (app-harness now carries the
+  helper, a FileReader and download capture) and
+  `tests/browser/suites/json-transfer.mjs`.

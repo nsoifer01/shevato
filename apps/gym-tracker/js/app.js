@@ -1114,7 +1114,9 @@ class GymTrackerApp {
     importData(data, { mode = IMPORT_MODES.MERGE } = {}) {
         const result = storageService.importAllData(data, { mode });
         if (!result || !result.ok) {
-            showToast('Failed to import data', 'error');
+            showToast(result && result.storageFull
+                ? 'Import failed: this device is out of storage space. Nothing was changed.'
+                : 'Import failed. Nothing was changed.', 'error', 5000);
             return false;
         }
 
@@ -1138,6 +1140,9 @@ class GymTrackerApp {
         // "stone" unit or a 1e308-rep set would otherwise look like user data.
         if (Array.isArray(result.repairs) && result.repairs.length) {
             showToast(`Import repaired ${result.repairs.length} issue${result.repairs.length === 1 ? '' : 's'}: ${result.repairs.join('; ')}`, 'info', 9000);
+        }
+        if (result.restoredWorkout) {
+            showToast('The unfinished workout in the file is ready to resume.', 'info', 6000);
         }
         return true;
     }

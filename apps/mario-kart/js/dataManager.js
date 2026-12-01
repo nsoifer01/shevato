@@ -759,8 +759,13 @@ function loadSavedData() {
     }
 }
 
+// The whole log in one JSON file named by the shared convention
+// (assets/js/json-file.js). Exporting reads state and writes nothing: it used
+// to refresh the auto-backup too, which replaced the snapshot Restore would
+// bring back with whatever was on screen at the time of the export.
 function exportData() {
     const data = {
+        app: 'mario-kart',
         races: races,
         playerNames: window.PlayerNameManager ? window.PlayerNameManager.getAll() : playerNames,  // Include player names in export
         playerSymbols: window.PlayerSymbolManager ? window.PlayerSymbolManager.getAllSymbols() : {},  // Include player symbols
@@ -769,38 +774,32 @@ function exportData() {
         actionHistory: typeof actionHistory !== 'undefined' ? actionHistory : []  // Include undo/redo history (was part of the old backup download)
     };
 
-    const dataStr = JSON.stringify(data, null, 2);
-    const dataBlob = new Blob([dataStr], {type: 'application/json'});
-
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(dataBlob);
-    link.download = `mario-kart-data-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    // Refresh the auto-backup too (absorbed from the old Download Backup button)
-    if (typeof autoBackupToLocalStorage === 'function') autoBackupToLocalStorage();
-
-    showMessage('Data exported and auto-backup updated!');
+    const jsonFile = window.ShevatoJsonFile;
+    const filename = jsonFile.downloadJson(jsonFile.exportFilename('mario-kart'), data);
+    showMessage(`Exported ${races.length} race${races.length === 1 ? '' : 's'} to ${filename}`);
 }
 
 function importData(event) {
-    const file = event.target.files[0];
+    const input = event && event.target;
+    const file = input && input.files ? input.files[0] : null;
+    // Reset the input so picking the same file again still fires `change`.
+    if (input) input.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = function(e) {
+    window.ShevatoJsonFile.readJsonFile(file).then((read) => {
+        if (!read.ok) {
+            if (read.reason !== 'cancelled') showMessage(`Import failed: ${read.message}`, true);
+            return;
+        }
         try {
-            let importedData;
-            try {
-                importedData = JSON.parse(e.target.result);
-            } catch (parseError) {
-                showMessage('Import failed: that file is not valid JSON', true);
+            const importedData = read.data;
+            const wrongApp = window.ShevatoJsonFile.wrongAppMessage(importedData, 'mario-kart');
+            if (wrongApp) {
+                showMessage(`Import failed: ${wrongApp}`, true);
                 return;
             }
 
-            if (!importedData || typeof importedData !== 'object' || !Array.isArray(importedData.races)) {
+            if (!Array.isArray(importedData.races)) {
                 showMessage('Import failed: this file has no race list (expected a Mario Kart export)', true);
                 return;
             }
@@ -823,11 +822,7 @@ function importData(event) {
             console.error('Import error:', error);
             showMessage('Import failed: the file could not be read', true);
         }
-    };
-    reader.readAsText(file);
-
-    // Reset the file input
-    event.target.value = '';
+    });
 }
 
 // Import replaces the whole log, so it asks first, as Delete, Clear and

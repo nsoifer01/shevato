@@ -6,6 +6,7 @@ import {
     showToast,
     downloadJSON,
     downloadText,
+    exportFilename,
     buildSetsCsv,
     showConfirmModal,
 } from '../utils/helpers.js';
@@ -707,10 +708,8 @@ class SettingsView {
     }
 
     exportData() {
-        const data = this.app.exportData();
-        const filename = `gym-tracker-data-${new Date().toISOString().split('T')[0]}.json`;
-        downloadJSON(data, filename);
-        showToast('Data exported successfully', 'success');
+        const filename = downloadJSON(this.app.exportData(), exportFilename());
+        showToast(`Exported to ${filename}`, 'success');
     }
 
     /**
@@ -791,8 +790,7 @@ class SettingsView {
      */
     downloadRollbackBackup() {
         try {
-            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-            downloadJSON(this.app.exportData(), `gym-tracker-rollback-${stamp}.json`);
+            downloadJSON(this.app.exportData(), exportFilename('rollback'));
             showToast('Rollback backup downloaded', 'info', 4000);
         } catch (error) {
             console.error('Could not write the rollback backup:', error);
@@ -802,19 +800,31 @@ class SettingsView {
     }
 
     importData(file) {
-        if (!file) return;
+        // Reset the input first so picking the same file again still fires
+        // `change`, whatever happens below.
+        const input = document.getElementById('import-file-input');
+        if (input) input.value = '';
+        if (!file) return Promise.resolve();
 
-        const reader = new FileReader();
-        reader.onload = async (e) => {
+        const jsonFile = globalThis.ShevatoJsonFile;
+        return jsonFile.readJsonFile(file).then(async (read) => {
+            if (!read.ok) {
+                if (read.reason !== 'cancelled') showToast(read.message, 'error', 5000);
+                return;
+            }
+            const data = read.data;
+            const wrongApp = jsonFile.wrongAppMessage(data, 'gym-tracker');
+            if (wrongApp) {
+                showToast(wrongApp, 'error', 5000);
+                return;
+            }
+            const validationError = validateImportData(data);
+            if (validationError) {
+                showToast(`${validationError}. Nothing was changed.`, 'error', 5000);
+                return;
+            }
+
             try {
-                const data = JSON.parse(e.target.result);
-                const validationError = validateImportData(data);
-
-                if (validationError) {
-                    showToast(validationError, 'error');
-                    return;
-                }
-
                 const mode = await this.askImportMode(data);
                 if (!mode) return;
 
@@ -837,15 +847,10 @@ class SettingsView {
 
                 this.app.importData(data, { mode });
             } catch (error) {
-                showToast('Invalid JSON file', 'error');
+                showToast('Import failed. Nothing was changed.', 'error', 5000);
                 console.error('Import error:', error);
             }
-        };
-
-        reader.readAsText(file);
-
-        // Reset file input
-        document.getElementById('import-file-input').value = '';
+        });
     }
 }
 

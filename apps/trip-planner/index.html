@@ -135,7 +135,7 @@
                located two places, because its coordinates come from that
                view's cache and nothing here geocodes (see syncGpxMenuRow) -->
           <button data-act="export-gpx">⬇️ Export route (GPX)</button>
-          <button data-act="export-all">⬇️ Backup all trips</button>
+          <button data-act="export-all">⬇️ Export all trips (JSON)</button>
           <!-- the itinerary a person can read, not a file: the same text the
                day cards copy, for the whole trip. Read-only, so it stays live
                on a shared trip like the other export rows (SHARED_MENU_ACTS) -->
@@ -1002,8 +1002,9 @@
     }
   </script>
 
+  <script src="../../assets/js/json-file.js"></script>
   <script src="js/trip-logic.js?v=60"></script>
-  <script src="js/app.js?v=89"></script>
+  <script src="js/app.js?v=90"></script>
   <script src="/assets/js/back-to-top.js" defer></script>
 </body>
 </html>
