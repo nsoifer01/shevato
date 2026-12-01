@@ -2271,15 +2271,26 @@ reason and offers only sendable ones (`createPlacesQueue().isDeferred`). And a
 consent: a card's check made the itinerary row read "No rating yet" unasked.
 `rowRatingState` and `paintRatingSlot` now treat it as a rating answer.
 
-**An open, pre-existing hazard seen in the owner's real export (2026-11-30),
-not changed here.** The export carried a 103-character `costNote` ("...to cancel
-the QWERTY Jan 18 leg only"). `repairItemFields` (2026-08-22) caps `costNote`
-at 80 on EVERY load and writes the repair back, so one boot stores "...to cancel
-the" with no notice; reproduced on master and on this branch. How a 103-character
-note reached storage was not established (the form, the importer and the
-assistant all cap at 80). `details` solved the same problem with split
-storage (`detailsOverflow`), so older clients never cut it; `costNote` has no
-such path.
+**Short text fields never lose their overflow (fixed after #703).** The owner's
+real export carried a 103-character `costNote` ("...to cancel the QWERTY Jan 18
+leg only"). `repairItemFields` (2026-08-22) capped `costNote` at 80 on EVERY
+load and wrote the repair back, so one boot stored "...to cancel the" with no
+notice, and the JSON file import and share links (`sanitizeItem`) sliced the
+same four fields silently too. How a 103-character note reached storage was not
+established (the form, the importer and the assistant all cap at 80).
+
+The category is fixed, not the field: for `title` (120), `location` (80),
+`costNote` (80) and `confirmation` (40) (`TEXT_KEPT_WHOLE`), `keepWholeText`
+keeps a shortened copy ending in an ellipsis and appends the WHOLE original to
+`details` as "<Field> in full: ...". It runs in repair (every load and every
+remote delivery) and in `sanitizeItem` (file import, share link, pasted
+agenda). Chosen over a `detailsOverflow`-style split for `costNote` because it
+changes no storage format and no cap: `details` is already protected from
+older app copies by that split, and once moved the field is within its cap, so
+a later load writes nothing. A pasted agenda now lists such a field as a note,
+not as "would be lost" with an approval. An older copy that loads the
+over-long value BEFORE any new copy has repaired it still cuts it; that code
+is already running and cannot be changed.
 
 ## The 2026-09-06 round: identity without position is still a guess
 
