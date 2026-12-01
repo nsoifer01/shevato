@@ -4174,6 +4174,11 @@ const TripLogic = (() => {
   // The same caps the item form, sanitizeItem and repairItemFields apply.
   // `details` was 500 until 2026-11-29 and is now DETAILS_MAX (5,000).
   const AGENDA_TEXT_CAPS = { title: 120, location: 80, costNote: 80, details: DETAILS_MAX, mapsQuery: 200, confirmation: 40 };
+  // The short text fields whose overflow is never thrown away: a longer value
+  // keeps a shortened copy in the field and the whole text moves into
+  // `details` (app.js keepWholeText: on every load, file import, share link
+  // and pasted agenda alike).
+  const TEXT_KEPT_WHOLE = { title: 120, location: 80, costNote: 80, confirmation: 40 };
   // Types whose existing entries a "Replace unbooked agenda" import may remove.
   const AGENDA_REPLACEABLE_TYPES = ['activity', 'local', 'note'];
   const AGENDA_REPLACEABLE_STATUSES = ['to-book', 'decide'];
@@ -4585,7 +4590,9 @@ const TripLogic = (() => {
     // Measured after the trusted/AI pass, which can move text into details.
     for (const [k, cap] of Object.entries(AGENDA_TEXT_CAPS)) {
       if (typeof raw[k] === 'string' && raw[k].length > cap) {
-        shortened.push({ field: k, cap, length: raw[k].length, lost: raw[k].slice(cap) });
+        // nothing is lost for these: said, and needs no approval
+        if (own(TEXT_KEPT_WHOLE, k)) notes.push(`${k} is ${raw[k].length} characters, longer than the ${cap} the field shows, so the field keeps a shortened copy and the whole text goes into details`);
+        else shortened.push({ field: k, cap, length: raw[k].length, lost: raw[k].slice(cap) });
       }
     }
 
@@ -12235,7 +12242,7 @@ const TripLogic = (() => {
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, validateAgendaItem, planAgendaImport,
     assistImportFormat, assistImportFields, ASSIST_IMPORT_EXAMPLE,
     sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
-    AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_AI_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, DETAILS_MAX,
+    AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_AI_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, TEXT_KEPT_WHOLE, DETAILS_MAX,
     packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
     textHash,
     fitAssistContext, ASSIST_DETAILS_BUDGET, ASSIST_TRUNCATED_NOTE,
