@@ -26,6 +26,7 @@ const vm = require('node:vm');
 const JS_DIR = path.join(__dirname, '..', 'js');
 const ESCAPE_HTML_PATH = path.join(__dirname, '..', '..', '..', 'assets', 'js', 'escape-html.js');
 const PAGINATION_PATH = path.join(__dirname, '..', '..', '..', 'assets', 'js', 'pagination.js');
+const JSON_FILE_PATH = path.join(__dirname, '..', '..', '..', 'assets', 'js', 'json-file.js');
 
 // Minimal element stub: enough surface for the getters/setters the app code
 // touches (value, textContent, innerHTML, style, classList, appendChild).
@@ -121,6 +122,11 @@ function makeContext({ elements = {}, selectors = {}, readyState = 'loading', ..
     // modal layer before 2026-08-23.
     if (!('escapeHtml' in extra)) {
         vm.runInContext(fs.readFileSync(ESCAPE_HTML_PATH, 'utf8'), ctx, { filename: 'escape-html.js' });
+    }
+    // The REAL shared JSON export/import helper (assets/js/json-file.js),
+    // loaded exactly as index.html loads it, for the same reason.
+    if (!('ShevatoJsonFile' in extra)) {
+        vm.runInContext(fs.readFileSync(JSON_FILE_PATH, 'utf8'), ctx, { filename: 'json-file.js' });
     }
     ctx.__elements = elements;
     ctx.__selectors = selectors;

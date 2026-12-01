@@ -195,13 +195,13 @@
                     <span class="action-text">Session Summary</span>
                 </button>
                 <div class="action-buttons" id="sidebar-action-buttons">
-                    <button class="sidebar-action-btn export-btn" onclick="exportData()" aria-label="Export data">
-                        <span class="action-icon">📤</span>
-                        <span class="action-text">Export</span>
+                    <button class="sidebar-action-btn export-btn" onclick="exportData()" title="Download every game, both player names and icons as a JSON file">
+                        <span class="action-icon" aria-hidden="true">📤</span>
+                        <span class="action-text">Export JSON</span>
                     </button>
-                    <button class="sidebar-action-btn import-btn" onclick="importData()" aria-label="Import data">
-                        <span class="action-icon">📥</span>
-                        <span class="action-text">Import</span>
+                    <button class="sidebar-action-btn import-btn" onclick="importData()" title="Restore from a Football H2H JSON file. It replaces your games, player names and icons, after asking">
+                        <span class="action-icon" aria-hidden="true">📥</span>
+                        <span class="action-text">Import JSON</span>
                     </button>
                 </div>
             </div>
@@ -514,6 +514,7 @@
     <script src="../../assets/js/passive-events-fix.js"></script>
     <script src="../../assets/js/sync-status.js"></script>
     <script src="../../assets/js/escape-html.js"></script>
+    <script src="../../assets/js/json-file.js"></script>
     <script src="../../sync-system/tab-sync.js"></script>
     <script src="../../assets/js/jquery.min.js"></script>
     <script src="../../assets/js/global-icons.js"></script>

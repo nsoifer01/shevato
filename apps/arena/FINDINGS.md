@@ -1489,3 +1489,13 @@ asking for one by label finds nothing). Read the peak through an
 gain 0.01 measured peak 0.01001 without `--mute-audio`, 0.00000 with it (its
 context running and its clock advancing), and 0.01001 again without it; the
 recorder read 0.00000 with no player at all.
+
+## No JSON file backup (2026-11-30)
+
+Arena is one of three apps without the site's JSON export/import (root README,
+"JSON import and export"; FPL Planner and Rising Shows are the others),
+deliberately. Its data lives in the signed-in account's
+Firestore profile, not in this browser, so there is nothing local to lose; and
+its one user-authored item, the custom trivia pack, is entered as pasted JSON
+and shown back as JSON in the same box after saving, so it already copies out
+and back in. Reconsider if Arena gains user data that lives only on a device.

@@ -24,7 +24,12 @@ process.env.TZ = 'UTC';
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { buildMethods, loadSource } from './helpers/source-extract.mjs';
+
+// The real filename helper (assets/js/json-file.js), as index.html loads it.
+createRequire(import.meta.url)('../../../assets/js/json-file.js');
+const { exportFilename } = await import('../js/utils/helpers.js');
 
 const src = loadSource('js/views/workout-view.js');
 
@@ -117,6 +122,7 @@ function bannerView(host) {
     const methods = buildMethods(src, ['setWorkoutStorageFailed', 'downloadWorkoutRescueBackup'], {
         document: { getElementById: (id) => (id === 'workout-storage-banner' ? host : null) },
         downloadJSON: (data, filename) => { downloads.push({ data, filename }); },
+        exportFilename,
         showToast: (text) => { toasts.push(text); },
     }, 'workout-view.js');
     const view = Object.create(methods);
@@ -161,7 +167,7 @@ test('the rescue backup carries the in-progress workout, not just what was saved
 
     assert.equal(downloads.length, 1);
     const { data, filename } = downloads[0];
-    assert.match(filename, /^gym-tracker-backup-.*\.json$/);
+    assert.match(filename, /^gym-tracker-rescue-backup-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(-\d+)?\.json$/);
     assert.deepEqual(data.programs, [{ id: 7 }], 'the ordinary export is included');
     assert.deepEqual(data.activeWorkout, { id: 42, exercises: [{ exerciseId: 3 }] },
         'and so is the workout that could not be written');

@@ -1927,3 +1927,35 @@ undercounted west of UTC. Both now use the local-date helpers. Pinned in
   year, so it reads the same on any day of the week. The seed is 144 sessions
   across 48 weeks, which is also what makes the year heatmap underneath look
   like a training history rather than four stray squares.
+
+## JSON export and import (2026-11-30)
+
+- **The shared helper is a classic script here, never an import.**
+  `assets/js/json-file.js` is loaded by a `<script>` tag in index.html and
+  read off `globalThis` by `utils/helpers.js` at call time. A static `import`
+  would put a file outside this app's precache into the module graph that
+  boots the app, and one offline miss there stops the WHOLE app, not just
+  export. It is precached anyway (`sw.js`, CACHE_VERSION 1.17.0).
+- **A failed import write is rolled back.** `writeStores` writes store by
+  store, so a write refused part-way (storage full) used to leave the stores
+  before it imported and the rest not, behind "Failed to import data".
+  `StorageService.commitImport` now restores every key the import can write
+  to the exact stored string (or removes it when it was absent) when any
+  write fails, and the toast says nothing was changed. Restoring from the
+  parsed `before` snapshot was not enough: `writeStores` skips null values,
+  so keys this device never had (goals, warm-up, program order and sort)
+  kept the file's values (found by the independent audit, 2026-11-30).
+  Only keys whose text changed are written back: every write goes through
+  the sync layer, and removing an untouched absent key would queue a remote
+  delete marker for nothing.
+- **The rescue backup's workout is restorable.** The storage-full banner's
+  file carries `activeWorkout`, which import used to ignore, so the one thing
+  the rescue was for could not come back. It is restored (sanitised like a
+  session, then `readableActiveWorkout`) only when this device has no
+  recoverable workout and the file's sessions do not already hold it as
+  finished; the user is told it is ready to resume.
+- Filenames moved from UTC dates (`gym-tracker-data-YYYY-MM-DD`,
+  `gym-tracker-rollback-<ISO>`, `gym-tracker-backup-<ISO>`) to the shared
+  local-time convention. The CSV keeps `gym-tracker-sets-YYYY-MM-DD.csv`.
+- Pinned by `tests/json-export-import.test.mjs` (each defect case shown
+  failing against master) and `tests/browser/suites/json-transfer.mjs`.

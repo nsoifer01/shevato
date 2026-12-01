@@ -34,7 +34,7 @@ function appCtx(extra = {}) {
 
 // --- migrateGameDates ---------------------------------------------------
 
-test('migrateGameDates: games that already carry a dateTime are left alone', () => {
+test('migrateGameDates: games that already carry a dateTime are left alone', async () => {
     const ctx = appCtx();
     const games = [
         { id: 1, dateTime: '2024-01-01T10:00:00.000Z' },
@@ -45,12 +45,12 @@ test('migrateGameDates: games that already carry a dateTime are left alone', () 
     assert.ok(!('lastModified' in games[0]));
 });
 
-test('migrateGameDates: an empty list needs no migration', () => {
+test('migrateGameDates: an empty list needs no migration', async () => {
     const ctx = appCtx();
     assert.equal(ctx.migrateGameDates([]), false);
 });
 
-test('migrateGameDates: undated games are spread backwards, oldest first', () => {
+test('migrateGameDates: undated games are spread backwards, oldest first', async () => {
     const ctx = appCtx();
     const games = [{ id: 1 }, { id: 2 }, { id: 3 }];
     assert.equal(ctx.migrateGameDates(games), true);
@@ -64,7 +64,7 @@ test('migrateGameDates: undated games are spread backwards, oldest first', () =>
     assert.equal(games[0].lastModified, NOW);
 });
 
-test('migrateGameDates: only the undated entries are touched', () => {
+test('migrateGameDates: only the undated entries are touched', async () => {
     const ctx = appCtx();
     const games = [
         { id: 1 },
@@ -81,7 +81,7 @@ test('migrateGameDates: only the undated entries are touched', () => {
     assert.equal(games[2].dateTime, '2026-08-14T12:00:00.000Z');
 });
 
-test('loadGames: a legacy saved list is migrated and written back once', () => {
+test('loadGames: a legacy saved list is migrated and written back once', async () => {
     const ctx = appCtx();
     ctx.localStorage.setItem('footballH2HGames', JSON.stringify([
         { id: 1, player1Goals: 2, player2Goals: 1 },
@@ -98,7 +98,7 @@ test('loadGames: a legacy saved list is migrated and written back once', () => {
     assert.equal(ctx.window.games.length, 2);
 });
 
-test('loadGames: no saved key leaves an empty list, writes nothing', () => {
+test('loadGames: no saved key leaves an empty list, writes nothing', async () => {
     const ctx = appCtx();
     ctx.loadGames();
     assert.equal(runIn(ctx, 'games.length'), 0);
@@ -134,10 +134,13 @@ function importCtx(existingGames = []) {
     return {
         ctx,
         modals,
-        open: (text) => {
+        // The shared reader (assets/js/json-file.js) resolves a Promise, so
+        // the import continues a turn after the file is read.
+        open: async (text) => {
             input.click = () => input.onchange({ target: { files: [{ content: text }] } });
             ctx.importData();
             input.click();
+            await new Promise((resolve) => setImmediate(resolve));
         },
         confirm: () => modals.confirm.onConfirm(),
         games: () => JSON.parse(runIn(ctx, 'JSON.stringify(games)')),
@@ -154,21 +157,21 @@ const VALID_EXPORT = JSON.stringify({
     exportDate: '2026-02-03T10:00:00.000Z',
 });
 
-test('import: nothing is applied until the confirmation is accepted', () => {
+test('import: nothing is applied until the confirmation is accepted', async () => {
     const h = importCtx([{ id: 1, player1Goals: 5, player2Goals: 5, dateTime: NOW }]);
-    h.open(VALID_EXPORT);
+    await h.open(VALID_EXPORT);
     assert.ok(h.modals.confirm, 'a confirmation modal should be raised');
     assert.equal(h.games().length, 1, 'the current list must survive until confirm');
     assert.equal(storedGames(h.ctx).length, 1);
     assert.equal(h.modals.success, null);
 });
 
-test('import: confirming REPLACES the games list and persists it', () => {
+test('import: confirming REPLACES the games list and persists it', async () => {
     const h = importCtx([
         { id: 1, player1Goals: 5, player2Goals: 5, dateTime: NOW },
         { id: 2, player1Goals: 0, player2Goals: 1, dateTime: NOW },
     ]);
-    h.open(VALID_EXPORT);
+    await h.open(VALID_EXPORT);
     h.confirm();
 
     const stored = storedGames(h.ctx);
@@ -179,9 +182,9 @@ test('import: confirming REPLACES the games list and persists it', () => {
     assert.ok(h.modals.success.message.includes('2 games'));
 });
 
-test('import: player names come across and are saved', () => {
+test('import: player names come across and are saved', async () => {
     const h = importCtx([]);
-    h.open(VALID_EXPORT);
+    await h.open(VALID_EXPORT);
     assert.ok(h.modals.confirm.message.includes('Alex'), 'the rename is disclosed up front');
     h.confirm();
     assert.deepEqual(h.players(), { player1: 'Alex', player2: 'Sam' });
@@ -189,16 +192,16 @@ test('import: player names come across and are saved', () => {
     assert.equal(h.ctx.window.player2Name, 'Sam');
 });
 
-test('import: an export without a players block keeps the default names', () => {
+test('import: an export without a players block keeps the default names', async () => {
     const h = importCtx([]);
-    h.open(JSON.stringify({ games: [{ id: 1, player1Goals: 1, player2Goals: 0, dateTime: NOW }] }));
+    await h.open(JSON.stringify({ games: [{ id: 1, player1Goals: 1, player2Goals: 0, dateTime: NOW }] }));
     h.confirm();
     assert.deepEqual(h.players(), { player1: 'Player 1', player2: 'Player 2' });
 });
 
-test('import: undated games in the file are migrated on the way in', () => {
+test('import: undated games in the file are migrated on the way in', async () => {
     const h = importCtx([]);
-    h.open(JSON.stringify({
+    await h.open(JSON.stringify({
         games: [
             { id: 1, player1Goals: 2, player2Goals: 0 },
             { id: 2, player1Goals: 1, player2Goals: 1, penaltyWinner: 1 },
@@ -214,48 +217,49 @@ test('import: undated games in the file are migrated on the way in', () => {
 // accepted and clears the list". A file with zero usable games replaced the
 // user's whole list (and reset the names) behind a confirm that merely
 // mentioned "0 games"; the audit called for a guard, so it is now refused.
-test('import: a file with no usable games is refused and nothing changes', () => {
+test('import: a file with no usable games is refused and nothing changes', async () => {
     const h = importCtx([{ id: 1, player1Goals: 1, player2Goals: 0, dateTime: NOW }]);
-    h.open(JSON.stringify({ games: [] }));
+    await h.open(JSON.stringify({ games: [] }));
     assert.equal(h.modals.confirm, null, 'no confirmation for an empty import');
     assert.ok(h.modals.error && h.modals.error.title.includes('Nothing to Import'));
     assert.deepEqual(storedGames(h.ctx).map((g) => g.id), [1]);
 
     const allBad = importCtx([{ id: 1, player1Goals: 1, player2Goals: 0, dateTime: NOW }]);
-    allBad.open(JSON.stringify({ games: [{ id: 9, note: 'no scores' }, { id: 10, player1Goals: -1, player2Goals: 0 }] }));
+    await allBad.open(JSON.stringify({ games: [{ id: 9, note: 'no scores' }, { id: 10, player1Goals: -1, player2Goals: 0 }] }));
     assert.equal(allBad.modals.confirm, null);
     assert.ok(allBad.modals.error.message.includes('2 rows'), allBad.modals.error.message);
     assert.deepEqual(storedGames(allBad.ctx).map((g) => g.id), [1]);
 });
 
-test('import: cancelling leaves the current data untouched', () => {
+test('import: cancelling leaves the current data untouched', async () => {
     const existing = [{ id: 1, player1Goals: 5, player2Goals: 5, dateTime: NOW }];
     const h = importCtx(existing);
-    h.open(VALID_EXPORT);
+    await h.open(VALID_EXPORT);
     h.modals.confirm.onCancel();
     assert.deepEqual(storedGames(h.ctx).map((g) => g.id), [1]);
     assert.equal(h.modals.success, null);
 });
 
-test('import: unparseable JSON errors out before any confirmation', () => {
+test('import: unparseable JSON errors out before any confirmation', async () => {
     const h = importCtx([{ id: 1, player1Goals: 1, player2Goals: 0, dateTime: NOW }]);
-    h.open('{ not json');
+    await h.open('{ not json');
     assert.equal(h.modals.confirm, null);
-    assert.ok(h.modals.error.title.includes('Import Error'));
+    assert.ok(h.modals.error.title.includes('Import Failed'));
+    assert.ok(h.modals.error.message.includes('not valid JSON'), h.modals.error.message);
     assert.deepEqual(storedGames(h.ctx).map((g) => g.id), [1]);
 });
 
-test('import: a payload with no games array is refused', () => {
+test('import: a payload with no games array is refused', async () => {
     const h = importCtx([{ id: 1, player1Goals: 1, player2Goals: 0, dateTime: NOW }]);
-    h.open(JSON.stringify({ players: { player1: 'A', player2: 'B' } }));
+    await h.open(JSON.stringify({ players: { player1: 'A', player2: 'B' } }));
     assert.equal(h.modals.confirm, null);
     assert.ok(h.modals.error.title.includes('Import Failed'));
     assert.deepEqual(storedGames(h.ctx).map((g) => g.id), [1]);
 });
 
-test('import: malformed rows are dropped, disclosed up front, and never stored', () => {
+test('import: malformed rows are dropped, disclosed up front, and never stored', async () => {
     const h = importCtx([]);
-    h.open(JSON.stringify({
+    await h.open(JSON.stringify({
         games: [
             { id: 1, player1Goals: 2, player2Goals: 1, dateTime: NOW },
             { id: 2, dateTime: NOW, note: 'no scores at all' },
@@ -273,9 +277,9 @@ test('import: malformed rows are dropped, disclosed up front, and never stored',
     assert.equal(stored[0].id, 1);
 });
 
-test('import: a legacy string penaltyWinner is normalized to a number on the way in', () => {
+test('import: a legacy string penaltyWinner is normalized to a number on the way in', async () => {
     const h = importCtx([]);
-    h.open(JSON.stringify({
+    await h.open(JSON.stringify({
         games: [{ id: 1, player1Goals: 1, player2Goals: 1, penaltyWinner: '2', dateTime: NOW }],
     }));
     h.confirm();
@@ -286,7 +290,7 @@ test('import: a legacy string penaltyWinner is normalized to a number on the way
 
 // --- migratePenaltyWinners (load-path normalization) ---------------------
 
-test('migratePenaltyWinners: string "1" / "2" become numbers, everything else is untouched', () => {
+test('migratePenaltyWinners: string "1" / "2" become numbers, everything else is untouched', async () => {
     const ctx = appCtx();
     const games = [
         { id: 1, penaltyWinner: '1' },
@@ -300,13 +304,13 @@ test('migratePenaltyWinners: string "1" / "2" become numbers, everything else is
     assert.deepEqual(games.map((g) => g.penaltyWinner), [1, 2, 1, 'draw', null, undefined]);
 });
 
-test('migratePenaltyWinners: reports false when nothing needed rewriting', () => {
+test('migratePenaltyWinners: reports false when nothing needed rewriting', async () => {
     const ctx = appCtx();
     const games = [{ id: 1, penaltyWinner: 2 }, { id: 2, penaltyWinner: null }];
     assert.equal(ctx.migratePenaltyWinners(games), false);
 });
 
-test('loadGames: a stored legacy string penaltyWinner is normalized and written back', () => {
+test('loadGames: a stored legacy string penaltyWinner is normalized and written back', async () => {
     const ctx = appCtx();
     ctx.localStorage.setItem('footballH2HGames', JSON.stringify([
         { id: 1, player1Goals: 1, player2Goals: 1, penaltyWinner: '1', dateTime: '2026-01-01T00:00:00.000Z' },
@@ -332,9 +336,9 @@ const LEGACY_EXPORT = JSON.stringify({
     ],
 });
 
-test('import: an older-shape export (no ids / players / gameNumbers) imports with ids and numbers assigned', () => {
+test('import: an older-shape export (no ids / players / gameNumbers) imports with ids and numbers assigned', async () => {
     const h = importCtx([]);
-    h.open(LEGACY_EXPORT);
+    await h.open(LEGACY_EXPORT);
     h.confirm();
     const stored = storedGames(h.ctx);
     assert.equal(stored.length, 3);
@@ -347,9 +351,9 @@ test('import: an older-shape export (no ids / players / gameNumbers) imports wit
     assert.deepEqual(h.players(), { player1: 'Player 1', player2: 'Player 2' });
 });
 
-test('import: repaired dates and repeated ids are disclosed in the confirmation', () => {
+test('import: repaired dates and repeated ids are disclosed in the confirmation', async () => {
     const h = importCtx([]);
-    h.open(JSON.stringify({ games: [
+    await h.open(JSON.stringify({ games: [
         { id: 1, player1Goals: 1, player2Goals: 0, dateTime: 'garbage' },
         { id: 1, player1Goals: 2, player2Goals: 0, dateTime: NOW },
     ] }));
@@ -366,7 +370,7 @@ function deleteCtx() {
     return { ctx, modals };
 }
 
-test('delete: on an id-less stored list, loadGames heals ids and deleting one row removes exactly that row', () => {
+test('delete: on an id-less stored list, loadGames heals ids and deleting one row removes exactly that row', async () => {
     const { ctx, modals } = deleteCtx();
     ctx.localStorage.setItem('footballH2HGames', JSON.stringify([
         { player1Goals: 1, player2Goals: 0, dateTime: '2026-08-01T10:00:00.000Z' },
@@ -387,7 +391,7 @@ test('delete: on an id-less stored list, loadGames heals ids and deleting one ro
     assert.deepEqual(storedGames(ctx).map((g) => `${g.player1Goals}-${g.player2Goals}`), ['1-0', '0-1']);
 });
 
-test('delete / edit: an undefined id never matches a row (the mass-delete regression)', () => {
+test('delete / edit: an undefined id never matches a row (the mass-delete regression)', async () => {
     const { ctx, modals } = deleteCtx();
     // Rows with no id can still arrive in memory from another device via
     // sync; the UI must not act on `undefined`.
@@ -403,7 +407,7 @@ test('delete / edit: an undefined id never matches a row (the mass-delete regres
 
 // --- corrupted storage -----------------------------------------------------
 
-test('loadGames: corrupted JSON is reported, never thrown, and the blob is not overwritten', () => {
+test('loadGames: corrupted JSON is reported, never thrown, and the blob is not overwritten', async () => {
     const ctx = appCtx();
     ctx.localStorage.setItem('footballH2HGames', '{not json');
     assert.doesNotThrow(() => ctx.loadGames());
@@ -424,7 +428,7 @@ test('loadGames: corrupted JSON is reported, never thrown, and the blob is not o
     assert.ok(p.textContent.includes('could not be read'), p.textContent);
 });
 
-test('loadGames: a non-array blob is treated the same as corrupted JSON', () => {
+test('loadGames: a non-array blob is treated the same as corrupted JSON', async () => {
     const ctx = appCtx();
     ctx.localStorage.setItem('footballH2HGames', '{"a":1}');
     assert.doesNotThrow(() => ctx.loadGames());
@@ -432,7 +436,7 @@ test('loadGames: a non-array blob is treated the same as corrupted JSON', () => 
     assert.equal(ctx.localStorage.getItem('footballH2HGames'), '{"a":1}');
 });
 
-test('loadGames: corrupted player names / icons fall back to defaults without throwing', () => {
+test('loadGames: corrupted player names / icons fall back to defaults without throwing', async () => {
     const ctx = appCtx();
     ctx.localStorage.setItem('footballH2HPlayers', 'null');
     ctx.localStorage.setItem('footballH2HPlayerIcons', '[]');
@@ -441,7 +445,7 @@ test('loadGames: corrupted player names / icons fall back to defaults without th
     assert.deepEqual(JSON.parse(runIn(ctx, 'JSON.stringify(playerIcons)')), { player1: '⚽', player2: '⚽' });
 });
 
-test('clear all data: replaces an unreadable blob (the one deliberate overwrite)', () => {
+test('clear all data: replaces an unreadable blob (the one deliberate overwrite)', async () => {
     let confirm = null;
     const ctx = appCtx({ createConfirmationModal: (opts) => { confirm = opts; }, createSuccessModal: () => {} });
     ctx.localStorage.setItem('footballH2HGames', '{not json');

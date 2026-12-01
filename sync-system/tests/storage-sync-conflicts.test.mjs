@@ -940,6 +940,60 @@ test('REAL CONFLICT: recovery copies are reachable through the public API', asyn
   assert.equal(mod.readConflictCopy('shevato:sync-conflict:not-a-real-id'), null);
 });
 
+test('REAL CONFLICT: "Download the saved copy" names the file by the app and the shared convention', async (t) => {
+  const h = await startClient(t, ['name']);
+  const [k] = h.keys;
+  localStorage.setItem(k, 'original');
+  t.mock.timers.tick(500);
+  await settle();
+  await h.commitAndEcho();
+  localStorage.setItem(k, 'mine');
+  await settle();
+  h.peerWrite('name', 'theirs', 5);
+  h.deliver();
+  await settle();
+  const [listed] = mod.listConflictCopies().filter((c) => c.key === k);
+  assert.ok(listed);
+
+  const { createRequire } = await import('node:module');
+  createRequire(import.meta.url)('../../assets/js/json-file.js');
+  const { resolveObjectURL } = await import('node:buffer');
+  const downloads = [];
+  const body = { children: [], appendChild(el) { this.children.push(el); } };
+  const saved = { createElement: document.createElement, body: document.body, location: globalThis.location };
+  document.createElement = () => {
+    const a = { style: {}, click() { downloads.push({ filename: a.download, href: a.href }); }, remove() {} };
+    return a;
+  };
+  document.body = body;
+  try {
+    for (const [pathname, prefix] of [['/apps/trip-planner/', 'trip-planner'], ['/apps/rising-shows/shows/x/', 'rising-shows'], ['/apps/not-an-app/', 'shevato'], ['/about', 'shevato']]) {
+      globalThis.location = { pathname };
+      assert.equal(mod.downloadConflictCopies([listed.id]), true);
+      const last = downloads.at(-1);
+      assert.match(last.filename, new RegExp(`^${prefix}-saved-copy-\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2}(-\\d+)?\\.json$`), last.filename);
+      const body = JSON.parse(await resolveObjectURL(last.href).text());
+      assert.equal(body[0].key, k);
+    }
+    assert.equal(mod.downloadConflictCopies(['shevato:sync-conflict:not-a-real-id']), false, 'nothing to offer, no file');
+  } finally {
+    document.createElement = saved.createElement;
+    document.body = saved.body;
+    globalThis.location = saved.location;
+  }
+});
+
+test('conflictCopyApp: the apps/<slug>/ segment, or "shevato" anywhere else', () => {
+  assert.equal(mod.conflictCopyApp('/apps/gym-tracker/'), 'gym-tracker');
+  assert.equal(mod.conflictCopyApp('/apps/gym-tracker'), 'gym-tracker');
+  assert.equal(mod.conflictCopyApp('/apps/fpl-planner/index.html'), 'fpl-planner');
+  assert.equal(mod.conflictCopyApp('/apps/'), 'shevato');
+  assert.equal(mod.conflictCopyApp('/'), 'shevato');
+  assert.equal(mod.conflictCopyApp(''), 'shevato');
+  assert.equal(mod.conflictCopyApp(undefined), 'shevato');
+  assert.equal(mod.conflictCopyApp('/x/apps/mario-kart/'), 'shevato');
+});
+
 /* =========================================================================
  * 7. Derived values
  * ====================================================================== */
