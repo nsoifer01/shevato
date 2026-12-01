@@ -8496,6 +8496,7 @@
   // be rebuilt afterwards; only entries the app can read are written.
   function backupPayload() {
     return {
+      app: 'maptap-rivals',
       version: 1,
       exportedAt: new Date().toISOString(),
       me: state.me,
@@ -8517,14 +8518,12 @@
     return { added: merge.added, already: merge.already, invalid: merge.invalid };
   }
 
+  // Named and downloaded by the shared helper (assets/js/json-file.js).
+  // Exporting reads state and changes none of it.
   function exportData() {
-    const blob = new Blob([JSON.stringify(backupPayload(), null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `maptap-rivals-data-${todayISO()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const jsonFile = window.ShevatoJsonFile;
+    const filename = jsonFile.downloadJson(jsonFile.exportFilename('maptap-rivals'), backupPayload());
+    showToast(`Exported to ${filename}`, { duration: 4000 });
   }
 
   // Every row is validated and rebuilt by sanitizeBackup (stats.js) BEFORE
@@ -8533,16 +8532,18 @@
   // 2026-08-22 a null row or a dateless game was persisted as-is and threw on
   // the next render of five of the six views.
   function importData(file) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      let parsed;
-      try {
-        parsed = JSON.parse(reader.result);
-      } catch (e) {
-        alert('Could not read that file: it is not valid JSON. Nothing was changed.');
+    window.ShevatoJsonFile.readJsonFile(file).then((read) => {
+      if (!read.ok) {
+        if (read.reason !== 'cancelled') alert(`Could not import that file. ${read.message}`);
         return;
       }
+      const parsed = read.data;
       try {
+        const wrongApp = window.ShevatoJsonFile.wrongAppMessage(parsed, 'maptap-rivals');
+        if (wrongApp) {
+          alert(wrongApp);
+          return;
+        }
         const clean = sanitizeBackup(parsed, { makeId: uid, defaultColor: COLORS[0], defaultIcon: ICONS[0] });
         if (!clean.ok) {
           alert(`${clean.error} Nothing was changed.`);
@@ -8553,15 +8554,33 @@
           ? `\n\n${countNoun(clean.dropped.rivals, 'rival')} and ${countNoun(clean.dropped.games, 'game')} in the file could not be read and will be skipped.`
           : '';
         if (!confirm(`Replace current data with ${countNoun(clean.rivals.length, 'rival')} and ${countNoun(clean.games.length, 'game')}?${droppedNote}`)) return;
-        state.rivals = clean.rivals;
-        state.games = clean.games;
-        if (clean.me) state.me = clean.me;
-        if (clean.myIcon) state.myIcon = clean.myIcon;
-        persistRivals();
-        persistGames();
-        persistMe();
-        persistMyIcon();
-        const snaps = importSnapshotsFrom(parsed);
+        // All or nothing: a write that throws part-way (storage full) puts
+        // every key and the in-memory state back as they were, so "Nothing
+        // was changed" stays true.
+        const touched = [KEY.RIVALS, KEY.DAYS, KEY.GAMES, KEY.ME, KEY.MY_ICON, KEY.SNAPSHOTS];
+        const storedBefore = touched.map((k) => [k, localStorage.getItem(k)]);
+        const stateBefore = { rivals: state.rivals, games: state.games, me: state.me, myIcon: state.myIcon };
+        let snaps;
+        try {
+          state.rivals = clean.rivals;
+          state.games = clean.games;
+          if (clean.me) state.me = clean.me;
+          if (clean.myIcon) state.myIcon = clean.myIcon;
+          persistRivals();
+          persistGames();
+          persistMe();
+          persistMyIcon();
+          snaps = importSnapshotsFrom(parsed);
+        } catch (e) {
+          console.error('maptap-rivals: import could not be stored', e);
+          for (const [k, v] of storedBefore) {
+            // untouched keys are left alone: a write here is a sync write
+            try { if (localStorage.getItem(k) === v) continue; if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* best effort */ }
+          }
+          Object.assign(state, stateBefore);
+          alert('Could not save the import: this device may be out of storage space. Nothing was changed.');
+          return;
+        }
         $('#my-name').value = state.me;
         const cur = $('#my-icon-current'); if (cur) cur.textContent = state.myIcon || '🧍';
         refreshRivalSelects();
@@ -8591,8 +8610,7 @@
         console.error('maptap-rivals: import failed', e);
         alert('Could not import that backup. Nothing was changed.');
       }
-    };
-    reader.readAsText(file);
+    });
   }
 
   // ---------- misc ----------

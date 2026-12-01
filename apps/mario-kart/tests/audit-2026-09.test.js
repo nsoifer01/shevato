@@ -14,7 +14,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { makeContext, loadInto, evalIn } = require('./harness');
+const { makeContext, loadInto, evalIn, settle } = require('./harness');
 
 const ESCAPE_HTML = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'js', 'escape-html.js'), 'utf8');
 const INDEX_HTML = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -352,7 +352,7 @@ test('M-2 restore: a refused write changes nothing, does not throw, and shows no
 
 // --- M-3: import asks before it replaces the log -------------------------------
 
-function importFile(app, payload) {
+async function importFile(app, payload) {
   function FakeFileReader() {}
   FakeFileReader.prototype.readAsText = function (file) { this.onload({ target: { result: file.text } }); };
   app.ctx.FileReader = FakeFileReader;
@@ -361,6 +361,7 @@ function importFile(app, payload) {
   delete app.elements['confirm-import'];
   delete app.elements['cancel-import'];
   app.ctx.importData({ target: { files: [{ text: JSON.stringify(payload) }], value: '' } });
+  await settle();
 }
 
 const FILE_RACES = [
@@ -368,11 +369,11 @@ const FILE_RACES = [
   { date: '2026-09-02', timestamp: '09:00:00 CDT', player1: 2, player2: 1, player3: null, player4: null },
 ];
 
-test('M-3 import: a file with no valid races is refused and storage is untouched', () => {
+test('M-3 import: a file with no valid races is refused and storage is untouched', async () => {
   for (const payload of [{ races: [] }, { races: [null] }]) {
     const app = appContext({ stored: LEGACY });
     const before = app.stored();
-    importFile(app, payload);
+    await importFile(app, payload);
     assert.equal(app.elements.__modal, undefined, `no confirmation offered for ${JSON.stringify(payload)}`);
     assert.match(app.errors().at(-1) || '', /no races/i, 'a clear message says why');
     assert.deepEqual(app.stored(), before, 'storage untouched');
@@ -380,10 +381,10 @@ test('M-3 import: a file with no valid races is refused and storage is untouched
   }
 });
 
-test('M-3 import: the confirmation names both counts, and Cancel leaves storage untouched', () => {
+test('M-3 import: the confirmation names both counts, and Cancel leaves storage untouched', async () => {
   const app = appContext({ stored: LEGACY });
   const before = app.stored();
-  importFile(app, { races: FILE_RACES.slice(0, 1) });
+  await importFile(app, { races: FILE_RACES.slice(0, 1) });
 
   assert.ok(app.elements.__modal, 'a replacement confirmation is shown');
   const text = app.elements.__modal.html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
@@ -396,10 +397,10 @@ test('M-3 import: the confirmation names both counts, and Cancel leaves storage 
   assert.ok(!app.messages.some((m) => /imported/i.test(m.msg)), 'no import message');
 });
 
-test('M-3 import: confirming replaces the log, keeps file ids, and the auto-backup holds the replaced races', () => {
+test('M-3 import: confirming replaces the log, keeps file ids, and the auto-backup holds the replaced races', async () => {
   const app = appContext({ stored: LEGACY });
   const previousIds = app.races().map((r) => r.id);
-  importFile(app, { races: FILE_RACES });
+  await importFile(app, { races: FILE_RACES });
   app.elements['confirm-import'].onclick();
 
   const stored = app.stored();

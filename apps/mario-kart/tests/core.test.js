@@ -8,7 +8,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
 // Shared classic-script vm harness (see tests/harness.js for the gotchas).
-const { makeContext, loadInto, evalIn } = require('./harness');
+const { makeContext, loadInto, evalIn, settle } = require('./harness');
 
 // --- detectActivePlayersFromRaces -----------------------------------------
 
@@ -409,7 +409,7 @@ function fakeFile(obj) {
   return { _content: JSON.stringify(obj) };
 }
 
-test('importData: accepts race with distinct positions', () => {
+test('importData: accepts race with distinct positions', async () => {
   const ctx = makeImportContext();
   loadInto(ctx, 'dataManager.js');
   ctx._patchMessages();
@@ -418,6 +418,7 @@ test('importData: accepts race with distinct positions', () => {
     version: '1.4',
   };
   ctx.importData({ target: { files: [fakeFile(goodData)], value: '' } });
+  await settle();
   assert.ok(ctx._buttons['confirm-import'], 'a valid file asks for confirmation before replacing the log');
   ctx._buttons['confirm-import'].onclick();
   const errors = ctx._messages.filter(m => m.isError);
@@ -429,7 +430,7 @@ test('importData: accepts race with distinct positions', () => {
   assert.equal(JSON.parse(stored).length, 1);
 });
 
-test('importData: rejects race where two players share a position', () => {
+test('importData: rejects race where two players share a position', async () => {
   const ctx = makeImportContext();
   loadInto(ctx, 'dataManager.js');
   ctx._patchMessages();
@@ -438,6 +439,7 @@ test('importData: rejects race where two players share a position', () => {
     version: '1.4',
   };
   ctx.importData({ target: { files: [fakeFile(badData)], value: '' } });
+  await settle();
   const errors = ctx._messages.filter(m => m.isError);
   assert.equal(errors.length, 1, 'expected one error message');
   assert.ok(

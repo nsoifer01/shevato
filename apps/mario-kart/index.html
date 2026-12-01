@@ -491,13 +491,13 @@
             
 
             <div class="action-buttons">
-                <button onclick="exportData()" class="export-btn" title="Download all data as a JSON file (also refreshes the auto-backup; auto-backup runs every 10 minutes)">
-                    📤 Export Data
+                <button onclick="exportData()" class="export-btn" title="Download this game's races and every player name, symbol and picture as a JSON file">
+                    📤 Export JSON
                 </button>
-                <button onclick="document.getElementById('importFile').click()" class="import-btn" aria-describedby="import-help">
-                    📥 Import Data
+                <button onclick="document.getElementById('importFile').click()" class="import-btn" title="Restore from a Mario Kart JSON file. It replaces this game's races and the players' names, symbols and pictures, after asking">
+                    📥 Import JSON
                 </button>
-                <input type="file" id="importFile" accept=".json" class="hidden" onchange="importData(event)">
+                <input type="file" id="importFile" accept="application/json,.json" class="hidden" onchange="importData(event)">
             </div>
             
             <!-- Hidden date input for addRace function -->
@@ -610,6 +610,7 @@
 
     <!-- Import all modules -->
     <script src="../../assets/js/escape-html.js"></script>
+    <script src="../../assets/js/json-file.js"></script>
     <script src="../../sync-system/tab-sync.js"></script>
     <script src="../../assets/js/sync-status.js"></script>
     <script src="js/constants.js"></script>

@@ -759,49 +759,86 @@ function loadSavedData() {
     }
 }
 
+// Which game a file's races belong to. Races are stored per game
+// (gameVersionManager.js), so a file carries its game and names it.
+const GAME_VERSION_FILE_PART = { mk8d: 'mk8-deluxe', mkworld: 'world' };
+const GAME_VERSION_LABEL = { mk8d: 'Mario Kart 8 Deluxe', mkworld: 'Mario Kart World' };
+function currentGameVersionId() {
+    const v = typeof window.getCurrentGameVersion === 'function' ? window.getCurrentGameVersion() : 'mk8d';
+    return Object.prototype.hasOwnProperty.call(GAME_VERSION_LABEL, v) ? v : 'mk8d';
+}
+
+// The player icons a file may restore: uploaded images only (the data URLs
+// processIconUpload stores, PNG, JPEG or SVG, at most 1 MB before encoding),
+// for player1..player4. Anything else in the file is ignored.
+const ICON_DATA_URL = /^data:image\/(png|jpe?g|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+function sanitizeImportedIcons(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const key of ['player1', 'player2', 'player3', 'player4']) {
+        const v = raw[key];
+        if (typeof v === 'string' && v.length <= 1500000 && ICON_DATA_URL.test(v)) out[key] = v;
+    }
+    return out;
+}
+
+// The current game's log in one JSON file named by the shared convention
+// (assets/js/json-file.js). Exporting reads state and writes nothing: it used
+// to refresh the auto-backup too, which replaced the snapshot Restore would
+// bring back with whatever was on screen at the time of the export.
 function exportData() {
+    const gameVersion = currentGameVersionId();
     const data = {
+        app: 'mario-kart',
+        gameVersion,
         races: races,
         playerNames: window.PlayerNameManager ? window.PlayerNameManager.getAll() : playerNames,  // Include player names in export
         playerSymbols: window.PlayerSymbolManager ? window.PlayerSymbolManager.getAllSymbols() : {},  // Include player symbols
+        // Uploaded player pictures. Import has always restored this field
+        // (files from version 1.2 on); the export had stopped writing it, so
+        // a round trip lost them.
+        playerIcons: window.PlayerIconManager ? window.PlayerIconManager.getAllIcons() : {},
         exportDate: new Date().toISOString(),
         version: '1.5',  // Updated version
         actionHistory: typeof actionHistory !== 'undefined' ? actionHistory : []  // Include undo/redo history (was part of the old backup download)
     };
 
-    const dataStr = JSON.stringify(data, null, 2);
-    const dataBlob = new Blob([dataStr], {type: 'application/json'});
-
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(dataBlob);
-    link.download = `mario-kart-data-${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    // Refresh the auto-backup too (absorbed from the old Download Backup button)
-    if (typeof autoBackupToLocalStorage === 'function') autoBackupToLocalStorage();
-
-    showMessage('Data exported and auto-backup updated!');
+    const jsonFile = window.ShevatoJsonFile;
+    const filename = jsonFile.downloadJson(jsonFile.exportFilename('mario-kart', GAME_VERSION_FILE_PART[gameVersion]), data);
+    showMessage(`Exported ${races.length} race${races.length === 1 ? '' : 's'} to ${filename}`);
 }
 
 function importData(event) {
-    const file = event.target.files[0];
+    const input = event && event.target;
+    const file = input && input.files ? input.files[0] : null;
+    // Reset the input so picking the same file again still fires `change`.
+    if (input) input.value = '';
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = function(e) {
+    window.ShevatoJsonFile.readJsonFile(file).then((read) => {
+        if (!read.ok) {
+            if (read.reason !== 'cancelled') showMessage(`Import failed: ${read.message}`, true);
+            return;
+        }
         try {
-            let importedData;
-            try {
-                importedData = JSON.parse(e.target.result);
-            } catch (parseError) {
-                showMessage('Import failed: that file is not valid JSON', true);
+            const importedData = read.data;
+            const wrongApp = window.ShevatoJsonFile.wrongAppMessage(importedData, 'mario-kart');
+            if (wrongApp) {
+                showMessage(`Import failed: ${wrongApp}`, true);
                 return;
             }
 
-            if (!importedData || typeof importedData !== 'object' || !Array.isArray(importedData.races)) {
-                showMessage('Import failed: this file has no race list (expected a Mario Kart export)', true);
+            if (!Array.isArray(importedData.races)) {
+                showMessage('Import failed: this file has no race list (expected a Mario Kart export). Nothing was changed.', true);
+                return;
+            }
+
+            // A file that names its game goes only into that game's log.
+            // Older files name none and go into the game on screen, as before.
+            const fileVersion = importedData.gameVersion;
+            const current = currentGameVersionId();
+            if (Object.prototype.hasOwnProperty.call(GAME_VERSION_LABEL, fileVersion) && fileVersion !== current) {
+                showMessage(`Import failed: that file holds ${GAME_VERSION_LABEL[fileVersion]} races and you are tracking ${GAME_VERSION_LABEL[current]}. Switch games first, then import it. Nothing was changed.`, true);
                 return;
             }
 
@@ -814,7 +851,7 @@ function importData(event) {
             // A file with nothing in it used to replace the whole log with an
             // empty one behind "Successfully imported 0 races!".
             if (result.races.length === 0) {
-                showMessage('Import failed: this file has no races to import', true);
+                showMessage('Import failed: this file has no races to import. Nothing was changed.', true);
                 return;
             }
 
@@ -823,11 +860,7 @@ function importData(event) {
             console.error('Import error:', error);
             showMessage('Import failed: the file could not be read', true);
         }
-    };
-    reader.readAsText(file);
-
-    // Reset the file input
-    event.target.value = '';
+    });
 }
 
 // Import replaces the whole log, so it asks first, as Delete, Clear and
@@ -839,6 +872,15 @@ function confirmImport(importedData, result) {
     const backupNote = current > 0
         ? '<br><br><span class="modal-warning">⚠️ The auto-backup is refreshed first, so Restore can bring your current races back.</span>'
         : '';
+    // What else the file replaces, named, so nothing changes unannounced.
+    const also = [
+        importedData.playerNames && typeof importedData.playerNames === 'object' ? 'player names' : null,
+        importedData.playerSymbols && typeof importedData.playerSymbols === 'object' ? 'symbols' : null,
+        importedData.playerIcons && typeof importedData.playerIcons === 'object' ? 'pictures' : null,
+    ].filter(Boolean);
+    const alsoNote = also.length
+        ? `<br>The ${also.length > 1 ? `${also.slice(0, -1).join(', ')} and ${also[also.length - 1]}` : also[0]} are replaced with the file's too.`
+        : '';
 
     const { close } = presentModal({
         initialFocus: '#cancel-import',
@@ -846,7 +888,7 @@ function confirmImport(importedData, result) {
         <div class="modal-icon">📥</div>
         <h3 class="modal-title">Replace your races?</h3>
         <p class="modal-text">
-            This will replace your <strong>${count(current)}</strong> with <strong>${count(incoming)}</strong> from the file.${backupNote}
+            This will replace your <strong>${count(current)}</strong> with <strong>${count(incoming)}</strong> from the file.${alsoNote}${backupNote}
         </p>
         <div class="modal-buttons">
             <button id="confirm-import" class="modal-btn-primary">Replace Races</button>
@@ -919,15 +961,14 @@ function applyImport(importedData, result) {
         }
     }
 
-    // Import player icons if present (version 1.2+)
+    // Import player icons if present (version 1.2+). Only uploaded-image data
+    // URLs for player1..4 are accepted; a file carrying the field replaces the
+    // icons, one without it leaves them alone.
     if (importedData.playerIcons && typeof importedData.playerIcons === 'object') {
         if (window.PlayerIconManager) {
-            // Clear existing icons and set new ones
             window.PlayerIconManager.clearAllIcons();
-            Object.entries(importedData.playerIcons).forEach(([playerKey, iconData]) => {
-                if (iconData) {
-                    window.PlayerIconManager.setIcon(playerKey, iconData);
-                }
+            Object.entries(sanitizeImportedIcons(importedData.playerIcons)).forEach(([playerKey, iconData]) => {
+                window.PlayerIconManager.setIcon(playerKey, iconData);
             });
         }
     }

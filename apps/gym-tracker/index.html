@@ -1203,14 +1203,14 @@
                             </div>
                         </header>
                         <div class="setting-actions">
-                            <button type="button" class="btn btn-secondary" id="export-data-btn">
-                                <i class="fas fa-download"></i> Export Data
+                            <button type="button" class="btn btn-secondary" id="export-data-btn" title="Download your programs, workouts, settings, measurements and achievements as a JSON file">
+                                <i class="fas fa-download" aria-hidden="true"></i> Export JSON
                             </button>
                             <button type="button" class="btn btn-secondary" id="export-csv-btn">
                                 <i class="fas fa-file-csv"></i> Export CSV
                             </button>
-                            <button type="button" class="btn btn-secondary" id="import-data-btn">
-                                <i class="fas fa-upload"></i> Import Data
+                            <button type="button" class="btn btn-secondary" id="import-data-btn" title="Restore from a Gym Tracker JSON file. You choose merge or replace before anything changes">
+                                <i class="fas fa-upload" aria-hidden="true"></i> Import JSON
                             </button>
                             <button type="button" class="btn btn-secondary" id="recheck-units-btn">
                                 <i class="fas fa-scale-balanced"></i> Re-check stored units
@@ -1226,7 +1226,7 @@
                             </button>
                         </div>
                         <p class="settings-units-result" id="recheck-units-result" hidden role="status" aria-live="polite"></p>
-                        <input type="file" id="import-file-input" accept=".json" style="display: none;">
+                        <input type="file" id="import-file-input" accept="application/json,.json" style="display: none;">
                     </section>
                 </form>
             </div>
@@ -1878,6 +1878,7 @@
     <script src="../../sync-system/tab-sync.js"></script>
 
     <!-- App Initialization -->
+    <script src="../../assets/js/json-file.js"></script>
     <script type="module" src="js/app.js"></script>
     <script type="module" src="js/views/home-view.js"></script>
     <script type="module" src="js/views/programs-view.js"></script>
