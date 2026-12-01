@@ -2246,6 +2246,26 @@ characters everywhere (form, sanitizer, importer, prompt); there is no 110
 limit anywhere in the code or history (`git log -S`). A `costCurrency` with a
 null `cost` is still stored as given; nothing was found reading it.
 
+**Found in the final review (independent read of the whole diff).** The hours
+check offered and counted places a press could not send (already in flight,
+or parked ten minutes after an `unavailable` answer), so its dialog promised
+lookups that never happened, and a `no_match` place read "not looked up on
+Google yet". `agendaScheduleCheck` now gives each unchecked place its real
+reason and offers only sendable ones (`createPlacesQueue().isDeferred`). And a
+`no_match / unrated` entry, which only a RATING request produces, crossed
+consent: a card's check made the itinerary row read "No rating yet" unasked.
+`rowRatingState` and `paintRatingSlot` now treat it as a rating answer.
+
+**An open, pre-existing hazard seen in the owner's real export (2026-11-30),
+not changed here.** The export carried a 103-character `costNote` ("...to cancel
+the FU2OJS Jan 18 leg only"). `repairItemFields` (2026-08-22) caps `costNote`
+at 80 on EVERY load and writes the repair back, so one boot stores "...to cancel
+the" with no notice; reproduced on master and on this branch. How a 103-character
+note reached storage was not established (the form, the importer and the
+assistant all cap at 80). `details` solved the same problem with split
+storage (`detailsOverflow`), so older clients never cut it; `costNote` has no
+such path.
+
 ## The 2026-09-06 round: identity without position is still a guess
 
 **The report.** Jan 27 2027, Ko Phi Phi. ChaoKoh Hotel Phi Phi Island -> The
