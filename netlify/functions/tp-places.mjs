@@ -140,8 +140,28 @@ export const DETAILS_FIELD_MASK = 'displayName,googleMapsUri,rating,userRatingCo
 // mask and says so in the log; the type gate then simply has no evidence to
 // work with, which it already treats as "no opinion". Exported for the tests.
 export const DETAILS_FIELD_MASK_BASE = 'displayName,googleMapsUri,rating,userRatingCount,location,formattedAddress,addressComponents,regularOpeningHours,currentOpeningHours';
-let detailsMask = DETAILS_FIELD_MASK;
-export function _resetDetailsMask() { detailsMask = DETAILS_FIELD_MASK; }
+
+// RATINGS ARE OPT-IN (owner, 2026-11-30). A rating is fetched only for a query
+// that carries `ratings: true`, which the client sends only when the traveller
+// pressed "Check rating" (or confirmed "Load all Google ratings"). Every other
+// lookup - resolving a stay, the assistant's cards, the import's opening-hours
+// check, discovery - asks for the same fields WITHOUT rating and
+// userRatingCount. The price does not move either way: the opening-hours
+// fields are Place Details Enterprise, the same SKU rating is (data-fields
+// table, re-read 2026-11-30), and a request bills once at its highest SKU.
+// What changes is that no rating is requested, returned or shown that nobody
+// asked for.
+const withoutRating = mask => mask.split(',').filter(f => f !== 'rating' && f !== 'userRatingCount').join(',');
+export const DETAILS_FIELD_MASK_NO_RATING = withoutRating(DETAILS_FIELD_MASK);
+export const DETAILS_FIELD_MASK_BASE_NO_RATING = withoutRating(DETAILS_FIELD_MASK_BASE);
+// Set once a 400 has shown this deployment's mask with the type fields is
+// refused; both forms then drop to their BASE mask for the life of the process.
+let typeFieldsRefused = false;
+export function _resetDetailsMask() { typeFieldsRefused = false; }
+export function detailsMaskFor(ratings) {
+  if (typeFieldsRefused) return ratings ? DETAILS_FIELD_MASK_BASE : DETAILS_FIELD_MASK_BASE_NO_RATING;
+  return ratings ? DETAILS_FIELD_MASK : DETAILS_FIELD_MASK_NO_RATING;
+}
 
 export default async function handler(req) {
   // (1) Origin/Referer guard first: only our own site and local dev.
@@ -303,7 +323,7 @@ export default async function handler(req) {
         // another venue that is shut at the hour being planned.
         schedule: clamped.discover.schedule,
         findPlaceIds: (q, bias, pageSize) => findPlaceIds(placesKey, q, bias, pageSize),
-        fetchDetails: id => fetchDetails(placesKey, id),
+        fetchDetails: (id, opts) => fetchDetails(placesKey, id, opts),
         now,
         claim,
         log: resolutionLogger(),
@@ -357,7 +377,7 @@ export default async function handler(req) {
       queries: clamped.queries,
       cache: blobCache(store),
       findPlaceId: (q, bias) => findPlaceId(placesKey, q, bias),
-      fetchDetails: id => fetchDetails(placesKey, id),
+      fetchDetails: (id, opts) => fetchDetails(placesKey, id, opts),
       now,
       budget: granted,
       log: resolutionLogger(),
@@ -595,6 +615,8 @@ function clampQuery(item) {
   // word of it names a kind of place.
   const meal = str(item.meal, 20);
   if (meal) out.meal = meal;
+  // Only `true` asks for a rating; anything else is a lookup without one.
+  if (item.ratings === true) out.ratings = true;
   return out;
 }
 
@@ -700,17 +722,19 @@ function detailsCall(key, placeId, mask) {
 }
 
 // Place Details, Enterprise SKU. This is the only billed call in the pipeline.
-async function fetchDetails(key, placeId) {
-  let res = await detailsCall(key, placeId, detailsMask);
+// `ratings` decides whether the rating fields are in the mask at all.
+async function fetchDetails(key, placeId, opts) {
+  const ratings = !!(opts && opts.ratings);
+  let res = await detailsCall(key, placeId, detailsMaskFor(ratings));
   // A 400 naming a field is the one failure worth retrying differently: it
   // means this deployment's mask is not accepted, which is permanent, so the
   // process drops back to the proven mask once rather than failing every
   // lookup for the life of the deploy.
-  if (!res.ok && res.status === 400 && detailsMask !== DETAILS_FIELD_MASK_BASE) {
+  if (!res.ok && res.status === 400 && !typeFieldsRefused) {
     const why = await res.text().catch(() => '');
     console.error('tp-places details mask rejected, falling back', why.slice(0, 300));
-    detailsMask = DETAILS_FIELD_MASK_BASE;
-    res = await detailsCall(key, placeId, detailsMask);
+    typeFieldsRefused = true;
+    res = await detailsCall(key, placeId, detailsMaskFor(ratings));
   }
   if (!res.ok) {
     const body = await res.text().catch(() => '');

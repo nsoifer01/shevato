@@ -80,7 +80,9 @@ const post = (queries, clientId = 'c-retry') => handler(new Request(
   {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: 'https://shevato.com' },
-    body: JSON.stringify({ clientId, queries }),
+    // this suite checks the rated path (an explicit "Check rating"), so every
+    // query asks for a rating, as only that click does since 2026-11-30
+    body: JSON.stringify({ clientId, queries: queries.map(q => (typeof q === 'string' ? { q, id: q, ratings: true } : { ...q, ratings: true })) }),
   },
 ));
 

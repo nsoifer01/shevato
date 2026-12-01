@@ -14,6 +14,7 @@ import {
   recorder, openApp, readDb, tpErrors, closePage, evaluate, evalAsync, waitForExpr, clickSel,
   switchView, toastText, sleep,
 } from './helpers.mjs';
+import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 
 const FIX = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
 const EXPORT = JSON.parse(readFileSync(path.join(FIX, 'japan-thailand-2027.json'), 'utf8'));
@@ -356,6 +357,73 @@ export async function run({ base, cdpPort }) {
       await clickSel(s, '#agendaApprove', { settle: 300 });
       await clickSel(s, '#assistPasteParse', { settle: 800 });
       await t(`width ${w}: the approved import stored exactly the 3 valid items`, (await itemsOf(s)).length === 63, '', s);
+    });
+  }
+
+  /* ===== 12. The owner's 2026-11-30 agenda, in the state that produced 216 km and 607 km =====
+     The stays carry their resolved Google position and the geocode cache holds
+     Nominatim's real low-confidence answers for "Khao Lak" (a peak in
+     Phatthalung) and "Ko Phi Phi" (an islet in Trat). Every tp-places request
+     is recorded: the paste must ask for no rating, the summary must make no
+     distance claim from those centroids, and the explicit hours check must
+     ask for hours only. At a desktop and a phone width. */
+  const OWNER = readFileSync(path.join(FIX, 'acceptance', 'owner-agenda-one-day-per-stop.json'), 'utf8');
+  const STAY_PLACES = {
+    'X10 Khaolak Resort': { id: 'fixture-x10-khaolak', lat: 8.6398511, lon: 98.2481289, city: 'Khao Lak' },
+    'Chaokoh Phi Phi Hotel And Resort': { id: 'fixture-chaokoh', lat: 7.7391658, lon: 98.7694487, city: 'Ko Phi Phi' },
+  };
+  const NOMINATIM_LOW = {
+    'khao lak': { lat: 7.5027444, lon: 99.8341053, name: 'Khao Lak', cc: 'TH', country: 'Thailand', conf: 'low', kind: 'peak' },
+    'ko phi phi': { lat: 11.8237522, lon: 102.4463456, name: 'Ko Phi', cc: 'TH', country: 'Thailand', conf: 'low', kind: 'islet' },
+  };
+  const ownerDb = () => {
+    const db = seedDb();
+    for (const it of db.trips[0].items) if (STAY_PLACES[it.title]) it.place = { ...STAY_PLACES[it.title], at: Date.now() };
+    return db;
+  };
+  const allDay = { periods: [0, 1, 2, 3, 4, 5, 6].map(day => ({ open: { day, min: 6 * 60 }, close: { day, min: 23 * 60 + 59 } })), special: [] };
+  for (const [w, h] of [[1280, 900], [390, 844]]) {
+    const sent = [];
+    const net = (url, request) => {
+      if (!url.includes('tp-places')) return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+      let body = {};
+      try { body = JSON.parse(request.postData || '{}'); } catch { /* recorded empty */ }
+      if (body.budget === true) return { status: 200, body: { left: 500, scope: 'free_month', resetAt: 0 } };
+      const qs = Array.isArray(body.queries) ? body.queries : [];
+      sent.push(...qs);
+      return { status: 200, body: { results: qs.map(q => ({
+        id: q.id, query: q.q, status: 'ok', name: q.q, mapsUri: 'https://maps.google.com/?cid=7',
+        placeId: 'pid-' + q.id, verified: true, areaBasis: 'point', confidence: 1, hours: allDay,
+        ...(q.ratings === true ? { rating: 4.5, userRatingCount: 100, ratingIncluded: true } : { ratingIncluded: false }),
+      })) } };
+    };
+    await withPage(`owner ${w}`, { db: ownerDb(), stores: { [TIER_KEY]: 'copy', 'trip-planner:geo:v3': NOMINATIM_LOW }, net, viewport: [w, h] }, async (s) => {
+      await openCopyTier(s, w < 900 ? '2027-01-20' : null);
+      await paste(s, OWNER);
+      const sum = await summaryText(s);
+      await t(`owner ${w}: 43 items read, no distance claim from a low-confidence centroid`,
+        /43 items in the JSON/.test(sum) && !/km from that night/.test(sum) && !/away but is scheduled/.test(sum), sum.slice(0, 600), s);
+      await t(`owner ${w}: the Bang Niang dinner after the market is not held as a duplicate`,
+        !/Bang Niang Market — street food.{0,40}may be/.test(sum), sum.slice(0, 600), s);
+      await t(`owner ${w}: what was not measured is said`, /travel time and distance for \d+ items? with no exact location/.test(sum), '', s);
+      await t(`owner ${w}: nothing so far asked Google for a rating`, sent.every(q => q.ratings !== true), JSON.stringify(sent.filter(q => q.ratings)), s);
+      const hit = await evaluate(s, `(()=>{const el=document.querySelector('#agendaCheckHours'); if(!el) return 'missing';
+        el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); const top=document.elementFromPoint(r.left+r.width/2, r.top+r.height/2);
+        return top===el ? 'ok' : (top ? (top.id||top.className||top.tagName) : 'none')})()`);
+      await t(`owner ${w}: "Check opening hours on Google" is offered and on top`, hit === 'ok', hit, s);
+      const before = sent.length;
+      await clickSel(s, '#agendaCheckHours', { settle: 400 });
+      await t(`owner ${w}: nothing is looked up before the dialog is confirmed`, sent.length === before, `${before} -> ${sent.length}`, s);
+      await clickSel(s, '#confirmYes', { settle: 400 });
+      await waitForExpr(s, `/Open at the planned time/.test((document.querySelector('#assistPasteSummary')||{}).textContent||'')`, { timeout: 15000 });
+      const checked = sent.slice(before);
+      const after = await summaryText(s);
+      await t(`owner ${w}: the hours check looked places up once each, with no rating`,
+        checked.length > 0 && checked.every(q => q.ratings !== true) && new Set(checked.map(q => q.id)).size === checked.length,
+        `${checked.length} lookups`, s);
+      await t(`owner ${w}: the summary shows no rating anywhere`, !/★|⭐|out of 5/.test(after), '', s);
+      const over = await evaluate(s, `document.documentElement.scrollWidth > innerWidth`);
+      await t(`owner ${w}: nothing overflows the page`, over === false, '', s);
     });
   }
 

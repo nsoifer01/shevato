@@ -25,7 +25,7 @@ try {
 }
 const opts = hooksOk ? {} : { skip: 'node:module register() unavailable; the handler needs the @netlify/blobs hook' };
 
-const { default: handler, clampDiscover, DETAILS_FIELD_MASK, DETAILS_FIELD_MASK_BASE, _resetDetailsMask } = await import('../tp-places.mjs');
+const { default: handler, clampDiscover, DETAILS_FIELD_MASK_NO_RATING, DETAILS_FIELD_MASK_BASE_NO_RATING, _resetDetailsMask } = await import('../tp-places.mjs');
 const { DISCOVERY_DETAILS_MAX } = await import('../lib/tp-places-lookup.mjs');
 const STORE = 'trip-planner-places';
 
@@ -75,8 +75,14 @@ beforeEach(() => {
     }
     const m = /\/v1\/places\/([^?]+)/.exec(href);
     if (m) {
-      calls.push({ kind: 'details', id: m[1] });
-      return PLACES[m[1]] ? json(PLACES[m[1]]) : json({ error: 'NOT_FOUND' }, 404);
+      // Like Google: a field left out of the mask is left out of the answer.
+      const mask = (init.headers || {})['X-Goog-FieldMask'] || '';
+      calls.push({ kind: 'details', id: m[1], mask });
+      if (!PLACES[m[1]]) return json({ error: 'NOT_FOUND' }, 404);
+      const place = { ...PLACES[m[1]] };
+      if (!mask.split(',').includes('rating')) delete place.rating;
+      if (!mask.split(',').includes('userRatingCount')) delete place.userRatingCount;
+      return json(place);
     }
     throw new Error('unexpected fetch ' + href);
   };
@@ -105,7 +111,12 @@ test('discovery returns verified candidates for a category query', opts, async (
     ['Musee Du Chocolat Theobroma', 'Pierre Marcolini Ginza']);
   assert.ok(body.results.every(r => r.verified === true));
   assert.ok(body.results.every(r => r.placeId));
-  assert.ok(body.results.every(r => typeof r.rating === 'number'));
+  // Ratings are opt-in (2026-11-30): discovery neither asks Google for one nor
+  // returns one, and the place still resolves with its identity.
+  assert.ok(body.results.every(r => r.rating === undefined && r.userRatingCount === undefined && r.ratingIncluded === false));
+  const masks = calls.filter(c => c.kind === 'details').map(c => c.mask.split(','));
+  assert.ok(masks.length > 0);
+  assert.ok(masks.every(m => !m.includes('rating') && !m.includes('userRatingCount') && m.includes('regularOpeningHours')), JSON.stringify(masks));
 });
 
 test('the discovery search is RESTRICTED, never merely biased', opts, async () => {
@@ -148,10 +159,11 @@ test('a rejected field mask degrades to the proven one instead of failing every 
     return json(PLACES.theobroma);
   };
   const body = await (await discover({ q: 'nama chocolate Tokyo', ...TOKYO, limit: 1 })).json();
-  assert.equal(masks[0], DETAILS_FIELD_MASK, 'it tries the full mask first');
-  assert.equal(masks[1], DETAILS_FIELD_MASK_BASE, 'and falls back exactly once');
+  // discovery asks without the rating fields, so it is their rating-free forms
+  assert.equal(masks[0], DETAILS_FIELD_MASK_NO_RATING, 'it tries the full mask first');
+  assert.equal(masks[1], DETAILS_FIELD_MASK_BASE_NO_RATING, 'and falls back exactly once');
   assert.equal(body.results.length, 1, 'and the traveller still gets their place');
-  assert.equal(body.results[0].rating, 4.3);
+  assert.equal(body.results[0].name, 'Musee Du Chocolat Theobroma');
   _resetDetailsMask();
 });
 
@@ -176,14 +188,18 @@ test('a genuinely empty area is reported in its own word, not as a failure', opt
   assert.equal(body.reason, 'no_candidates');
 });
 
-test('an UNRATED place is not offered as a replacement', opts, async () => {
-  // It is a real place, and a named lookup would keep it. But the traveller
-  // asked for GOOD places and this one is only being offered because another
-  // failed - "we found you something, we just cannot say if it is any good"
-  // is not a recommendation.
-  searchReturns = ['unrated', 'marcolini'];
-  const body = await (await discover({ q: 'nama chocolate Tokyo', ...TOKYO, limit: 2 })).json();
-  assert.deepEqual(body.results.map(r => r.name), ['Pierre Marcolini Ginza']);
+test('ratings are opt-in, so discovery has no rating to filter on: an unrated place that passes every gate is offered', opts, async () => {
+  // Until 2026-11-30 a candidate with no Google rating was dropped here ("not a
+  // recommendation"). Discovery no longer asks Google for ratings at all
+  // (ratings only on an explicit request), so it cannot tell rated from
+  // unrated, and the type, area and schedule gates decide alone.
+  PLACES.quiet = { ...PLACES.marcolini, displayName: { text: 'Chocolatier Hanako' }, rating: undefined, userRatingCount: undefined, googleMapsUri: 'https://maps.google.com/?cid=15' };
+  try {
+    searchReturns = ['quiet', 'marcolini'];
+    const body = await (await discover({ q: 'nama chocolate Tokyo', ...TOKYO, limit: 2 })).json();
+    assert.deepEqual(body.results.map(r => r.name), ['Chocolatier Hanako', 'Pierre Marcolini Ginza']);
+    assert.ok(body.results.every(r => r.rating === undefined));
+  } finally { delete PLACES.quiet; }
 });
 
 test('DEDUPE AT THE SOURCE: excluded place IDs are never fetched', opts, async () => {

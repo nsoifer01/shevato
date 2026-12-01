@@ -506,3 +506,89 @@ test('a pause with no quota scope does not blame a quota', () => {
     assert.doesNotMatch(L.placesPauseReason(s), /allowance|used up/, String(s));
   }
 });
+
+// ---- ratings are opt-in (owner, 2026-11-30) ------------------------------
+// A rating is asked of Google only for a lookup the traveller explicitly asked
+// a rating of. The oracle is the wire request the queue sends (the `ratings`
+// flag) and how many it sends, written out from that rule.
+const ratedReply = r => ({ ...okResult(r), ratingIncluded: true });
+const freeReply = r => {
+  const out = { ...okResult(r), ratingIncluded: false };
+  delete out.rating;
+  delete out.userRatingCount;
+  return out;
+};
+function ratingsQueue(opts = {}) {
+  const wire = [];
+  const queue = L.createPlacesQueue({
+    now: () => 1780000000000, schedule: () => {}, random: () => 0.5,
+    send: async (reqs) => {
+      wire.push(reqs.map(r => `${r.q}:${r.ratings === true}`));
+      return { ok: true, results: reqs.map(r => (r.ratings === true ? ratedReply(r) : freeReply(r))) };
+    },
+    ...opts,
+  });
+  return { queue, wire };
+}
+const RAYA = L.placeCacheKey('Raya Restaurant');
+
+test('ratings opt-in: an ordinary lookup asks for no rating, and its rating-free answer is kept (no re-ask on repaint)', async () => {
+  const { queue, wire } = ratingsQueue();
+  queue.request(['Raya Restaurant']);
+  await settle(20);
+  assert.deepEqual(wire, [['Raya Restaurant:false']]);
+  const e = queue.get(RAYA);
+  assert.equal(e.status, 'ok');
+  assert.equal(e.rated, false);
+  assert.equal(e.rating, undefined);
+  assert.equal(e.placeId, 'pid-' + RAYA);
+  queue.request(['Raya Restaurant']);
+  await settle(20);
+  assert.equal(wire.length, 1, 'a repaint asks for nothing');
+});
+
+test('ratings opt-in: an explicit request for a place resolved without one sends ONE rated lookup; a second click sends nothing', async () => {
+  const { queue, wire } = ratingsQueue();
+  queue.request(['Raya Restaurant']);
+  await settle(20);
+  queue.request(['Raya Restaurant'], { ratings: true, priority: 'urgent' });
+  await settle(20);
+  assert.deepEqual(wire, [['Raya Restaurant:false'], ['Raya Restaurant:true']]);
+  assert.equal(queue.get(RAYA).rating, 4.5);
+  queue.request(['Raya Restaurant'], { ratings: true });
+  queue.request(['Raya Restaurant']);
+  await settle(20);
+  assert.equal(wire.length, 2, 'answered from the cache both ways');
+  assert.equal(queue.get(RAYA).rated, true);
+});
+
+test('ratings opt-in: a rating asked for while the same place is on the wire without one is sent once that lands', async () => {
+  let release;
+  const wire = [];
+  const queue = L.createPlacesQueue({
+    now: () => 1780000000000, schedule: () => {}, random: () => 0.5,
+    send: (reqs) => {
+      wire.push(reqs.map(r => r.ratings === true));
+      const answer = { ok: true, results: reqs.map(r => (r.ratings === true ? ratedReply(r) : freeReply(r))) };
+      return wire.length === 1 ? new Promise(res => { release = () => res(answer); }) : answer;
+    },
+  });
+  queue.request(['Raya Restaurant']);
+  await settle(10);
+  queue.request(['Raya Restaurant'], { ratings: true });
+  await settle(10);
+  assert.deepEqual(wire, [[false]], 'nothing extra while the first is in flight');
+  release();
+  await settle(40);
+  assert.deepEqual(wire, [[false], [true]]);
+  assert.equal(queue.get(RAYA).rating, 4.5);
+});
+
+test('ratings opt-in: an unsent lookup upgraded by an explicit request goes out ONCE, with the rating', async () => {
+  const { queue, wire } = ratingsQueue({ concurrency: 1, batchMax: 1 });
+  queue.request(['Busy A']);            // takes the one slot
+  queue.request(['Raya Restaurant']);   // waits, unsent
+  queue.request(['Raya Restaurant'], { ratings: true });
+  await settle(60);
+  assert.deepEqual(wire.flat().filter(w => w.startsWith('Raya')), ['Raya Restaurant:true']);
+});

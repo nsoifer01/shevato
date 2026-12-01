@@ -220,6 +220,17 @@ async function paste(s, reply, phone = false) {
   await clickSel(s, '#assistPasteReview', { settle: 600 });
 }
 
+// RATINGS ARE OPT-IN (owner, 2026-11-30): a card shows a Google rating only
+// after its own "Check rating". These blocks pin what a rating says once it is
+// asked for, so they first confirm no card showed one unasked, then ask for
+// every card's, as a traveller comparing them would.
+async function askCardRatings(s, t, label) {
+  const unasked = await evaluate(s, `document.querySelectorAll('#assistMessages .apr-chip').length`);
+  await t(`${label}: no card shows a Google rating before it is asked for`, unasked === 0, String(unasked), s);
+  await evaluate(s, `(()=>{document.querySelectorAll('#assistMessages [data-act="check-rating"]').forEach(b => b.click()); return 1})()`);
+  await waitForExpr(s, `!document.querySelector('#assistMessages [data-act="check-rating"]:not([data-state="failed"])')`, { timeout: 8000 });
+}
+
 // Everything a traveller can read off the rendered cards.
 const readCards = s => evaluate(s, `(() => {
   const out = [];
@@ -289,7 +300,9 @@ export async function run({ base, cdpPort }) {
 
     await withPage('assistant-identity A', { db: dbOf([phiPhi]), stores, net: placesDouble(log) }, async (s) => {
       await paste(s, phiPhiReply(DAY));
-      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"]').length >= 10`, { timeout: 20000 });
+      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"], #assistMessages .ap-rating [data-act="check-rating"]').length >= 10`, { timeout: 20000 });
+      await askCardRatings(s, t, 'ratings 1');
+
       const cards = await readCards(s);
 
       /* --- the headline regression --- */
@@ -523,6 +536,8 @@ export async function run({ base, cdpPort }) {
     await withPage('assistant-identity C', { db: dbOf([mayaTrip]), stores, net: placesDouble(log) }, async (s) => {
       await paste(s, REPLY);
       await sleep(3000);
+      await askCardRatings(s, t, 'ratings 2');
+
       const cards = await readCards(s);
       const maya = cards.find(c => /Maya Bay/.test(c.title));
       await t('C1: Maya Bay never wears the tour desk\'s identity',
@@ -562,7 +577,9 @@ export async function run({ base, cdpPort }) {
 
     await withPage('assistant-identity D', { db: dbOf([tokyoTrip]), stores, net: placesDouble(log) }, async (s) => {
       await paste(s, REPLY);
-      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"]').length >= 2`, { timeout: 20000 });
+      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"], #assistMessages .ap-rating [data-act="check-rating"]').length >= 2`, { timeout: 20000 });
+      await askCardRatings(s, t, 'ratings 3');
+
       const cards = await readCards(s);
       await t('D1: an ordinary city still verifies against its own centroid',
         cards.length >= 2 && cards.every(c => c.rating), JSON.stringify(cards.map(c => c.title + ':' + c.rating)), s);
@@ -604,7 +621,9 @@ export async function run({ base, cdpPort }) {
 
     await withPage('assistant-identity E', { db: dbOf([mixedTrip]), stores, net: placesDouble(log) }, async (s) => {
       await paste(s, REPLY);
-      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"]').length >= 8`, { timeout: 20000 });
+      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"], #assistMessages .ap-rating [data-act="check-rating"]').length >= 8`, { timeout: 20000 });
+      await askCardRatings(s, t, 'ratings 4');
+
       const cards = await readCards(s);
       await t('E1: eight real venues survive one invented one',
         cards.filter(c => c.rating).length >= 8,
@@ -648,6 +667,8 @@ export async function run({ base, cdpPort }) {
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length >= 4`, { timeout: 20000 });
       const took = Date.now() - started;
       const note = await evaluate(s, `((document.querySelector('#assistMessages .assist-verified-note') || {}).textContent || '').trim()`);
+      await askCardRatings(s, t, 'ratings 5');
+
       const cards = await readCards(s);
 
       await t('G1: a provider that never answered does not empty the day',
@@ -683,7 +704,7 @@ export async function run({ base, cdpPort }) {
     }, async (s) => {
       await paste(s, phiPhiReply(DAY), true);
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length >= 4`, { timeout: 20000 });
-      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"]').length >= 8`, { timeout: 20000 });
+      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"], #assistMessages .ap-rating [data-act="check-rating"]').length >= 8`, { timeout: 20000 });
       const overflow = await evaluate(s, `(() => {
         const bad = [];
         for (const el of document.querySelectorAll('#assistMessages .apr-chip, #assistMessages .as-title, #assistMessages .ap-title')) {
@@ -695,6 +716,8 @@ export async function run({ base, cdpPort }) {
         overflow.bad.length === 0, JSON.stringify(overflow.bad).slice(0, 200), s);
       await t('F2: and the page itself never scrolls sideways',
         overflow.docOverflow <= 1, String(overflow.docOverflow), s);
+      await askCardRatings(s, t, 'ratings 6');
+
       const phoneCards = await readCards(s);
       const rated = phoneCards.filter(c => c.rating);
       await t('F3: the phone gets the same verified places the desktop got',
