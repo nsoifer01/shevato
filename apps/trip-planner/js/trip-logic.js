@@ -4692,8 +4692,10 @@ const TripLogic = (() => {
       && !String(it.confirmation || '').trim();
   }
 
-  const agendaLabel = (raw, index) => `Item ${index + 1}${raw && typeof raw.title === 'string' && raw.title.trim() ? ` "${raw.title.trim().slice(0, 60)}"` : ''}`;
-  const agendaItemName = it => `"${String((it && it.title) || '').slice(0, 60)}"`;
+  // a long title is cut at 60 with an ellipsis, so "longtail tou" never reads as a word
+  const agendaCut = t => (t.length > 60 ? t.slice(0, 59).trimEnd() + '\u2026' : t);
+  const agendaLabel = (raw, index) => `Item ${index + 1}${raw && typeof raw.title === 'string' && raw.title.trim() ? ` "${agendaCut(raw.title.trim())}"` : ''}`;
+  const agendaItemName = it => `"${agendaCut(String((it && it.title) || ''))}"`;
 
   /**
    * The whole import worked out against the trip, without touching it.
@@ -5320,7 +5322,26 @@ const TripLogic = (() => {
           // real distance to it and persist it on Add to trip - all of which a
           // venue with no reviews deserves exactly as much as a famous one.
           Object.assign(entry, placeIdentity(r));
+          entry.rated = true;
         }
+        out.push({ key, entry });
+        continue;
+      }
+      // RATINGS ARE OPT-IN (2026-11-30). A lookup nobody asked a rating of
+      // answers `ratingIncluded: false`: a resolved place (identity, position,
+      // hours) with `rated: false`, which is "not asked", never "no rating".
+      // Kept, not dropped: dropping it made the place a miss on every repaint.
+      if (r.status === 'ok' && r.ratingIncluded === false) {
+        const entry = {
+          status: 'ok',
+          name: typeof r.name === 'string' ? r.name : '',
+          mapsUri: typeof r.mapsUri === 'string' && /^https?:\/\//i.test(r.mapsUri) ? r.mapsUri : '',
+          rated: false,
+          ...placeIdentity(r),
+        };
+        const hours = sanitizeHours(r.hours);
+        if (hours) entry.hours = hours;
+        if (typeof r.foodType === 'string' && /^[a-z_]{1,40}$/.test(r.foodType)) entry.foodType = r.foodType;
         out.push({ key, entry });
         continue;
       }
@@ -5342,6 +5363,7 @@ const TripLogic = (() => {
         name: typeof r.name === 'string' ? r.name : '',
         rating: Math.round(r.rating * 10) / 10,
         userRatingCount: isFinite(count) && count > 0 ? Math.floor(count) : 0,
+        rated: true,
         mapsUri: uri,
         ...placeIdentity(r),
       };
@@ -5976,6 +5998,29 @@ const TripLogic = (() => {
     // wire, waiting in the queue, or deliberately parked after a failure. This
     // is the reservation that closes the duplicate-batch hole.
     const known = { has: key => cache.has(key) || entries.has(key) || inFlight.has(key) || deferredNow(key) };
+    // RATINGS ARE OPT-IN (2026-11-30). Does the cache already answer a lookup
+    // that wants (or does not want) a rating? Only an `ok` entry fetched
+    // WITHOUT one falls short of a rating request; a no_match is final either
+    // way, and an entry from before the flag existed was always rated.
+    const answers = (key, ratings) => {
+      const c = cache.get(key);
+      return !!c && (!ratings || c.status !== 'ok' || c.rated !== false);
+    };
+    const inFlightRated = new Set();
+    // Rating requests that arrived while the same place was already on the
+    // wire WITHOUT one: re-asked, with the rating, once that answer lands.
+    const ratingAfter = new Map(); // key -> entry
+    const knownRated = {
+      has: key => {
+        const e = entries.get(key);
+        if (e) { e.ratings = true; return true; }   // unsent: it simply asks for one
+        if (inFlight.has(key)) {
+          if (!inFlightRated.has(key) && !ratingAfter.has(key)) ratingAfter.set(key, null);
+          return true;
+        }
+        return deferredNow(key) || answers(key, true);
+      },
+    };
 
     function wake(ms) {
       if (waking) return;
@@ -6000,9 +6045,10 @@ const TripLogic = (() => {
           const key = list.shift();
           const e = entries.get(key);
           // dropped by a generation change, or resolved by an overlapping batch
-          if (!e || cache.has(key)) { entries.delete(key); continue; }
+          if (!e || answers(key, e.ratings)) { entries.delete(key); continue; }
           entries.delete(key);
           inFlight.add(key);
+          if (e.ratings) inFlightRated.add(key);
           batch.push(e);
         }
         if (batch.length >= batchMax) break;
@@ -6017,7 +6063,8 @@ const TripLogic = (() => {
     function requeue(batch) {
       for (const e of batch) {
         inFlight.delete(e.key);
-        if (cache.has(e.key)) continue;
+        inFlightRated.delete(e.key);
+        if (answers(e.key, e.ratings)) continue;
         e.attempts += 1;
         if (e.attempts >= maxAttempts) { deferred.set(e.key, now() + deferMs); continue; }
         if (e.gen !== gen) continue;
@@ -6040,7 +6087,12 @@ const TripLogic = (() => {
           // The wire form carries the AREA, not just the text: two cities
           // asking about the same business name are two questions, and the
           // server answers each against its own geography.
-          .then(() => send(batch.map(e => placeLookupRequest(e) || e.query)))
+          .then(() => send(batch.map(e => {
+            const req = placeLookupRequest(e);
+            if (!req) return e.query;
+            if (e.ratings) req.ratings = true;
+            return req;
+          })))
           .then(res => settle(batch, res || {}))
           .catch(() => settle(batch, { ok: false, transient: true }))
           .then(() => { busy -= 1; pump(); });
@@ -6049,9 +6101,17 @@ const TripLogic = (() => {
 
     function settle(batch, res) {
       if (res.ok) {
-        for (const e of batch) inFlight.delete(e.key);
+        for (const e of batch) { inFlight.delete(e.key); inFlightRated.delete(e.key); }
         const results = Array.isArray(res.results) ? res.results : [];
         for (const u of placesCacheUpdates(results)) cache.set(u.key, u.entry);
+        // the rating asked for while this batch was on the wire
+        for (const e of batch) {
+          if (!ratingAfter.has(e.key)) continue;
+          ratingAfter.delete(e.key);
+          if (answers(e.key, true) || entries.has(e.key)) continue;
+          entries.set(e.key, { ...e, ratings: true, priority: 'urgent', attempts: 0, gen });
+          hi.push(e.key);
+        }
         // `unavailable` holds no Google content and is never cached; it is
         // parked so the next repaint does not re-ask, and becomes eligible
         // again once the defer window passes.
@@ -6064,7 +6124,7 @@ const TripLogic = (() => {
         onUpdate(results);
         return;
       }
-      if (res.off) { off = true; hi = []; lo = []; entries.clear(); for (const e of batch) inFlight.delete(e.key); onUpdate([]); return; }
+      if (res.off) { off = true; hi = []; lo = []; entries.clear(); ratingAfter.clear(); for (const e of batch) { inFlight.delete(e.key); inFlightRated.delete(e.key); } onUpdate([]); return; }
       if (res.status === 429) stats.batches429 += 1;
       const attempt = Math.max(1, ...batch.map(e => e.attempts + 1));
       const ms = res.retryAfterMs != null
@@ -6089,10 +6149,13 @@ const TripLogic = (() => {
         // difference is that a half-resolved candidate set makes its winner
         // badges wrong, while a row without a rating is just a plain link.
         const priority = opt.priority === 'urgent' ? 'urgent' : 'normal';
-        const { misses } = planPlacesLookup(queries, known);
+        // `ratings: true` only for an explicit request (a "Check rating" click
+        // or a confirmed bulk load); everything else resolves without one.
+        const ratings = opt.ratings === true;
+        const { misses } = planPlacesLookup(queries, ratings ? knownRated : known);
         if (!misses.length) return 0;
         for (const m of misses) {
-          entries.set(m.key, { key: m.key, query: m.query, area: m.area || null, priority, gen, attempts: 0 });
+          entries.set(m.key, { key: m.key, query: m.query, area: m.area || null, ratings, priority, gen, attempts: 0 });
           (priority === 'urgent' ? hi : lo).push(m.key);
         }
         pump();

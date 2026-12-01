@@ -702,7 +702,7 @@ test('the agenda copy prompt offers adds only; the general assistant contract st
 });
 
 // Owner report, 2026-11-30: "Bang Niang Market" 17:00-18:00 and "Bang Niang
-// Market — street food" 18:00-19:30 (dinner at the market straight after
+// Market - street food" 18:00-19:30 (dinner at the market straight after
 // browsing it) was held as a possible duplicate, so the default press left the
 // dinner out. Two real spans that do not overlap are a sequence; the hour
 // window is only for an entry whose length is unknown. Neighbours on both
@@ -712,17 +712,17 @@ test('duplicates: back-to-back spans are a sequence; an overlap or an unknown le
   const market = at('Bang Niang Market', '17:00', '18:00');
   const kind = (a, b) => { const m = TL.agendaMatch(a, b); return m ? m.kind : null; };
   // the report itself, both orders
-  assert.equal(kind(market, at('Bang Niang Market — street food', '18:00', '19:30', { meal: 'dinner' })), null);
-  assert.equal(kind(at('Bang Niang Market — street food', '18:00', '19:30'), market), null);
+  assert.equal(kind(market, at('Bang Niang Market \u2014 street food', '18:00', '19:30', { meal: 'dinner' })), null);
+  assert.equal(kind(at('Bang Niang Market \u2014 street food', '18:00', '19:30'), market), null);
   // a gap inside the old hour window, still two real spans
   assert.equal(kind(at('Bang Niang Market', '17:00', '17:30'), at('Bang Niang Market food', '17:45', '18:30')), null);
   // one minute of overlap: held
-  assert.equal(kind(market, at('Bang Niang Market — street food', '17:59', '19:30')), 'possible');
+  assert.equal(kind(market, at('Bang Niang Market \u2014 street food', '17:59', '19:30')), 'possible');
   // the later entry has no end: its length is unknown, so the hour window holds it
-  assert.equal(kind(market, at('Bang Niang Market — street food', '18:00')), 'possible');
-  assert.equal(kind(at('Bang Niang Market', '17:00'), at('Bang Niang Market — street food', '18:00', '19:30')), 'possible');
+  assert.equal(kind(market, at('Bang Niang Market \u2014 street food', '18:00')), 'possible');
+  assert.equal(kind(at('Bang Niang Market', '17:00'), at('Bang Niang Market \u2014 street food', '18:00', '19:30')), 'possible');
   // ...and past the hour it is a repeat visit even then
-  assert.equal(kind(at('Bang Niang Market', '17:00'), at('Bang Niang Market — street food', '18:01')), null);
+  assert.equal(kind(at('Bang Niang Market', '17:00'), at('Bang Niang Market \u2014 street food', '18:01')), null);
   // the same start is still an exact duplicate, spans or not
   assert.equal(kind(market, at('Bang Niang Market', '17:00', '18:30')), 'exact');
 });
@@ -1020,4 +1020,14 @@ test('the approval key changes with the mode, the trust choice, the per-item dec
     plan(trip, list, { addPossible: [0] }), plan({ ...trip, items: trip.items.slice(0, 1) }, list, { mode: 'replace' }),
   ].map(TL.agendaApprovalKey);
   assert.equal(new Set(keys).size, keys.length, keys.join('\n'));
+});
+
+test('a title too long for a summary line is cut with an ellipsis, never mid-word without one', () => {
+  const long = 'Tonsai Pier — afternoon Maya Bay and snorkeling longtail tour';
+  const texts = TL.agendaScheduleClashes(
+    [{ id: 'm', type: 'activity', title: 'Monkey Beach', startDate: '2027-01-27', startTime: '14:00', endTime: '16:30' }],
+    [{ type: 'activity', title: long, startDate: '2027-01-27', startTime: '13:30', endTime: '18:30' }], []).map(c => c.text);
+  assert.equal(texts.length, 1, texts.join(' | '));
+  assert.ok(texts[0].includes(long.slice(0, 59).trimEnd() + '…"'), texts[0]);
+  assert.ok(!texts[0].includes('longtail tou"'), texts[0]);
 });

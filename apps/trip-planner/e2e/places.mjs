@@ -54,8 +54,11 @@ function placesMock(log, mode = 'ok', budget = { left: 500 }) {
         headers: { 'Retry-After': '3600' },
       };
     }
+    // Like tp-places since 2026-11-30: a rating only for a query that asked
+    // for one (`ratings: true`); every other lookup resolves without it.
     const ok = e => ({
-      id: e.id, query: e.q, status: 'ok', name: e.q, rating: 4.7, userRatingCount: 1481,
+      id: e.id, query: e.q, status: 'ok', name: e.q,
+      ...(e.ratings === true ? { rating: 4.7, userRatingCount: 1481, ratingIncluded: true } : { ratingIncluded: false }),
       mapsUri: 'https://maps.google.com/?cid=1', confidence: 1, lat: 35.66, lon: 139.7,
       placeId: 'pid-' + e.id, verified: true, areaBasis: 'point',
     });
@@ -442,14 +445,22 @@ export async function run({ base, cdpPort }) {
         q.some(x => /Typed Hotel/.test(x)), JSON.stringify(q), s);
       await t('tp-places P0b: and nothing else is: no activity, no saved stay, no cancelled stay',
         q.length === 1, JSON.stringify(q), s);
-      // The stay's lookup is already paid for, so its rating shows for free;
-      // the activities were never asked for and still offer "Check rating".
+      // Ratings are opt-in (owner, 2026-11-30): the anchor resolves the stay
+      // WITHOUT a rating, so no row shows a star and every row still offers
+      // "Check rating"; the anchor's own request asked for none.
       const rowsNow = await evaluate(s, `[...document.querySelectorAll('#board .tpm-check[data-place-key]')].map(b => ({
         key: b.dataset.placeKey, state: b.dataset.state, rated: !!(b.previousElementSibling && b.previousElementSibling.querySelector('.tpm-rating')) }))`);
-      await t('tp-places P0b: the anchored stay shows its (already paid) rating; the activities stay unloaded',
-        rowsNow.filter(r => /typed hotel/.test(r.key)).every(r => r.rated && r.state === 'loaded')
-          && rowsNow.filter(r => /museum|ramen/.test(r.key)).every(r => !r.rated && r.state === 'idle'),
-        JSON.stringify(rowsNow), s);
+      const anchorEntries = log.flatMap(e => e.entries).filter(e => /Typed Hotel/.test(e.q));
+      await t('tp-places P0b: the anchor asks Google for no rating, and no row shows one unasked',
+        anchorEntries.length === 1 && anchorEntries.every(e => e.ratings !== true)
+          && rowsNow.length >= 3 && rowsNow.every(r => !r.rated && r.state === 'idle'),
+        JSON.stringify({ anchorEntries, rowsNow }), s);
+      // and the stay's own "Check rating" then asks once, WITH a rating, and paints it
+      await clickSel(s, '#board .tpm-check[data-place-key*="typed hotel"]', { settle: 400 });
+      await waitForExpr(s, `!!document.querySelector('#board .tp-maps-link[data-place-key*="typed hotel"] .tpm-rating')`, { timeout: 8000 });
+      const rated = log.flatMap(e => e.entries).filter(e => /Typed Hotel/.test(e.q));
+      await t('tp-places P0b: the stay\'s Check rating sends one rated lookup and shows the star',
+        rated.length === 2 && rated[1].ratings === true, JSON.stringify(rated), s);
       const saved = await evaluate(s, `(() => { const db = JSON.parse(localStorage.getItem('trip-planner:v1'));
         const it = db.trips[0].items.find(i => /Typed Hotel/.test(i.title)); return it && it.place || null; })()`);
       await t('tp-places P0b: the resolved stay is persisted with its point',
@@ -457,7 +468,7 @@ export async function run({ base, cdpPort }) {
       await switchView(s, 'days');
       await sleep(1200);
       await t('tp-places P0b: opening Days asks for nothing more',
-        asked().length === 1, JSON.stringify(asked()), s);
+        asked().length === 2, JSON.stringify(asked()), s);
 
       const before = log.length;
       await gotoHard(s, base + APP, { settle: 1600 });
@@ -823,7 +834,10 @@ export async function run({ base, cdpPort }) {
         const kyoto = /Kyoto/i.test(e.city || e.q);
         return {
           id: e.id, query: e.q, status: 'ok', name: e.q,
-          rating: kyoto ? 4.2 : 4.6, userRatingCount: kyoto ? 512 : 1290,
+          // like tp-places since 2026-11-30: a rating only when asked for
+          ...(e.ratings === true
+            ? { rating: kyoto ? 4.2 : 4.6, userRatingCount: kyoto ? 512 : 1290, ratingIncluded: true }
+            : { ratingIncluded: false }),
           mapsUri: 'https://maps.google.com/?cid=' + (kyoto ? '2' : '1'),
           placeId: kyoto ? 'PID_KYOTO' : 'PID_TOKYO',
           verified: true, areaBasis: 'point', confidence: 0.95,
@@ -859,7 +873,21 @@ export async function run({ base, cdpPort }) {
       await setValue(s, '#assistPasteBox', P11_REPLY);
       await clickSel(s, '#assistPasteReview', { settle: 500 });
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length === 3`, { timeout: 8000 });
-      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"]').length >= 3`, { timeout: 8000 });
+      // the two resolved cards offer "Check rating"; the refused one is settled
+      await waitForExpr(s, `document.querySelectorAll('#assistMessages .ap-rating [data-act="check-rating"]').length === 2
+        && document.querySelectorAll('#assistMessages .ap-rating[data-painted="1"]').length === 1`, { timeout: 8000 });
+      await t('tp-places P11: rendering the cards asks Google for NO rating and shows none',
+        p11log.flat().length > 0 && p11log.flat().every(e => e.ratings !== true)
+          && !(await evaluate(s, `!!document.querySelector('#assistMessages .apr-chip')`)),
+        JSON.stringify(p11log.flat().map(e => ({ q: e.q, ratings: !!e.ratings }))), s);
+      // ratings are opt-in: each resolved card's own "Check rating"
+      const ratedBefore = p11log.flat().filter(e => e.ratings === true).length;
+      await evaluate(s, `(()=>{ document.querySelectorAll('#assistMessages .ap-rating [data-act="check-rating"]').forEach(b => b.click()); return 1 })()`);
+      await waitForExpr(s, `document.querySelectorAll('#assistMessages .apr-chip').length === 2`, { timeout: 8000 });
+      const ratedNow = p11log.flat().filter(e => e.ratings === true);
+      await t('tp-places P11: Check rating sends exactly one rated lookup per card, each with its own city',
+        ratedNow.length - ratedBefore === 2 && ratedNow.some(e => e.city === 'Tokyo') && ratedNow.some(e => e.city === 'Kyoto'),
+        JSON.stringify(ratedNow.map(e => ({ q: e.q, city: e.city }))), s);
 
       const cards = () => evaluate(s, `[...document.querySelectorAll('#assistMessages .assist-proposal')].map(c => {
         const r = c.querySelector('.ap-rating');
@@ -950,11 +978,11 @@ export async function run({ base, cdpPort }) {
           && (saved.find(i => /Kyoto/.test(i.location)) || {}).place?.id === 'PID_KYOTO',
         JSON.stringify(saved.map(i => [i.location, i.place && i.place.id])), s);
 
-      // The assistant's cards rated themselves while the trip's own Tsukiji
-      // row was never asked for: chat is automatic, the itinerary on demand.
-      // The Days rows are then bulk-loaded, and the accepted places bill
-      // nothing (the cards already resolved them).
-      await t('tp-places P0 (14): chat rates its own cards with no itinerary lookup asked for',
+      // The cards' ratings were asked for on the cards, and the trip's own
+      // Tsukiji row was never asked for. The Days rows are then bulk-loaded:
+      // the accepted places paint the ratings the session already holds and
+      // bill nothing (the cards already resolved and rated them).
+      await t('tp-places P0 (14): the cards\' checks ask nothing for the itinerary\'s own rows',
         (await evaluate(s, `(() => { const b = [...document.querySelectorAll('#board .tpm-check[data-place-key]')]
           .find(x => /tsukiji/.test(x.dataset.placeKey)); return b ? b.dataset.state : 'missing'; })()`)) === 'idle'
           && !p11log.flat().some(e => /Tsukiji/.test(e.q)),

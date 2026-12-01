@@ -7589,8 +7589,10 @@
     });
     const ratings = opts.map(o => {
       const slot = o.querySelector('.ap-rating');
-      const entry = slot && placesCache.get(slot.dataset.placeKey || '');
-      return entry && entry.status === 'ok'
+      const key = slot ? slot.dataset.placeKey || '' : '';
+      const entry = key && placesCache.get(key);
+      // ratings are opt-in: only a star the traveller asked for on this card
+      return entry && entry.status === 'ok' && typeof entry.rating === 'number' && cardRatingAsked.has(key)
         ? { rating: entry.rating, count: entry.userRatingCount || 0 } : null;
     });
     // A candidate whose verified hours refuse its own start time (closed) or
@@ -10524,7 +10526,7 @@
   // the span overlaps the warnings panel does not check, and opening hours
   // for the venues whose hours this session ALREADY holds (no lookup is made).
   function agendaScheduleCheck(trip, plan) {
-    const out = { warnings: [], clashes: [], hoursVerified: [], hoursOk: 0, hoursUnchecked: 0 };
+    const out = { warnings: [], clashes: [], hoursVerified: [], hoursOk: 0, hoursUnchecked: 0, hoursNone: 0, hoursLookups: [] };
     if (!trip || !plan.add.length) return out;
     const { built, items } = agendaTrialItems(trip, plan);
     try {
@@ -10534,18 +10536,37 @@
     out.clashes = agendaScheduleClashes(trip.items || [], built, plan.removeIds).map(c => c.text);
     try { agendaDistanceChecks(items, built, out); }
     catch (e) { console.error('trip-planner: import distance check failed', e && e.message); }
+    // Opening hours, from what this session's Places lookups already hold. A
+    // place nothing has looked up yet is UNCHECKED, and its lookup is offered
+    // (hoursLookups) for the explicit "Check opening hours" below; a place
+    // Google resolved with no hours at all is said separately, because looking
+    // it up again cannot help. The minimum visit window is the one the
+    // assistant's cards apply (recommendWindowMin), so "closes too soon" means
+    // the same thing on both surfaces; before 2026-11-30 the import counted
+    // that state as open.
+    const want = new Map();
     for (const it of built) {
       if (!isPlaceType(it) || !/^\d{2}:\d{2}$/.test(it.startTime || '')) continue;
       const lookup = placeFor(it, trip);
       const entry = lookup && placesCache.get(lookup.key);
-      if (!entry || !entry.hours) { out.hoursUnchecked++; continue; }
-      const v = hoursVerdict(entry.hours, it.startDate, it.startTime, 0);
-      if (v.status === 'closed' || v.status === 'beforeOpen') {
-        const day = hoursIntervalsForDate(entry.hours, it.startDate);
-        out.hoursVerified.push(`"${it.title}" on ${fmtDate(it.startDate)} at ${fmtTime(it.startTime)}: ${v.status === 'closed' ? 'closed' : 'not open yet'} (Google Maps hours that day: ${hoursLineText(day, fmtTime)})`);
-      } else if (v.status === 'open' || v.status === 'closingSoon') out.hoursOk++;
+      if (!entry || !entry.hours) {
+        if (entry && entry.status === 'ok') out.hoursNone++;
+        else {
+          out.hoursUnchecked++;
+          if (lookup && !entry) want.set(lookup.key, lookup);
+        }
+        continue;
+      }
+      const v = hoursVerdict(entry.hours, it.startDate, it.startTime, recommendWindowMin(it) || 0);
+      const day = () => hoursLineText(hoursIntervalsForDate(entry.hours, it.startDate), fmtTime);
+      const at = `"${it.title}" on ${fmtDate(it.startDate)} at ${fmtTime(it.startTime)}`;
+      if (v.status === 'closed') out.hoursVerified.push(`${at}: closed (Google Maps hours that day: ${day()})`);
+      else if (v.status === 'beforeOpen') out.hoursVerified.push(`${at}: not open yet (Google Maps hours that day: ${day()})`);
+      else if (v.status === 'closingSoon') out.hoursVerified.push(`${at}: closes too soon after the planned time for this kind of visit (Google Maps hours that day: ${day()})`);
+      else if (v.status === 'open') out.hoursOk++;
       else out.hoursUnchecked++;
     }
+    out.hoursLookups = [...want.values()];
     return out;
   }
 
@@ -10600,6 +10621,65 @@
         if (km > AWAY_KM) out.away.push(`"${it.title}" on ${fmtDate(d)} is about ${Math.round(km)} km from that night's stay, "${host.title}", and no flight or transport is planned that day`);
       }
     }
+  }
+
+  // What the check could NOT say, and the one explicit way to say more: a
+  // Google lookup per unchecked place, without ratings, only on a press.
+  function agendaUncheckedHtml(c) {
+    const parts = [];
+    if (c.hoursUnchecked) parts.push(`opening hours, weekly closing days and holidays for ${plural(c.hoursUnchecked, 'timed place')} (not looked up on Google yet)`);
+    if (c.hoursNone) parts.push(`opening hours for ${plural(c.hoursNone, 'place')} Google lists without any hours`);
+    if (c.distanceUnchecked) parts.push(`travel time and distance for ${plural(c.distanceUnchecked, 'item')} with no exact location on this device (an area-level guess is not measured)`);
+    let html = parts.length ? `<p class="afs-unchecked">Not checked: ${esc(parts.join('; '))}.</p>` : '';
+    if (c.hoursOk) {
+      html += `<p class="afs-unchecked">Open at the planned time by Google's listed hours: ${esc(plural(c.hoursOk, 'place'))}. `
+        + 'Google lists weekly hours, and dated hours only for the coming days, so a holiday or seasonal closure on a later date is not known.</p>';
+    }
+    const n = c.hoursLookups.length;
+    if (n && !placesQueue.status().off) {
+      html += `<p class="afs-hours-check"><button type="button" class="btn" id="agendaCheckHours">Check opening hours on Google (${esc(plural(n, 'place'))})</button>`
+        + ' <span class="afs-unchecked">One Google lookup per place, from the shared monthly allowance. Ratings are not fetched.</span></p>';
+    }
+    return html;
+  }
+
+  // THE EXPLICIT HOURS CHECK. Nothing is looked up until the traveller has
+  // read how many lookups it is; then the places go through the same queue,
+  // quota and dedupe as every other lookup, WITHOUT ratings, and the summary
+  // repaints as answers land (placesQueue.onUpdate).
+  let agendaHoursAsked = false;
+  function checkAgendaHours() {
+    const boxEl = $('#assistPasteBox');
+    const read = boxEl ? readPastedAgenda(boxEl.value || '') : null;
+    const lookups = read && read.kind === 'import' && read.check ? read.check.hoursLookups : [];
+    if (!lookups.length) return;
+    const st = placesQueue.status();
+    if (st.off) { toast('Google lookups are not available on this site right now.'); return; }
+    if (st.paused && st.scope) { toast('Google lookups are paused for now - ' + placesPauseReason(st.scope) + '.'); return; }
+    const n = lookups.length;
+    confirmDialog(
+      `Check opening hours for ${plural(n, 'place')} on Google?`,
+      `This looks up ${plural(n, 'place')} on Google so the summary can check each one's listed hours at its planned time. `
+        + 'Each one uses a Google Places request from the monthly allowance. No ratings are fetched. Nothing is added to the trip until you press "Add the AI\'s reply".',
+      `Check ${plural(n, 'place')}`,
+      () => {
+        agendaHoursAsked = true;
+        placesQueue.request(lookups, { priority: 'urgent' });
+        renderAgendaPreview();
+      },
+      { icon: '🕒', tone: 'primary' });
+    const note = $('#confirmNote');
+    const stamp = String(Date.now()) + Math.random();
+    note.dataset.stamp = stamp;
+    note.textContent = 'Checking how many Google lookups are left…';
+    note.hidden = false;
+    fetchLookupsLeft().then(b => {
+      if (note.dataset.stamp !== stamp || note.hidden) return;
+      const line = lookupsLeftNote(b, n);
+      note.textContent = line.text.replace('would show "Rating unavailable (quota limit)"', 'would stay unchecked');
+      note.classList.toggle('is-short', !!b && b.left < n);
+      if (line.block) $('#confirmYes').disabled = true;
+    });
   }
 
   const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : (many || one + 's')}`;
@@ -10662,7 +10742,7 @@
     if (c && p.add.length) {
       const verified = [...c.warnings, ...c.clashes, ...(c.travel || []), ...(c.away || []), ...c.hoursVerified];
       lines.push(`<div class="afs-block"><p class="afs-sub">Checked by the app</p>${verified.length ? listHtml(verified, 'afs-warnlist', 20) : '<p class="afs-ok">No new warnings, overlaps or closed venues found by the app\'s own rules.</p>'}`
-        + `<p class="afs-unchecked">Not checked: opening hours, weekly closing days and holidays for ${esc(plural(c.hoursUnchecked, 'timed place'))} (no Google hours loaded for ${c.hoursUnchecked === 1 ? 'it' : 'them'}; Review one by one checks them, or Check rating on the row in Days view after adding)${c.distanceUnchecked ? `, and travel time and distance for ${esc(plural(c.distanceUnchecked, 'item'))} with no location this device already knows` : ''}.${c.hoursOk ? ` Open at the planned time per Google hours already loaded: ${esc(plural(c.hoursOk, 'place'))}.` : ''}</p></div>`);
+        + agendaUncheckedHtml(c) + '</div>');
     }
     const notes = [...p.notes, ...p.duplicates.map(x => `${x.label} ${x.reason}`)];
     const ignored = p.ignored.map(([k, n]) => `${k} (${n})`);
@@ -10917,6 +10997,11 @@
         scheduleDistanceRepaint();
       }
       persistResolvedPlaces(results);
+      // the import summary's explicit hours check: repaint it as answers land
+      if (agendaHoursAsked && results.length) {
+        const box = $('#assistPasteSummary');
+        if (box && !box.hidden) renderAgendaPreview();
+      }
       placesQuotaNotice();
       withdrawQuotaRefusedRows();
       syncRowRatings();
@@ -11052,6 +11137,15 @@
       return;
     }
     if (entry.status !== 'ok') return;
+    // RATINGS ARE OPT-IN (owner, 2026-11-30). The card's own lookup resolves
+    // the place (identity, position, opening hours) WITHOUT a rating; a star
+    // is shown only after "Check rating" on this card asked for one. A rating
+    // checked elsewhere (a Days row) is not shown here unasked.
+    const key = el.dataset.placeKey || '';
+    if (!cardRatingAsked.has(key) || typeof entry.rating !== 'number') {
+      el.innerHTML = cardRatingButtonHtml(key);
+      return;
+    }
     el.dataset.painted = '1';
     // Marks a slot holding a REAL rating chip, which is the one case where the
     // separate "Verify on Google Maps" link is redundant (the chip is that
@@ -11066,6 +11160,31 @@
         ${count ? `<span class="apr-count">(${esc(count)})</span>` : ''}
         <span class="apr-brand">Google Maps</span>
       </a>`;
+  }
+
+  // The card's "Check rating", worded and styled as a row's (paintRowRatingControl),
+  // derived from the queue every paint: asked and on the wire -> loading;
+  // asked and still unrated -> Google did not answer, press again.
+  const cardRatingAsked = new Set();
+  function cardRatingButtonHtml(key) {
+    const asked = cardRatingAsked.has(key);
+    const loading = asked && placesQueue.isPending(key);
+    const state = loading ? 'loading' : (asked ? 'failed' : 'idle');
+    const text = loading ? '⭐ Loading…' : (asked ? 'Rating unavailable' : '☆ Check rating');
+    const title = loading ? 'Looking this place up on Google'
+      : (asked ? 'Google did not answer for this place. Press to try again in a few minutes.' : 'Look up this place\'s Google rating (one Google Places request)');
+    return `<button type="button" class="tpm-check apr-check" data-act="check-rating" data-state="${state}" title="${esc(title)}"${loading ? ' disabled aria-busy="true"' : ''}>${esc(text)}</button>`;
+  }
+  function requestCardRating(slot) {
+    const lookup = slot && lookupFromEl(slot);
+    if (!lookup) return;
+    const st = placesQueue.status();
+    if (st.off) { toast('Google ratings are not available on this site right now.'); return; }
+    if (st.paused && st.scope) { toast('Google ratings are paused for now - ' + placesPauseReason(st.scope) + '.'); return; }
+    cardRatingAsked.add(lookup.key);
+    placesQueue.request([lookup], { priority: 'urgent', ratings: true });
+    delete slot.dataset.painted;
+    paintRatingSlot(slot);
   }
 
   // The definitive fix for "Verify opened the wrong place": once the lookup has
@@ -11085,22 +11204,28 @@
   // a repeat paintPlaces call (a later batch, a re-render sharing the cache) a
   // no-op, and the count parenthetical is dropped when Google has no reviews.
   function paintTripMapsLink(el) {
-    if (el.dataset.painted === '1') return;
-    const entry = placesCache.get(el.dataset.placeKey || '');
+    const key = el.dataset.placeKey || '';
+    const entry = placesCache.get(key);
     if (!entry || entry.status !== 'ok') return;
     // The card and the row read the SAME entry now, so they cannot disagree
     // about whether this place resolved - which is the whole 2026-08-27 Kyoto
     // complaint ("No rating match" on the card, a rating on the agenda).
-
-    el.dataset.painted = '1';
+    // One definition of "the URL for a resolved place" (placeEntryUrl), shared
+    // with the card's rating chip and its Maps link, so all three surfaces
+    // point at the same entity in the same form. Identity, not a rating: it
+    // upgrades whoever resolved the place.
+    if (el.dataset.painted !== '1') {
+      el.dataset.painted = '1';
+      const href = placeEntryUrl(entry);
+      if (href) el.setAttribute('href', href);
+    }
+    // RATINGS ARE OPT-IN (owner, 2026-11-30): the star is painted only on a
+    // place this itinerary asked a rating of ("Check rating", "Load all").
+    if (el.dataset.rated === '1' || !rowRatingAsked.has(key) || typeof entry.rating !== 'number') return;
+    el.dataset.rated = '1';
     const count = entry.userRatingCount ? entry.userRatingCount.toLocaleString() : '';
     const aria = `${entry.rating} out of 5 on Google Maps${count ? ', ' + count + ' reviews' : ''}. Opens Google Maps.`;
     el.setAttribute('aria-label', aria);
-    // One definition of "the URL for a resolved place" (placeEntryUrl), shared
-    // with the card's rating chip and its Maps link, so all three surfaces
-    // point at the same entity in the same form.
-    const href = placeEntryUrl(entry);
-    if (href) el.setAttribute('href', href);
     const seg = document.createElement('span');
     seg.className = 'tpm-rating';
     seg.innerHTML = ` <span class="tpm-sep" aria-hidden="true">·</span> `
@@ -11286,10 +11411,12 @@
   // not anyone reads it, and Google's terms forbid keeping one, so every
   // billed lookup has to be one somebody actually wanted. Demand is split:
   //
-  //   ASSISTANT CANDIDATES (.ap-rating) are asked for immediately. They are a
-  //   comparison the traveller explicitly requested, they arrive together in an
-  //   open panel, and the pick-one badges (candidateBadges) are a judgement
-  //   ACROSS the set - half a set is a worse answer than none.
+  //   ASSISTANT CANDIDATES (.ap-rating) are RESOLVED immediately - identity,
+  //   position and opening hours, which the distance chips, the hours gate and
+  //   Add to trip need - but WITHOUT a rating. Since 2026-11-30 a rating is
+  //   requested and shown only after the card's own "Check rating" (owner:
+  //   ratings are strictly opt-in), and the rated/popular badges judge only
+  //   the stars the traveller asked for.
   //
   //   ITINERARY ROWS (.tp-maps-link) are asked for ONE PLACE AT A TIME, when
   //   the traveller presses that row's "Check rating" (owner request,
@@ -11303,9 +11430,10 @@
   //   STAYS with no saved point are the one exception, and it is anchorStays
   //   that asks, not a row: the whole day is measured from them.
   //
-  // Whatever the session cache already holds is painted on every row for
-  // free, whoever paid for it (a click, the bulk load, the assistant, a stay
-  // anchor), so a place rated in Days is rated in Timeline with no request.
+  // A row shows a star only for a place the ITINERARY asked a rating of (a
+  // click or the bulk load, rowRatingAsked); a place rated in Days is then
+  // rated in Timeline with no request. A rating a card asked for is not
+  // painted on a row unasked, nor the reverse (cardRatingAsked).
 
   // What the traveller has ASKED for on the itinerary this session (a click or
   // the bulk load), and which of those a quota refused. Session-only: the
@@ -11327,8 +11455,13 @@
   //   idle     nobody has asked
   function rowRatingState(key) {
     const entry = placesCache.get(key);
-    if (entry && entry.status === 'ok' && Number.isFinite(entry.rating)) return { state: 'loaded' };
-    if (entry) {
+    // loaded means a star this itinerary ASKED for; a rating the session holds
+    // for another reason (a card's check) is not shown, so the row offers one
+    const hasStar = entry && entry.status === 'ok' && Number.isFinite(entry.rating);
+    if (hasStar && rowRatingAsked.has(key)) return { state: 'loaded' };
+    // resolved without a rating, or rated but not asked here: still offered
+    const unasked = entry && entry.status === 'ok' && (entry.rated === false || hasStar);
+    if (entry && !unasked) {
       const label = placeStateLabel(entry);
       return { state: 'settled', text: label ? label.text : 'Rating unavailable', why: label ? label.why : '' };
     }
@@ -11424,7 +11557,9 @@
     }
     for (const l of lookups) rowRatingQuota.delete(l.key);
     if (priority === 'urgent') placesQueue.promote(lookups);
-    const n = placesQueue.request(lookups, { priority });
+    const n = placesQueue.request(lookups, { priority, ratings: true });
+    // a star the session already holds paints now, with no request
+    paintPlaces(document);
     syncRowRatings();
     return n;
   }
@@ -11549,8 +11684,8 @@
   // not verified" check are measured from; the free geocoders can put it on a
   // province centroid and print a confident 344 km day. So on every render the
   // stays that cannot answer for themselves (stayNeedsAnchor, trip-logic.js)
-  // are resolved without a click. The stay's rating then shows for free (the
-  // response is already paid for), and it costs about one billed call per
+  // are resolved without a click, WITHOUT a rating (it is not shown unless
+  // the row's "Check rating" asks), and it costs about one billed call per
   // typed hotel per 29 days: the result is
   // persisted by persistResolvedPlaces, the session cache and the queue's
   // reservation stop any repeat within a page, and a name that matches
@@ -13431,6 +13566,7 @@
   $('#assistTierBody').addEventListener('click', e => {
     if (e.target.closest('#assistPasteParse')) handleAssistPaste(false);
     else if (e.target.closest('#assistPasteReview')) handleAssistPaste(true);
+    else if (e.target.closest('#agendaCheckHours')) checkAgendaHours();
     else if (e.target.closest('#assistKeySave')) handleKeySave();
     else if (e.target.closest('#assistKeyRemove')) handleKeyRemove();
   });
@@ -13470,6 +13606,7 @@
     const card = btn.closest('.assist-proposal');
     if (!card) return;
     const act = btn.dataset.act;
+    if (act === 'check-rating') { requestCardRating(btn.closest('.ap-rating')); return; }
     if (act === 'accept-set') {
       const chosen = card.querySelector('input[type="radio"]:checked');
       if (!chosen) return;
@@ -13523,6 +13660,11 @@
   }
   $('#assistMessages').addEventListener('click', onProposalClick);
   $('#importBookingResult').addEventListener('click', onProposalClick);
+  // the item form's picked-hotel slot offers the same card "Check rating"
+  $('#stayRating').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-act="check-rating"]');
+    if (btn) requestCardRating(btn.closest('.ap-rating'));
+  });
   $('#assistMessages').addEventListener('change', e => {
     const radio = e.target.closest('.assist-set input[type="radio"]');
     if (!radio) return;

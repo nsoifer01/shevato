@@ -3494,13 +3494,30 @@ test('placesCacheUpdates caches ok and tombstones no_match', () => {
     key: 'narisawa tokyo',
     entry: {
       status: 'ok', name: 'Narisawa', rating: 4.4, userRatingCount: 1204,
-      mapsUri: 'https://maps.google.com/?cid=1',
+      mapsUri: 'https://maps.google.com/?cid=1', rated: true,
       placeId: '', verified: false, areaBasis: 'none', confidence: 0,
     },
   });
   // the tombstone keeps the reason: "generic_query" is how the card knows it can
   // only offer a search, and it costs nothing to learn (the server never bills it)
   assert.deepEqual(out[1], { key: 'somewhere nice', entry: { status: 'no_match', reason: 'generic_query' } });
+});
+
+// Ratings are opt-in (2026-11-30): a lookup made without one answers
+// `ratingIncluded: false`. It is a RESOLVED place and is cached as one, marked
+// rated:false; before this it was dropped, so every repaint re-asked.
+test('placesCacheUpdates keeps a rating-free answer as a resolved place, marked unrated-by-choice', () => {
+  const out = L.placesCacheUpdates([
+    { id: 'raya@phuket', query: 'Raya Restaurant', status: 'ok', name: 'Raya Restaurant', mapsUri: 'https://maps.google.com/?cid=4242',
+      ratingIncluded: false, placeId: 'ChIJraya', verified: true, areaBasis: 'point', confidence: 1, lat: 7.8869, lon: 98.3901 },
+  ]);
+  assert.equal(out.length, 1);
+  const e = out[0].entry;
+  assert.equal(e.status, 'ok');
+  assert.equal(e.rated, false);
+  assert.equal(e.rating, undefined);
+  assert.equal(e.placeId, 'ChIJraya');
+  assert.equal(e.mapsUri, 'https://maps.google.com/?cid=4242');
 });
 
 test('placesCacheUpdates never caches unavailable, so a later card can retry', () => {

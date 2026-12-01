@@ -66,7 +66,7 @@ test('owner report: no stop on Khao Lak or Phi Phi is measured from a low-confid
   assert.doesNotMatch(html, /Small Sandy Beach&quot; is about .* away but is scheduled/, 'no impossible hop from the wrong centroid');
   assert.doesNotMatch(html, /Long Beach \(Hat Yao\)&quot; is about .* away but is scheduled/, 'no impossible hop from the wrong centroid');
   // and it says what it could not measure, instead of measuring it wrongly
-  assert.match(html, /travel time and distance for \d+ items? with no location/);
+  assert.match(html, /travel time and distance for \d+ items? with no exact location/);
   assert.deepEqual(app.errors, []);
 });
 
@@ -83,7 +83,7 @@ test('a CONFIDENT centroid of another city still raises the legitimate far-from-
   const geo = { ...NOMINATIM_LOW, bangkok: { lat: 13.7524938, lon: 100.4935089, name: 'Bangkok', cc: 'TH', country: 'Thailand', conf: 'confident', kind: 'city' } };
   const app = bootApp({ storage: seeded({ geo }) });
   const html = await preview(app, JSON.stringify([
-    { type: 'activity', title: 'X10 Khaolak Resort — breakfast', location: 'Khao Lak', startDate: '2027-01-20', startTime: '09:00', endTime: '09:45', mapsQuery: 'X10 Khaolak Resort Khao Lak' },
+    { type: 'activity', title: 'X10 Khaolak Resort \u2014 breakfast', location: 'Khao Lak', startDate: '2027-01-20', startTime: '09:00', endTime: '09:45', mapsQuery: 'X10 Khaolak Resort Khao Lak' },
     { type: 'activity', title: 'Wat Pho', location: 'Bangkok', startDate: '2027-01-20', startTime: '10:00', endTime: '11:00', mapsQuery: 'Wat Pho Bangkok' },
   ]));
   assert.match(html, /&quot;Wat Pho&quot; on Jan 20, 2027 is about 6\d\d km from that night&#39;s stay, &quot;X10 Khaolak Resort&quot;/);
