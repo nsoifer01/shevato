@@ -4160,6 +4160,10 @@ const TripLogic = (() => {
 
   const AGENDA_TYPES = ['flight', 'transport', 'local', 'activity', 'stay', 'note'];
   const AGENDA_STATUSES = ['booked', 'to-book', 'decide', 'cancelled'];
+  // What an AI agenda may set. Booked and Cancelled are facts only the
+  // traveller can record: a pasted reply carrying either lands as To book
+  // (validateAgendaItem), and the generated prompt offers exactly these.
+  const AGENDA_AI_STATUSES = ['to-book', 'decide'];
   const AGENDA_STATUS_WORDS = { 'booked': 'booked', 'to book': 'to-book', 'to-book': 'to-book', 'decide': 'decide', 'decide later': 'decide', 'cancelled': 'cancelled', 'canceled': 'cancelled' };
   const AGENDA_PAYMENTS = ['cash', 'card', 'prepaid'];
   // Every field an item can store. Anything else is reported as ignored.
@@ -4454,7 +4458,12 @@ const TripLogic = (() => {
       if (!AGENDA_CLOCK.test(t)) err(k, `"${String(v).slice(0, 10)}" is not a 24-hour time (HH:MM)`);
       else raw[k] = t;
     }
-    if (raw.type === 'stay' && raw.startTime) delete raw.startTime;
+    // A stay has no start clock in this app (check-in is a date); said, not
+    // dropped in silence.
+    if (raw.type === 'stay' && raw.startTime) {
+      notes.push(`a stay has no start time in Trip Planner, so ${raw.startTime} is not kept`);
+      delete raw.startTime;
+    }
     // Ending at an earlier clock than it starts, on no stated end date, is an
     // overnight activity (a New Year's Eve temple visit, 22:00 to 01:30). A
     // flight or a train may land at an earlier LOCAL clock the same day, so
@@ -4490,7 +4499,9 @@ const TripLogic = (() => {
       }
     }
 
-    const meal = str('meal');
+    // Case-insensitive like `type`: one "Dinner" blocked a whole agenda.
+    const mealIn = str('meal');
+    const meal = typeof mealIn === 'string' ? mealIn.trim().toLowerCase() : mealIn;
     if (meal !== undefined && meal !== '') {
       if (!isMealKind(meal)) err('meal', `must be one of ${Object.keys(MEAL_META).join(', ')}`);
       else if (raw.type && raw.type !== 'activity') err('meal', 'only applies to an activity');
@@ -4534,6 +4545,12 @@ const TripLogic = (() => {
       if (raw.status === 'booked') {
         raw.status = 'to-book';
         adjusted.push('was marked booked; added as To book, because a pasted reply cannot confirm a booking');
+      }
+      // Nor cancel one: an AI agenda proposes plans, and a Cancelled entry is
+      // a record of something the traveller called off.
+      if (raw.status === 'cancelled') {
+        raw.status = 'to-book';
+        adjusted.push('was marked cancelled; added as To book, because a pasted reply cannot record a cancellation');
       }
       if (raw.cost != null) {
         const was = `${raw.cost} ${raw.costCurrency || ''}`.trim();
@@ -4584,8 +4601,9 @@ const TripLogic = (() => {
   // the same nights for a stay, AND one of: the same name, the same Google
   // place ID, or the same maps query. They are a POSSIBLE duplicate (shown
   // and held for the traveller's decision, never silently dropped) when the
-  // type, day and city fit and the times overlap or start within an hour of
-  // each other (or either has no time), and one name contains the other
+  // type, day and city fit and the times overlap, or start within an hour of
+  // each other when either has no end time (or either has no time at all),
+  // and one name contains the other
   // ("Fushimi Inari" / "Fushimi Inari Taisha"), the maps queries or place
   // IDs agree, or both carry coordinates within 150 m. The same venue on
   // another day, or later the same day with no overlap, is a repeat visit and
@@ -4609,7 +4627,13 @@ const TripLogic = (() => {
     if (sa === sb) return 'same';
     const ea = agendaMin(a.endTime), eb = agendaMin(b.endTime);
     const endA = ea != null && ea > sa ? ea : sa, endB = eb != null && eb > sb ? eb : sb;
-    if (Math.abs(sa - sb) <= AGENDA_NEAR_MIN || (sa < endB && sb < endA)) return 'near';
+    if (sa < endB && sb < endA) return 'near';
+    // Two real spans that do not overlap are a SEQUENCE, however close: the
+    // market at 17:00-18:00 and dinner at that market at 18:00 are two plans
+    // (owner report, 2026-11-30). The hour window is for an entry with no end,
+    // whose length nobody knows.
+    const spans = ea != null && ea > sa && eb != null && eb > sb;
+    if (!spans && Math.abs(sa - sb) <= AGENDA_NEAR_MIN) return 'near';
     return 'apart';
   }
 
@@ -9154,6 +9178,16 @@ const TripLogic = (() => {
     + 'Never introduce a slot type the traveller did not request. '
     + 'Write your normal explanation as plain prose around the JSON block.';
 
+  // The importable agenda's contract: adds only. The general contract above
+  // also offers update, remove and a "group" for alternatives, which the
+  // agenda request then forbids two paragraphs later (found 2026-11-30); a
+  // reply that follows the first instruction leaves the one-press import.
+  const ASSIST_CONTRACT_AGENDA = 'Put every item in a ```json fenced block as {"tripActions":[{"op":"add","item":{...}}, ...]}: '
+    + 'op "add" with a full item for every stop, and no "update", "remove" or "group". '
+    + 'Never set status to booked or cancelled. '
+    + 'Never introduce a slot type the traveller did not request. '
+    + 'Write your normal explanation as plain prose around the JSON block.';
+
   // Fed to ALL THREE tiers from this one place, including the copy/paste package
   // handed to an external AI, so one edit covers every path a model reads.
   //
@@ -9432,14 +9466,14 @@ const TripLogic = (() => {
       [['title'], `title (required, ${caps.title} characters or shorter: the venue or activity name alone)`],
       [['startDate'], 'startDate (required, YYYY-MM-DD)'],
       [['endDate'], 'endDate (YYYY-MM-DD: required for a stay as the check-out date; the arrival date of an overnight flight or train; the next day for an activity that ends after midnight)'],
-      [['startTime', 'endTime'], 'startTime and endTime (HH:MM, 24-hour)'],
+      [['startTime', 'endTime'], 'startTime and endTime (HH:MM, 24-hour; a stay takes no startTime)'],
       [['location'], `location (the city, ${caps.location} characters or shorter)`],
       [['mapsQuery'], `mapsQuery (one specific venue plus its neighbourhood and city, ${caps.mapsQuery} characters or shorter)`],
       [['meal'], `meal (activity only: one of ${Object.keys(MEAL_META).join(', ')})`],
       [['estCost', 'estCostCurrency'], 'estCost (a number) and estCostCurrency (a 3-letter code such as JPY)'],
       [['costNote'], `costNote (${caps.costNote} characters or shorter)`],
       [['details'], `details (${caps.details} characters or shorter: what it is, what to order, how to reserve, ticket and entry information, how to get there, the official website, useful advice, and the opening hours you planned around, written as "Hours to check: ...")`],
-      [['status'], 'status (optional, and only "to-book" or "decide"; leave it out and the app marks the item To book)'],
+      [['status'], `status (optional, and only ${AGENDA_AI_STATUSES.map(v => `"${v}"`).join(' or ')}; leave it out and the app marks the item To book)`],
     ];
   }
   function assistImportFormat() {
@@ -9478,7 +9512,7 @@ const TripLogic = (() => {
     parts.push('Here is the current trip as JSON:');
     parts.push(JSON.stringify(slimTripForAssistant(trip)));
     if (!agenda) parts.push(ASSIST_SCHEMA);
-    parts.push(ASSIST_CONTRACT);
+    parts.push(agenda ? ASSIST_CONTRACT_AGENDA : ASSIST_CONTRACT);
     parts.push(ASSIST_KINDS);
     parts.push(ASSIST_PLACE_FACTS);
     parts.push(ASSIST_AGENDA);
@@ -12134,7 +12168,7 @@ const TripLogic = (() => {
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, validateAgendaItem, planAgendaImport,
     assistImportFormat, assistImportFields, ASSIST_IMPORT_EXAMPLE,
     sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
-    AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, DETAILS_MAX,
+    AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_AI_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, DETAILS_MAX,
     packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
     textHash,
     fitAssistContext, ASSIST_DETAILS_BUDGET, ASSIST_TRUNCATED_NOTE,
