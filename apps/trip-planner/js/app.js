@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 90;
+  const TP_BUILD = 91;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -9816,6 +9816,20 @@
     // Discovery: hold the answer back until the places in it are real.
     const trip = activeTrip();
     const proposals = validProposalsFrom(actions, trip);
+    // Nothing to look up: a reply that only edits, removes or adds travel legs
+    // (the copy tier remembers the last guided plan, so a pasted edit lands
+    // here). It renders the way the verification fallback always rendered it:
+    // the prose as written and one card per proposal, no Maps check and no
+    // "could not verify" note.
+    if (proposals.valid.length && !proposals.valid.some(p => discoveryLookup(p))) {
+      if (text) appendBubble('assistant', text);
+      const container = document.createElement('div');
+      container.className = 'assist-proposals';
+      msgs.appendChild(container);
+      renderResolvedProposals([], proposals.valid, proposals.invalid, container);
+      scrollMessages();
+      return;
+    }
     const requested = (hint && hint.count) || intent.count || proposals.placeCount || null;
     const query = (hint && hint.query) || requestText || '';
 
@@ -11867,16 +11881,24 @@
    * `slots` carries the per-slot arithmetic the prose needs to say honestly
    * what it could and could not fill.
    */
+  // The Maps lookup a proposal would be verified by: only an added place has
+  // one. Edits, removals and travel legs have nothing to look up.
+  function discoveryLookup(p) {
+    return (p.op === 'add' && isPlaceType({ type: (p.fields || {}).type })) ? proposalPlaceLookup(p) : null;
+  }
+
   async function verifyDiscoveryProposals(proposals, { trip, requested, query, plan }) {
     const candidates = [];
     const passthrough = [];
     for (const p of proposals) {
-      const lookup = (p.op === 'add' && isPlaceType({ type: (p.fields || {}).type }))
-        ? proposalPlaceLookup(p) : null;
+      const lookup = discoveryLookup(p);
       if (lookup) candidates.push({ proposal: p, lookup });
       else passthrough.push(p);
     }
-    if (!candidates.length) return { kept: proposals, rejected: [], passthrough: [], requested, slots: [] };
+    // `kept` holds {proposal, lookup} entries; returning bare proposals there
+    // crashed the render on `.pid`. renderAssistAnswer sends a reply with no
+    // place at all down the ordinary render, so only an empty list gets here.
+    if (!candidates.length) return { kept: [], rejected: [], passthrough: proposals, requested, slots: [] };
 
     // THE TRAVELLER'S HOUR IS SETTLED BEFORE ANY VENUE IS LOOKED AT. Doing it
     // here rather than after the lookups is the point: hours cannot influence

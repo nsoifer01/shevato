@@ -1621,6 +1621,21 @@ the traveller is most likely to press, because it is the one we went and found
 for them. Replacements now take a pid and register their action exactly as
 model-authored proposals do.
 
+**3. A reply with no place in it crashed into the same fallback (owner report,
+2026-11-30).** On the copy tier `assistLastPlan` and `assistLastRequest` outlive
+the guided request that set them, so ANY reply pasted afterwards is a discovery
+turn, including one that only edits existing items. `verifyDiscoveryProposals`
+found no place to look up and returned the bare proposals as `kept`, whose
+entries are `{proposal, lookup}` everywhere else; the success path read
+`k.proposal` (undefined) and `proposalCard` threw on `.pid`. The cards still
+appeared, through the fallback, so the only symptom was the console line.
+`renderAssistAnswer` now renders a discovery turn whose valid proposals hold no
+place (`discoveryLookup`) the way the fallback did: prose as written, one card
+each. It does not take the ordinary branch, because `planReplyIncomplete` would
+call a pure-update reply to a remembered plan "did not send any items". The
+early return now has the right shape too. Pinned in
+`tests/agenda-import-app.test.mjs` through the real app.js.
+
 ### What these rounds deliberately did NOT do
 
 **Replacement never spends a model turn.** The obvious way to replace an
