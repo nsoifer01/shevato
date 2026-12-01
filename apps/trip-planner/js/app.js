@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 89;
+  const TP_BUILD = 90;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -11185,6 +11185,10 @@
     placesQueue.request([lookup], { priority: 'urgent', ratings: true });
     delete slot.dataset.painted;
     paintRatingSlot(slot);
+    // a star the session already held paints with no request, so no answer
+    // will land to re-judge the set: re-judge it now
+    const set = slot.closest('.assist-set');
+    if (set) paintSetBadges(set);
   }
 
   // The definitive fix for "Verify opened the wrong place": once the lookup has

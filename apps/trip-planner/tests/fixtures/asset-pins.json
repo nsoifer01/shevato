@@ -4,11 +4,11 @@
     "sha256": "72d12e70cd801526"
   },
   "js/trip-logic.js": {
-    "pin": 60,
-    "sha256": "cfdb5e9b6f56482b"
+    "pin": 61,
+    "sha256": "eaaa671b359287b5"
   },
   "js/app.js": {
-    "pin": 89,
-    "sha256": "fd9400f4237d5e70"
+    "pin": 90,
+    "sha256": "0d2486a735343b90"
   }
 }

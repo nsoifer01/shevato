@@ -47,8 +47,8 @@ const ESSENTIAL_URLS = [
   './',
   './index.html',
   './css/styles.css?v=72',
-  './js/trip-logic.js?v=60',
-  './js/app.js?v=89',
+  './js/trip-logic.js?v=61',
+  './js/app.js?v=90',
   '../../assets/css/main.css',
   // The shared auth modal's stylesheet. index.html links it unconditionally,
   // so without it an offline load paints an unstyled auth card over the app.
