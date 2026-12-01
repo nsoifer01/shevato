@@ -128,6 +128,25 @@ test('a refused write also removes keys the device never had (goals, warm-up, pr
     for (const [k, v] of before) assert.equal(store.get(k), v, `${k} is exactly as it was`);
 });
 
+test('a failed import writes back only keys it changed, so untouched absent keys get no (sync) delete', () => {
+    const { svc } = device();
+    svc.savePrograms([{ id: 1, name: 'Push Day' }]);
+    const removed = [];
+    const { setItem, removeItem } = globalThis.localStorage;
+    globalThis.localStorage.removeItem = (k) => { removed.push(k); return removeItem(k); };
+    globalThis.localStorage.setItem = (k, v) => {
+        if (k === svc.keys.WORKOUT_SESSIONS) throw new Error('QuotaExceededError');
+        return setItem(k, v);
+    };
+    quiet(() => svc.importAllData({ version: '2.0', programs: [{ id: 2, name: 'X' }], sessions: [{ id: 5, date: '2026-11-01', exercises: [] }] }, { mode: IMPORT_MODES.REPLACE }));
+    globalThis.localStorage.setItem = setItem;
+    globalThis.localStorage.removeItem = removeItem;
+    for (const k of [svc.keys.MEASUREMENT_GOALS, svc.keys.WARMUP_SETTINGS, svc.keys.PROGRAM_ORDER, svc.keys.PROGRAM_SORT]) {
+        assert.ok(!removed.includes(k), `${k} was never written, so it is not removed: ${removed.join(', ')}`);
+    }
+    assert.deepEqual(svc.getPrograms().map((p) => p.name), ['Push Day']);
+});
+
 const LIVE = { id: 501, date: '2026-11-30', programId: 1, isQuickWorkout: false, completed: false, exercises: [{ exerciseId: 3, sets: [{ weight: 60, reps: 8, completed: true }] }] };
 
 test('rescue backup: the unfinished workout is offered for Resume on a device that has none', () => {

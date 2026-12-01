@@ -53,6 +53,10 @@ const ESSENTIAL_URLS = [
   // The shared auth modal's stylesheet. index.html links it unconditionally,
   // so without it an offline load paints an unstyled auth card over the app.
   '../../assets/css/firebase-auth.css',
+  // The shared JSON export/import helper. Every download goes through it,
+  // including the save-failure banner's "Download a backup of all data",
+  // which is the one thing that must work when storage is failing offline.
+  '../../assets/js/json-file.js',
 ];
 
 // Everything else the shell references. A miss here costs a feature, not the
@@ -74,9 +78,6 @@ const OPTIONAL_URLS = [
   '../../assets/js/breakpoints.min.js',
   '../../assets/js/util.js',
   '../../assets/js/main.js',
-  // the shared JSON export/import helper: without it Import JSON and every
-  // export are what stops working offline, not the page
-  '../../assets/js/json-file.js',
   // The sync shell. These were the gap between "the timeline works offline"
   // and the page actually loading clean: index.html requests them, the FIRST
   // visit runs uncontrolled (registration lands after the subresource

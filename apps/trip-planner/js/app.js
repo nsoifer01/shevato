@@ -5762,7 +5762,12 @@
         const drops = [];
         // a file written by an older copy of the app carries long notes split
         unpackDetailsFromStorage({ trips: incoming });
-        const known = new Set(db.trips.map(tripContentKey));
+        // Matched one for one against the trips already here: a file holding
+        // two identical trips (a duplicated trip renamed back) adds both to a
+        // device that has neither, and only the one it lacks to a device that
+        // has one, so a trip is skipped only when a stored copy accounts for it.
+        const here = new Map();
+        for (const t of db.trips) { const k = tripContentKey(t); here.set(k, (here.get(k) || 0) + 1); }
         const built = [];
         let already = 0;
         for (const t of incoming) {
@@ -5770,8 +5775,7 @@
           const tripDrops = [];
           const nt = buildImportedTrip(t, tripDrops);
           const key = tripContentKey(nt);
-          if (known.has(key)) { already++; continue; }
-          known.add(key);
+          if (here.get(key) > 0) { here.set(key, here.get(key) - 1); already++; continue; }
           drops.push(...tripDrops);
           built.push(nt);
         }
@@ -6609,6 +6613,9 @@
     const already = db.trips.find(t => tripContentKey(t) === key);
     if (already) {
       setActiveTrip(already.id);
+      // repairDb's normalization above is still written, as it always was,
+      // but as no undo step since nothing was imported
+      save(null, null, true);
       toast(`"${already.name}" is already in your planner. Nothing was added.`);
     } else {
       db.trips.push(nt);

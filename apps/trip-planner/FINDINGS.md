@@ -4566,6 +4566,13 @@ traveller their working key looks invalid.
   the ids and `createdAt` stamps an import regenerates; an identical trip is
   skipped and counted ("Imported 1 trip (1 already here, skipped)"). A trip
   that differs at all is still added alongside, never over the stored one.
+  Matching is one for one (a count per content key): a first version used a
+  set that also held the file's own trips, so a backup with two identical
+  trips (a duplicated trip renamed back) restored only one onto an empty
+  device (found in the regression review, 2026-11-30).
+- `json-file.js` is in the worker's ESSENTIAL list, not the optional one:
+  every download goes through it, including the save-failure banner's backup,
+  which must work offline when storage is failing.
   Attachments are local-only and never in a file, so they do not make a
   re-import look different.
 - **A refused import write is undone.** Import pushed trips and then saved; a
@@ -4576,6 +4583,8 @@ traveller their working key looks invalid.
   stay (clearing it unconditionally was caught by the independent audit).
 - "Import as my trip" on a share link uses the same duplicate rule: the same
   link imported twice opens the copy already here instead of adding another.
+  That branch still saves (outside the undo history), so `repairDb`'s
+  normalization is written exactly as master wrote it.
 - Three copies of "download every trip" existed (the menu row, the
   save-failure banner, the render error card), each writing
   `trip-planner-backup.json`. All three call `exportAll()` now and get the

@@ -567,6 +567,8 @@ export class StorageService {
         if (!this.writeStores(after)) {
             for (const [k, v] of stored) {
                 try {
+                    // untouched keys are left alone: a write here is a sync write
+                    if (localStorage.getItem(k) === v) continue;
                     if (v === null) localStorage.removeItem(k);
                     else localStorage.setItem(k, v);
                 } catch (error) {

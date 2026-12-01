@@ -267,3 +267,21 @@ test('share link: "Import as my trip" twice adds the trip once and opens the cop
   }
   assert.deepEqual(storage.json(LS_KEY).trips.map((t) => t.name), ['My own plans', 'Friend weekend']);
 });
+
+test('duplicates: two identical trips in one backup are both kept; only stored copies cause a skip', async () => {
+  const twin = (id) => ({ ...trip(id, 'Bali', [item({ title: 'Uluwatu', startDate: '2027-07-01' })]) });
+  const backup = JSON.stringify(dbOf([twin('b1'), twin('b2')]));
+  const empty = bootApp();
+  await empty.settle();
+  const own = empty.storage.json(LS_KEY) ? empty.storage.json(LS_KEY).trips.length : 0;
+  await empty.pickImportFile(file(backup));
+  await empty.settle();
+  assert.equal(trips(empty).filter((t) => t.name === 'Bali').length, 2, 'both twins land on a device that has neither');
+  assert.equal(trips(empty).length, own + 2);
+
+  const one = bootApp({ storage: makeStorage({ [LS_KEY]: dbOf([twin('b1')]) }) });
+  await one.pickImportFile(file(backup));
+  await one.settle();
+  assert.equal(trips(one).filter((t) => t.name === 'Bali').length, 2, 'the device had one, so one is added');
+  assert.ok(one.toasts().some((t) => t.includes('Imported 1 trip (1 already here, skipped)')), one.toasts().join(' | '));
+});

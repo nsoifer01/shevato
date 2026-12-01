@@ -1097,12 +1097,18 @@ function handleImportedData(importedData) {
                     // refused (storage full), so a failed import never leaves
                     // the new games beside the old names.
                     const stored = [STORAGE_KEY, PLAYERS_KEY, ICONS_KEY].map((k) => [k, localStorage.getItem(k)]);
-                    const before = { games, player1Name, player2Name, playerIcons };
+                    const before = { games, player1Name, player2Name, playerIcons, gamesLoadError };
                     const restore = () => {
+                        // Only keys the import actually changed are written
+                        // back: a write through the sync layer is a sync
+                        // write, and an untouched key needs none.
                         for (const [k, v] of stored) {
-                            try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* best effort */ }
+                            try {
+                                if (localStorage.getItem(k) === v) continue;
+                                if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+                            } catch (e) { /* best effort */ }
                         }
-                        ({ games, player1Name, player2Name, playerIcons } = before);
+                        ({ games, player1Name, player2Name, playerIcons, gamesLoadError } = before);
                         window.games = games;
                         window.playerIcons = playerIcons;
                     };

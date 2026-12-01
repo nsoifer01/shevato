@@ -8574,7 +8574,8 @@
         } catch (e) {
           console.error('maptap-rivals: import could not be stored', e);
           for (const [k, v] of storedBefore) {
-            try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* best effort */ }
+            // untouched keys are left alone: a write here is a sync write
+            try { if (localStorage.getItem(k) === v) continue; if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* best effort */ }
           }
           Object.assign(state, stateBefore);
           alert('Could not save the import: this device may be out of storage space. Nothing was changed.');

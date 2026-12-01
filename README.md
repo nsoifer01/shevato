@@ -231,6 +231,16 @@ exports keep their own names (`<trip>.csv`, `<trip>.ics`, `<trip>-route.gpx`,
 `gym-tracker-sets-YYYY-MM-DD.csv`, `rising-shows-*.yml`); Trip Planner's and
 Gym Tracker's go through the same `downloadText` anchor.
 
+**Rollback.** A failed import writes back only the keys it changed, to their
+exact stored text (or removes them if they were absent): every write goes
+through the sync layer, so an untouched key gets none.
+
+**Verification.** `tests/browser/suites/json-transfer.mjs` (CDP, every PR) and
+`tests/cross-browser/json-files.test.mjs` (Playwright, Chromium, Firefox and
+WebKit in the weekly cross-browser job) drive each app's real controls; the
+second reads the files the engine actually saved and imports them through its
+file chooser, including the sync engine's on-demand helper load.
+
 **Payload.** Every export carries `app: '<slug>'` beside the fields it has
 always had. An import never depends on it or on the filename: files written
 before the field existed are recognised by their shape (`appOf`).
@@ -256,7 +266,7 @@ delete or duplicate without saying so, or half-apply on a failed write):
 | Gym Tracker | You choose Merge (keeps everything, adds by record id) or Replace (per store the file carries, rollback file downloaded first). A rescue backup's unfinished workout is offered for Resume when this device has none | Merge matches by id | every store is put back |
 | MapTap Rivals | Replaces rivals and games; saved predictions are only added | n/a (replace) | every key is put back |
 | Mario Kart | Replaces the current game's race log, and the player names, symbols and pictures the file carries, after a confirmation naming them; the auto-backup is refreshed first so Restore can undo it. A file naming the other game (`gameVersion`) is refused until you switch games | n/a (replace) | the log is left as it was |
-| Trip Planner | Adds the file's trips as new trips; never replaces one. "Import as my trip" on a share link follows the same rule | a trip identical to one already here is skipped and counted | every imported trip is taken back out |
+| Trip Planner | Adds the file's trips as new trips; never replaces one. "Import as my trip" on a share link follows the same rule | a trip identical to one already here is skipped and counted, one stored copy per skipped trip (two identical trips in a file both land on a device that has neither) | every imported trip is taken back out |
 
 **Labels.** Every control names the format, in the app's own pattern: `Export
 JSON` / `Import JSON` beside Gym Tracker's `Export CSV` and in the Football H2H,

@@ -2052,7 +2052,8 @@ fixtures.
 - The import persisted rivals, the day map, games, name, icon and snapshots
   one key at a time and its catch said "Nothing was changed" even when a
   write had already landed (storage full part-way). It snapshots those keys
-  and the in-memory state first and puts both back on any throw.
+  and the in-memory state first and puts both back on any throw, writing
+  back only keys whose text changed (each write is a sync write).
 - A Football H2H export also has a `games` list. `sanitizeBackup` already
   refused it (no `rivals` list); the shared `wrongAppMessage` now names it
   ("That file is a Football H2H export...") instead of the generic refusal.

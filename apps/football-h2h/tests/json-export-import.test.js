@@ -160,3 +160,31 @@ for (const failing of ['footballH2HPlayers', 'footballH2HPlayerIcons']) {
         assert.match(d.modals.error.message, /out of storage space\. Nothing was changed\./);
     });
 }
+
+test('rollback writes back only what the import changed (no sync write for an untouched key)', async () => {
+    const d = device({ games: GAMES, players: { player1: 'Alex', player2: 'Sam' } }); // no icons stored
+    await d.pick(JSON.stringify({ players: { player1: 'N1', player2: 'N2' }, games: [{ id: 9, player1Goals: 1, player2Goals: 0, dateTime: NOW }] }));
+    const touched = [];
+    const { setItem, removeItem } = d.ctx.localStorage;
+    d.ctx.localStorage.setItem = (k, v) => { touched.push(`set:${k}`); if (k === 'footballH2HPlayers') throw new Error('QuotaExceededError'); return setItem(k, v); };
+    d.ctx.localStorage.removeItem = (k) => { touched.push(`remove:${k}`); return removeItem(k); };
+    d.modals.confirm.onConfirm();
+    assert.ok(!touched.includes('remove:footballH2HPlayerIcons'), touched.join(', '));
+    assert.equal(touched.filter((x) => x === 'set:footballH2HGames').length, 2, 'the games key is written, then put back');
+});
+
+test('rollback restores the unreadable-games guard, so the next save still refuses to overwrite the stored blob', async () => {
+    const d = device();
+    d.ctx.localStorage.setItem('footballH2HGames', '{not json');
+    d.ctx.loadGames();
+    assert.equal(runIn(d.ctx, 'gamesLoadError'), true);
+    await d.pick(JSON.stringify({ games: [{ id: 9, player1Goals: 1, player2Goals: 0, dateTime: NOW }] }));
+    const set = d.ctx.localStorage.setItem;
+    d.ctx.localStorage.setItem = (k, v) => { if (k === 'footballH2HPlayers') throw new Error('QuotaExceededError'); return set(k, v); };
+    d.modals.confirm.onConfirm();
+    d.ctx.localStorage.setItem = set;
+    assert.equal(runIn(d.ctx, 'gamesLoadError'), true);
+    assert.equal(d.ctx.localStorage.getItem('footballH2HGames'), '{not json', 'the unreadable blob is back');
+    assert.equal(d.ctx.saveGames(), false, 'an ordinary save still refuses to overwrite it');
+    assert.equal(d.ctx.localStorage.getItem('footballH2HGames'), '{not json');
+});

@@ -1945,6 +1945,9 @@ undercounted west of UTC. Both now use the local-date helpers. Pinned in
   parsed `before` snapshot was not enough: `writeStores` skips null values,
   so keys this device never had (goals, warm-up, program order and sort)
   kept the file's values (found by the independent audit, 2026-11-30).
+  Only keys whose text changed are written back: every write goes through
+  the sync layer, and removing an untouched absent key would queue a remote
+  delete marker for nothing.
 - **The rescue backup's workout is restorable.** The storage-full banner's
   file carries `activeWorkout`, which import used to ignore, so the one thing
   the rescue was for could not come back. It is restored (sanitised like a

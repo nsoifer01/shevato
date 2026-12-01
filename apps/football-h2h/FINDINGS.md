@@ -347,7 +347,11 @@ the same shape and got the same policy.
   write refused by a full storage left part of the file applied. It now
   snapshots the three keys and the in-memory state, and any refused write
   (games, names or icons) puts all of them back and says "Nothing was
-  changed".
+  changed". The rollback also restores `gamesLoadError` (saveGames clears
+  it before writing), so an unreadable stored list is still protected from
+  the next save, and it writes back only keys whose text changed: every
+  write is a sync write, and an untouched absent key would otherwise be
+  queued as a remote delete.
 - The export was a `data:` URI on a detached anchor named with the UTC date
   (`football-h2h-data-YYYY-MM-DD.json`, a day off for an evening export in the
   Americas). It is the shared helper's Blob download and local-time filename
