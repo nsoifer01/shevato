@@ -20,11 +20,12 @@ shevato/
 │   │   ├── apex-redirect.js          # index.html apex shell -> /home
 │   │   ├── back-to-top.js, sync-status.js  # Shared chrome widgets (back-to-top button, sync banner)
 │   │   ├── escape-html.js            # Shared HTML escaper (football-h2h, mario-kart)
+│   │   ├── json-file.js              # Shared JSON export/import helper (see "JSON import and export")
 │   │   ├── language-switcher.js      # Tri-lingual switcher for the separately-branded landing
 │   │   ├── passive-events-fix.js     # Passive listeners polyfill
 │   │   ├── breakpoints.min.js, browser.min.js, util.js  # Responsive helpers
 │   │   └── pagination.js, global-icons.js  # Shared table pagination manager, shared emoji icon sets
-│   ├── js/tests/                     # Unit tests for the analytics, chart-a11y and sync-status helpers (npm run test:analytics)
+│   ├── js/tests/                     # Unit tests for the analytics, chart-a11y, json-file and sync-status helpers (npm run test:analytics)
 │   ├── og/                           # Social-card template, manifest and builder (see assets/og/README.md)
 │   └── seo/                          # Reference JSON-LD fragments + metadata checklist
 │
@@ -194,6 +195,85 @@ skipped context. Then run `/doc-coverage` from clean master after shipping.
 - Multi-language support (English, Russian, Hebrew) on the separately-branded landing via per-element `lang` attributes and a small switcher.
 - Reference SEO assets under `assets/seo/` (canonical Organization/WebSite JSON-LD plus a per-page metadata checklist).
 - Rising Shows integrations: Plex + Kometa YAML builder under `apps/rising-shows/kometa/`, plus a `watch-next` CLI for personalized recommendations. See `apps/rising-shows/INTEGRATIONS.md`.
+
+## JSON import and export
+
+Five apps back their data up to a JSON file and read it back: Football H2H,
+Gym Tracker, MapTap Rivals, Mario Kart and Trip Planner. They share one helper,
+`assets/js/json-file.js` (a classic script with no import/export statements,
+so it loads as a `<script>`, as a side-effect `import`, and under
+`node --test`); each app keeps its own payload, validation and merge rules.
+
+**Filename.** `<app>[-<data>]-YYYY-MM-DD_HH-mm-ss.json`, from
+`exportFilename(app, data)`: the app's URL slug, a slug of what the file holds
+when the app name alone does not say it (a trip's name, `full-backup`,
+`rollback`), and the viewer's LOCAL date and time at the moment of export,
+24-hour and zero-padded. The data part is lowercased, accents are folded
+(`Café` -> `cafe`), anything outside `a-z0-9` becomes one hyphen, and it is cut
+to 60 characters at a word boundary; a name with nothing left (`東京`) uses the
+caller's fallback (`trip`). A second export of the same name in the same
+second gets `-2`, `-3`. Examples:
+
+| App | Operation | Filename |
+| --- | --- | --- |
+| Football H2H | Export JSON | `football-h2h-2026-11-30_17-54-06.json` |
+| Gym Tracker | Export JSON | `gym-tracker-2026-11-30_17-54-06.json` |
+| Gym Tracker | rollback before a Replace import | `gym-tracker-rollback-2026-11-30_17-54-06.json` |
+| Gym Tracker | storage-full rescue backup | `gym-tracker-rescue-backup-2026-11-30_17-54-06.json` |
+| MapTap Rivals | Export JSON | `maptap-rivals-2026-11-30_17-54-06.json` |
+| Mario Kart | Export JSON | `mario-kart-2026-11-30_17-54-06.json` |
+| Trip Planner | Export trip (JSON) | `trip-planner-japan-thailand-2027-2026-11-30_17-54-06.json` |
+| Trip Planner | Export all trips (JSON), and the two "Download a backup of all data" buttons | `trip-planner-full-backup-2026-11-30_17-54-06.json` |
+| every app | sync conflict "Download the saved copy" | `<app>-saved-copy-2026-11-30_17-54-06.json` (`shevato-...` outside `apps/`) |
+
+Only JSON files follow this convention. The CSV, ICS, GPX and Kometa YAML
+exports keep their own names (`<trip>.csv`, `<trip>.ics`, `<trip>-route.gpx`,
+`gym-tracker-sets-YYYY-MM-DD.csv`, `rising-shows-*.yml`); Trip Planner's and
+Gym Tracker's go through the same `downloadText` anchor.
+
+**Payload.** Every export carries `app: '<slug>'` beside the fields it has
+always had. An import never depends on it or on the filename: files written
+before the field existed are recognised by their shape (`appOf`).
+
+**Download.** `downloadJson` / `downloadText`: a Blob URL on an anchor that is
+attached to the document for the click (Firefox ignores a detached one) and
+released a second later (revoking it synchronously can cancel the download).
+Exporting reads state and writes nothing.
+
+**Reading a file.** `readJsonFile(file)` never rejects. A cancelled picker
+resolves to `cancelled` and the app says nothing; an empty file, one over
+25 MB, an unreadable one, malformed JSON, and JSON that is not an object are
+refused with a sentence ending "Nothing was changed.". `wrongAppMessage(data,
+app)` then refuses a file another app wrote ("That file is a MapTap Rivals
+export, not a Trip Planner one.") before the app's own validator runs.
+
+**What each import does**, and what an import may never do (overwrite,
+delete or duplicate without saying so, or half-apply on a failed write):
+
+| App | Import | Duplicates | A refused write |
+| --- | --- | --- | --- |
+| Football H2H | Replaces games, player names and (when the file has them) icons, after a confirmation naming the counts and changes | n/a (replace) | games are written first; nothing else changes |
+| Gym Tracker | You choose Merge (keeps everything, adds by record id) or Replace (per store the file carries, rollback file downloaded first). A rescue backup's unfinished workout is offered for Resume when this device has none | Merge matches by id | every store is put back |
+| MapTap Rivals | Replaces rivals and games; saved predictions are only added | n/a (replace) | every key is put back |
+| Mario Kart | Replaces the race log after a confirmation; the auto-backup is refreshed first so Restore can undo it | n/a (replace) | the log is left as it was |
+| Trip Planner | Adds the file's trips as new trips; never replaces one | a trip identical to one already here is skipped and counted | every imported trip is taken back out |
+
+**Labels.** Every control names the format, in the app's own pattern: `Export
+JSON` / `Import JSON` beside Gym Tracker's `Export CSV` and in the Football H2H,
+Mario Kart and MapTap Rivals panels; `Export trip (JSON)`, `Export all trips
+(JSON)` and `Import JSON` in Trip Planner's menu beside its `(CSV)`, `(.ics)`
+and `(GPX)` rows. Each button's tooltip says what it exports, or that the
+import replaces or merges.
+
+**Apps without a JSON backup, and why.** Arena keeps its data in the signed-in
+account's Firestore profile; its one user-authored item, a custom trivia pack,
+is pasted as JSON and shown back as JSON in the same box, so it already copies
+out and back in. FPL Planner's only input is a team ID and three settings; the
+rest is fetched from FPL or recorded plans computed from it. Rising Shows
+stores two small sets (watched seasons and the compare list) that sign-in
+sync carries across devices, and the compare list also travels as a
+`#compare=` link. Each of these is a judgement recorded in the app's
+FINDINGS.md, open to revision if any of them gains data worth backing up.
 
 ## Local Development
 
