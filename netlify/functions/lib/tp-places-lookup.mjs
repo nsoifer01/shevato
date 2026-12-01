@@ -237,6 +237,7 @@ function writeRejection(entry, veto, now) {
 // inside (see normalizeArea).
 async function resolveOne(entry, { cache, findPlaceId, now, claim, details, log }) {
   const { id, query, area, meal } = entry;
+  const withRating = entry.ratings === true;
   const reply = extra => ({ id, query, ...extra });
   const sig = rejectionSignature(area, meal);
 
@@ -312,7 +313,7 @@ async function resolveOne(entry, { cache, findPlaceId, now, claim, details, log 
 
   // (5) Place Details, Enterprise SKU. This is the $0.02 - once per PLACE, not
   // once per spelling of it (see `details` in resolveQueries).
-  const first = await details(placeId, claim);
+  const first = await details(placeId, claim, withRating);
   if (first.denied) {
     return { result: reply({ status: 'unavailable', reason: 'quota' }), spent: 0, searched: searched ? 1 : 0 };
   }
@@ -321,7 +322,7 @@ async function resolveOne(entry, { cache, findPlaceId, now, claim, details, log 
   if (!place) {
     return { result: reply({ status: 'unavailable', reason: 'upstream' }), spent, searched: searched ? 1 : 0 };
   }
-  let judged = judge(query, place, placeId, area, meal);
+  let judged = judge(query, place, placeId, area, meal, withRating);
   logDecision(log, { query, area, placeId, place, judged, attempt: 1 });
 
   // (6) THE SECOND LOOK. A candidate rejected for being in the wrong part of
@@ -350,11 +351,11 @@ async function resolveOne(entry, { cache, findPlaceId, now, claim, details, log 
       try { retryId = await findPlaceId(retryQuery, biasFor(area, true)); }
       catch { retryId = null; }
       if (retryId && retryId !== placeId) {
-        const again = await details(retryId, claim);
+        const again = await details(retryId, claim, withRating);
         const retryPlace = again.denied ? null : again.place;
         if (retryPlace) {
           if (again.billed) spent += 1;
-          const second = judge(query, retryPlace, retryId, area, meal);
+          const second = judge(query, retryPlace, retryId, area, meal, withRating);
           logDecision(log, { query, area, placeId: retryId, place: retryPlace, judged: second, attempt: 2 });
           if (second.result.status !== 'no_match') {
             // The refined lookup is the answer for this query from now on.
@@ -429,7 +430,7 @@ function refineQuery(query, area) {
 // is a different branch (verifyArea). Either failure is a no_match, and the
 // reason says which, because "low_confidence" and "wrong_area" call for
 // completely different fixes.
-function judge(query, place, placeId, area, meal) {
+function judge(query, place, placeId, area, meal, withRating) {
   const name = (place && place.name) || '';
   // The area rides along so a city named in the query is read as the search
   // hint it is, never as a discriminator competing with the place's own name.
@@ -471,7 +472,7 @@ function judge(query, place, placeId, area, meal) {
     // second look; NOT worth discarding.
     unconfirmed: !verdict.checked,
     area: verdict,
-    result: fromDetails(place, placeId, verdict, confidence),
+    result: fromDetails(place, placeId, verdict, confidence, withRating),
   };
 }
 
@@ -488,7 +489,7 @@ function judge(query, place, placeId, area, meal) {
 // decoration: the client refuses to draw a distance, an hours line or a
 // persisted coordinate from an unverified resolution, so nothing downstream can
 // present an unchecked guess as a fact.
-function fromDetails(place, placeId, verdict, confidence) {
+function fromDetails(place, placeId, verdict, confidence, withRating) {
   // The coordinates ride along on every accepted match, rated or not: they came
   // from the same billed Place Details call, they are the one field the caching
   // terms permit the client to store, and an unrated hole-in-the-wall still has
@@ -512,8 +513,21 @@ function fromDetails(place, placeId, verdict, confidence) {
     ...hours,
     ...food,
   };
+  // RATINGS ARE OPT-IN (owner, 2026-11-30). A query that did not ask for one
+  // was looked up WITHOUT the rating fields, so it answers as a resolved place
+  // with no star and says so: `ratingIncluded: false` is "nobody asked", which
+  // is a different fact from "Google has no rating" ('unrated' below).
+  if (!withRating) {
+    return {
+      status: 'ok',
+      name: (place && place.name) || '',
+      mapsUri: place.mapsUri || '',
+      ratingIncluded: false,
+      ...identity,
+    };
+  }
   if (typeof place.rating !== 'number') {
-    return { status: 'no_match', reason: 'unrated', ...identity };
+    return { status: 'no_match', reason: 'unrated', ratingIncluded: true, ...identity };
   }
   return {
     status: 'ok',
@@ -521,6 +535,7 @@ function fromDetails(place, placeId, verdict, confidence) {
     rating: place.rating,
     userRatingCount: typeof place.userRatingCount === 'number' ? place.userRatingCount : 0,
     mapsUri: place.mapsUri || '',
+    ratingIncluded: true,
     ...identity,
   };
 }
@@ -590,19 +605,24 @@ export async function resolveQueries({ queries, cache, findPlaceId, fetchDetails
   // run their OWN gates over the shared response - two queries can resolve to
   // one place and be judged differently, because the gates read the query text
   // and the meal slot, not just the place.
+  //
+  // Shared per RATING QUESTION too: a call made with the rating fields may
+  // answer a query that did not ask for them (fromDetails leaves the star out
+  // for that query), but never the other way round, because a call made
+  // without them holds no rating to give.
   const inFlight = new Map();
-  const details = async (placeId, take) => {
-    const joined = inFlight.get(placeId);
+  const details = async (placeId, take, withRating) => {
+    const joined = inFlight.get(placeId + '|r') || (withRating ? null : inFlight.get(placeId + '|-'));
     // A joiner pays nothing and therefore claims nothing.
     if (joined) return { place: await joined, billed: false, denied: false };
     if (!take()) return { place: null, billed: false, denied: true };
     // Stored synchronously, before the first await, so two queries resolving
     // in the same tick cannot both start a request.
     const p = (async () => {
-      try { return await fetchDetails(placeId); }
+      try { return await fetchDetails(placeId, { ratings: !!withRating }); }
       catch { return null; }
     })();
-    inFlight.set(placeId, p);
+    inFlight.set(placeId + (withRating ? '|r' : '|-'), p);
     return { place: await p, billed: true, denied: false };
   };
 
@@ -650,7 +670,8 @@ export function toEntry(raw) {
   // the only thing that can tell the type gate a query with no kind word in it
   // ("Anna's Restaurant") is asking for somewhere to eat.
   const meal = typeof raw.meal === 'string' ? raw.meal.slice(0, 20).trim() : '';
-  return { id, query, area: normalizeArea(raw), meal };
+  // Only an explicit request for a rating fetches one (owner, 2026-11-30).
+  return { id, query, area: normalizeArea(raw), meal, ratings: raw.ratings === true };
 }
 
 // ---------- discovery: find CANDIDATES, not a named place ----------
@@ -748,7 +769,7 @@ export async function discoverPlaces({
     if (out.length >= want) break;
     if (!claim()) break;                    // the batch budget is the ceiling
     let place;
-    try { place = await fetchDetails(id); } catch { continue; }
+    try { place = await fetchDetails(id, { ratings: false }); } catch { continue; }
     spent += 1;
     if (!place) continue;
 
@@ -779,11 +800,10 @@ export async function discoverPlaces({
       continue;
     }
 
-    // A candidate nobody has rated is a poor REPLACEMENT specifically: the
-    // traveller asked for good places, and the whole reason this one is being
-    // offered is that another failed. An unrated place is still a real place -
-    // it just is not a recommendation.
-    if (typeof place.rating !== 'number') continue;
+    // No rating gate any more: discovery does not fetch ratings (owner,
+    // 2026-11-30, ratings only on an explicit request), so the candidates are
+    // Google's own relevance order inside the area, through the type, area and
+    // schedule gates.
 
     // THE SCHEDULE GATE. A replacement exists because the slot it is filling
     // has an hour attached, so a candidate that is shut at that hour is not a
@@ -808,7 +828,7 @@ export async function discoverPlaces({
     }
 
     const confidence = resolutionConfidence(1, verdict);
-    const result = fromDetails(place, id, verdict, confidence);
+    const result = fromDetails(place, id, verdict, confidence, false);
     logDecision(log, { query, area, placeId: id, place, attempt: 'discover',
       judged: { area: verdict, result } });
     out.push(result);

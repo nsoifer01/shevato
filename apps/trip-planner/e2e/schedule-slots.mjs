@@ -560,6 +560,10 @@ export async function run({ base, cdpPort }) {
       await planAndPaste(s, MIXED, null);
       await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-set').length >= 1`, { timeout: 15000 });
       await sleep(700);
+      // ratings are opt-in (2026-11-30): the rated/popular badges judge only
+      // stars the traveller asked for, so ask for every candidate's first
+      await evaluate(s, `(()=>{document.querySelectorAll('#assistMessages [data-act="check-rating"]').forEach(b => b.click()); return 1})()`);
+      await waitForExpr(s, `!document.querySelector('#assistMessages [data-act="check-rating"]:not([data-state="failed"])')`, { timeout: 8000 });
       const sets = await options(s);
       const breakfast = sets.find(x => x.group.startsWith('breakfast')) || { opts: [] };
       const titles = breakfast.opts.map(o => o.title);

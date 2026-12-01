@@ -666,6 +666,67 @@ test('duplicates, false positives avoided: repeat visits, other days, other citi
   for (const [a, b] of none) assert.equal(TL.agendaMatch(a, b), null, `${a.title} / ${b.title}`);
 });
 
+// Found auditing the import contract, 2026-11-30. Each case is what the
+// importer must do by the rule the prompt states, checked on the item it
+// returns, not on a count.
+test('validator: meal is case-insensitive, an AI cannot record a cancellation, a stay start time is said to be dropped', () => {
+  const v = (over, trusted) => TL.validateAgendaItem({ type: 'activity', title: 'Saba', startDate: '2027-01-14', ...over }, 'USD', { trusted });
+  // one "Dinner" used to block a whole agenda
+  for (const m of ['Dinner', 'DINNER', ' dinner ']) {
+    const r = v({ meal: m });
+    assert.equal(r.ok, true, m);
+    assert.equal(r.raw.meal, 'dinner', m);
+  }
+  assert.equal(v({ meal: 'Supper' }).ok, false, 'an unknown meal is still an error');
+  // cancelled from an AI lands as To book and says so; a trusted export keeps it
+  const ai = v({ status: 'cancelled' });
+  assert.equal(ai.raw.status, 'to-book');
+  assert.ok(ai.adjusted.some(t => /was marked cancelled/.test(t)), ai.adjusted.join(' | '));
+  assert.equal(v({ status: 'canceled' }).raw.status, 'to-book', 'the US spelling too');
+  assert.equal(v({ status: 'cancelled' }, true).raw.status, 'cancelled');
+  assert.equal(v({ status: 'decide' }).raw.status, 'decide');
+  // a stay's start time is not kept, and the summary says so
+  const stay = TL.validateAgendaItem({ type: 'stay', title: 'Hotel', startDate: '2027-01-14', endDate: '2027-01-15', startTime: '15:00' }, 'USD');
+  assert.equal(stay.raw.startTime, undefined);
+  assert.ok(stay.notes.some(t => /no start time .* 15:00 is not kept/.test(t)), stay.notes.join(' | '));
+});
+
+test('the agenda copy prompt offers adds only; the general assistant contract still offers update and remove', () => {
+  const trip = exportTrip();
+  const agenda = TL.buildAssistPackage({ trip, focusDate: '2027-01-14', request: 'plan it', mode: 'agenda' });
+  assert.match(agenda, /no "update", "remove" or "group"/);
+  assert.doesNotMatch(agenda, /"op":"update"/);
+  assert.doesNotMatch(agenda, /"op":"remove"/);
+  const general = TL.buildAssistPackage({ trip, focusDate: '2027-01-14', request: 'plan it' });
+  assert.match(general, /"op":"update"/);
+});
+
+// Owner report, 2026-11-30: "Bang Niang Market" 17:00-18:00 and "Bang Niang
+// Market - street food" 18:00-19:30 (dinner at the market straight after
+// browsing it) was held as a possible duplicate, so the default press left the
+// dinner out. Two real spans that do not overlap are a sequence; the hour
+// window is only for an entry whose length is unknown. Neighbours on both
+// sides of the boundary, derived from that rule, not from the engine.
+test('duplicates: back-to-back spans are a sequence; an overlap or an unknown length is still held', () => {
+  const at = (title, s, e, over = {}) => ({ type: 'activity', title, location: 'Khao Lak', startDate: '2027-01-20', startTime: s, ...(e ? { endTime: e } : {}), ...over });
+  const market = at('Bang Niang Market', '17:00', '18:00');
+  const kind = (a, b) => { const m = TL.agendaMatch(a, b); return m ? m.kind : null; };
+  // the report itself, both orders
+  assert.equal(kind(market, at('Bang Niang Market \u2014 street food', '18:00', '19:30', { meal: 'dinner' })), null);
+  assert.equal(kind(at('Bang Niang Market \u2014 street food', '18:00', '19:30'), market), null);
+  // a gap inside the old hour window, still two real spans
+  assert.equal(kind(at('Bang Niang Market', '17:00', '17:30'), at('Bang Niang Market food', '17:45', '18:30')), null);
+  // one minute of overlap: held
+  assert.equal(kind(market, at('Bang Niang Market \u2014 street food', '17:59', '19:30')), 'possible');
+  // the later entry has no end: its length is unknown, so the hour window holds it
+  assert.equal(kind(market, at('Bang Niang Market \u2014 street food', '18:00')), 'possible');
+  assert.equal(kind(at('Bang Niang Market', '17:00'), at('Bang Niang Market \u2014 street food', '18:00', '19:30')), 'possible');
+  // ...and past the hour it is a repeat visit even then
+  assert.equal(kind(at('Bang Niang Market', '17:00'), at('Bang Niang Market \u2014 street food', '18:01')), null);
+  // the same start is still an exact duplicate, spans or not
+  assert.equal(kind(market, at('Bang Niang Market', '17:00', '18:30')), 'exact');
+});
+
 test('a possible duplicate is shown and held for a decision, never silently dropped; ticking it adds it', () => {
   const trip = kyotoTrip([act('f', 'Fushimi Inari', '2027-01-14', '08:00')]);
   const list = [{ type: 'activity', title: 'Fushimi Inari Taisha', location: 'Kyoto', startDate: '2027-01-14', startTime: '08:00' }];
@@ -773,6 +834,11 @@ test('prompt drift: every field the copy prompt offers is one the importer store
     if (offered.includes(field)) assert.ok(text.includes(`${cap} characters or shorter`), field);
   }
   for (const s of ['to-book', 'decide']) assert.ok(TL.AGENDA_STATUSES.includes(s));
+  // status: the prompt offers exactly the statuses an AI paste keeps unchanged
+  for (const s of TL.AGENDA_STATUSES) {
+    const kept = TL.validateAgendaItem({ type: 'activity', title: 'X', startDate: '2027-01-14', status: s }, 'USD').raw.status === s;
+    assert.equal(text.includes(`"${s}"`), kept, `status ${s}: offered in the prompt exactly when an AI paste keeps it`);
+  }
   // the worked example in the prompt imports cleanly as an AI agenda, unchanged
   const m = /```json\n([\s\S]*?)\n```/.exec(text);
   const p = plan(emptyTrip(), JSON.parse(m[1]).tripActions.map(a => a.item));
@@ -954,4 +1020,14 @@ test('the approval key changes with the mode, the trust choice, the per-item dec
     plan(trip, list, { addPossible: [0] }), plan({ ...trip, items: trip.items.slice(0, 1) }, list, { mode: 'replace' }),
   ].map(TL.agendaApprovalKey);
   assert.equal(new Set(keys).size, keys.length, keys.join('\n'));
+});
+
+test('a title too long for a summary line is cut with an ellipsis, never mid-word without one', () => {
+  const long = 'Tonsai Pier — afternoon Maya Bay and snorkeling longtail tour';
+  const texts = TL.agendaScheduleClashes(
+    [{ id: 'm', type: 'activity', title: 'Monkey Beach', startDate: '2027-01-27', startTime: '14:00', endTime: '16:30' }],
+    [{ type: 'activity', title: long, startDate: '2027-01-27', startTime: '13:30', endTime: '18:30' }], []).map(c => c.text);
+  assert.equal(texts.length, 1, texts.join(' | '));
+  assert.ok(texts[0].includes(long.slice(0, 59).trimEnd() + '…"'), texts[0]);
+  assert.ok(!texts[0].includes('longtail tou"'), texts[0]);
 });

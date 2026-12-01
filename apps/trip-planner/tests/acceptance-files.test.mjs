@@ -1,7 +1,8 @@
 // The owner's acceptance files (tests/fixtures/acceptance), validated by the
 // importer the app ships, and the Copy for any AI prompt kept identical to
 // what the REAL app copies. These are parser-compatibility fixtures written
-// for the owner's trip, not replies captured from Claude, ChatGPT or Gemini.
+// for the owner's trip, not replies captured from Claude, ChatGPT or Gemini,
+// except owner-agenda-one-day-per-stop.json, the owner's own 2026-11-30 paste.
 //
 // To refresh the prompt file after a deliberate prompt change:
 //   UPDATE_ACCEPTANCE=1 node --test apps/trip-planner/tests/acceptance-files.test.mjs
@@ -73,4 +74,24 @@ test('copy-for-any-ai-prompt.txt is exactly what the app copies for Jan 14 on th
   assert.doesNotMatch(copied, /options for each one/);
   // nothing the package holds back reaches it: confirmation codes stay home
   assert.doesNotMatch(copied, /TESTCONF/);
+});
+
+// The owner's own 2026-11-30 agenda (captured, not hand-written). Every count
+// is from the file and the 60-item copy, counted by hand: 6 items on Jan 5, 6
+// on Jan 12, 7 on Jan 18, 6 on Jan 20, 1 on Jan 22, 6 on Jan 24, 5 on Jan 27,
+// 6 on Jan 31; the copy already holds "Phra Nang Cave Beach" on Jan 24 at
+// 09:30-12:00, which the agenda's 10:00-12:00 overlaps.
+test('owner-agenda-one-day-per-stop.json: all 43 accounted for, the Bang Niang dinner added, one real possible duplicate held', () => {
+  const p = planOf(read('acceptance/owner-agenda-one-day-per-stop.json'));
+  assert.equal(p.detected, 43);
+  assert.equal(p.days, 8);
+  assert.equal(p.add.length, 42);
+  assert.deepEqual(p.possible.map(x => x.index), [27], JSON.stringify(p.possible));
+  assert.match(p.possible[0].reason, /"Phra Nang Cave Beach", already in the trip/);
+  assert.deepEqual([p.duplicates.length, p.conflicts.length, p.moves.length, p.outside.length, p.invalid.length, p.shortened.length], [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(perDay(p), { '2027-01-05': 6, '2027-01-12': 6, '2027-01-18': 7, '2027-01-20': 6, '2027-01-22': 1, '2027-01-24': 5, '2027-01-27': 5, '2027-01-31': 6 });
+  const titles = p.add.map(a => a.raw.title);
+  assert.ok(titles.includes('Bang Niang Market') && titles.includes('Bang Niang Market — street food'));
+  // AI provenance: every cost stays an estimate, nothing is booked
+  assert.ok(p.add.every(a => a.raw.status === 'to-book' && a.raw.cost == null && typeof a.raw.estCost === 'number'));
 });
