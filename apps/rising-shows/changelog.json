@@ -1,6 +1,255 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-02T02:04:47.773Z",
+      "totals": {
+        "seasons": 68163,
+        "delta": 20
+      },
+      "shapeCounts": {
+        "rebound": 9856,
+        "big-finale": 11941,
+        "u-shaped": 2681,
+        "rollercoaster": 13580,
+        "mid-peak": 4395,
+        "consistent": 2567,
+        "bad-finale": 4385,
+        "front-loaded": 3106,
+        "slow-burn": 4011,
+        "declining": 1659,
+        "saved-best-for-last": 1384,
+        "shape-drift": 1405,
+        "rising": 2389
+      },
+      "shapeDeltas": {
+        "rebound": 4,
+        "big-finale": 5,
+        "u-shaped": -2,
+        "rollercoaster": 3,
+        "mid-peak": 11,
+        "consistent": 1,
+        "bad-finale": 2,
+        "front-loaded": 3,
+        "slow-burn": -4,
+        "declining": 3,
+        "shape-drift": -1,
+        "rising": 6
+      },
+      "added": [
+        {
+          "seriesId": "tt52662073",
+          "title": "Noir comme neige",
+          "season": 1,
+          "seasonYear": 2021
+        },
+        {
+          "seriesId": "tt41492493",
+          "title": "The Witch Farm",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt1356653",
+          "title": "The Onion",
+          "season": 4,
+          "seasonYear": 2009
+        },
+        {
+          "seriesId": "tt0200358",
+          "title": "Omnibus",
+          "season": 27,
+          "seasonYear": 1989
+        },
+        {
+          "seriesId": "tt1356653",
+          "title": "The Onion",
+          "season": 2,
+          "seasonYear": 2008
+        },
+        {
+          "seriesId": "tt1356653",
+          "title": "The Onion",
+          "season": 3,
+          "seasonYear": 2007
+        },
+        {
+          "seriesId": "tt11626212",
+          "title": "Black Death",
+          "season": 1,
+          "seasonYear": 2021
+        },
+        {
+          "seriesId": "tt0364784",
+          "title": "Austin City Limits",
+          "season": 52,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt43651316",
+          "title": "Le3bet Gohanam",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt1454713",
+          "title": "Squadra antimafia - Palermo oggi",
+          "season": 4,
+          "seasonYear": 2012
+        },
+        {
+          "seriesId": "tt44900344",
+          "title": "MeatCanyon Puppet Show",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt50061413",
+          "title": "Hec",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt6556992",
+          "title": "Hot Ones",
+          "season": 31,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt7332358",
+          "title": "The Great Canadian Baking Show",
+          "season": 10,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt12740874",
+          "title": "The Wheel",
+          "season": 7,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt15407348",
+          "title": "Maithink X - Die Show",
+          "season": 11,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt18070206",
+          "title": "De verraders",
+          "season": 5,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt33040766",
+          "title": "Rugged Rugby: Conquer or Die",
+          "season": 1,
+          "seasonYear": 2024
+        },
+        {
+          "seriesId": "tt45956347",
+          "title": "Spring of the Blade",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt42152429",
+          "title": "Sword & Silence",
+          "season": 1,
+          "seasonYear": 2026
+        }
+      ],
+      "removed": [],
+      "ratingSwings": [
+        {
+          "seriesId": "tt2575740",
+          "title": "Revenge",
+          "season": 2,
+          "from": 6.48,
+          "to": 5.61,
+          "delta": -0.87
+        },
+        {
+          "seriesId": "tt41672842",
+          "title": "Salish & Jordan Matter",
+          "season": 1,
+          "from": 2.71,
+          "to": 3.51,
+          "delta": 0.8
+        },
+        {
+          "seriesId": "tt2189801",
+          "title": "Son",
+          "season": 1,
+          "from": 7.48,
+          "to": 6.73,
+          "delta": -0.75
+        },
+        {
+          "seriesId": "tt36470536",
+          "title": "Next Gen NYC",
+          "season": 2,
+          "from": 7.89,
+          "to": 7.26,
+          "delta": -0.63
+        },
+        {
+          "seriesId": "tt5017396",
+          "title": "MTV Roadies",
+          "season": 21,
+          "from": 5.83,
+          "to": 5.2,
+          "delta": -0.63
+        },
+        {
+          "seriesId": "tt39333720",
+          "title": "Ömür Usta",
+          "season": 1,
+          "from": 6.1,
+          "to": 6.65,
+          "delta": 0.55
+        },
+        {
+          "seriesId": "tt2575740",
+          "title": "Revenge",
+          "season": 1,
+          "from": 6.1,
+          "to": 5.58,
+          "delta": -0.52
+        },
+        {
+          "seriesId": "tt11218290",
+          "title": "Sweetpea",
+          "season": 2,
+          "from": 8.58,
+          "to": 8.12,
+          "delta": -0.46
+        },
+        {
+          "seriesId": "tt15113594",
+          "title": "Ruby and the Well",
+          "season": 4,
+          "from": 8,
+          "to": 7.58,
+          "delta": -0.42
+        },
+        {
+          "seriesId": "tt2498968",
+          "title": "Catfish: The TV Show",
+          "season": 9,
+          "from": 5.7,
+          "to": 5.31,
+          "delta": -0.39
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 21952,
+        "avgRating": 1293,
+        "shapes": 208,
+        "seriesRating": 364,
+        "episodeCount": 94,
+        "poster": 2
+      }
+    },
+    {
       "builtAt": "2026-11-30T19:00:25.005Z",
       "totals": {
         "seasons": 68143,
@@ -6795,239 +7044,6 @@
         "episodeCount": 88,
         "overview": 2,
         "poster": 2
-      }
-    },
-    {
-      "builtAt": "2026-11-03T14:09:37.697Z",
-      "totals": {
-        "seasons": 67713,
-        "delta": 17
-      },
-      "shapeCounts": {
-        "rebound": 9766,
-        "big-finale": 11853,
-        "u-shaped": 2645,
-        "rollercoaster": 13495,
-        "mid-peak": 4375,
-        "consistent": 2545,
-        "bad-finale": 4375,
-        "front-loaded": 3090,
-        "slow-burn": 3987,
-        "declining": 1652,
-        "saved-best-for-last": 1380,
-        "shape-drift": 1392,
-        "rising": 2379
-      },
-      "shapeDeltas": {
-        "rebound": 1,
-        "big-finale": 4,
-        "u-shaped": -4,
-        "mid-peak": 3,
-        "consistent": 5,
-        "bad-finale": -1,
-        "front-loaded": 4,
-        "slow-burn": -6,
-        "declining": -5,
-        "saved-best-for-last": -5,
-        "shape-drift": -2,
-        "rising": 6
-      },
-      "added": [
-        {
-          "seriesId": "tt33359676",
-          "title": "Maigret",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt1800864",
-          "title": "Gold Rush",
-          "season": 17,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt28184020",
-          "title": "Contraband: Seized at the Border",
-          "season": 2,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt43012917",
-          "title": "Der Geier",
-          "season": 1,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt49250618",
-          "title": "The Fall of El Mayo",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt2614298",
-          "title": "Imprescindibles",
-          "season": 1,
-          "seasonYear": 2010
-        },
-        {
-          "seriesId": "tt16994878",
-          "title": "7 vs. Wild",
-          "season": 6,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt31003509",
-          "title": "Kopuk",
-          "season": 1,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt1034368",
-          "title": "Daydreaming",
-          "season": 3,
-          "seasonYear": 2009
-        },
-        {
-          "seriesId": "tt37721997",
-          "title": "Smosh Summer Games: Class of 2005",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt3219166",
-          "title": "MasterChef Canada",
-          "season": 9,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt2317751",
-          "title": "Indian Premier League",
-          "season": 6,
-          "seasonYear": 2013
-        },
-        {
-          "seriesId": "tt1468453",
-          "title": "Çok Güzel Hareketler Bunlar",
-          "season": 1,
-          "seasonYear": 2008
-        },
-        {
-          "seriesId": "tt1468453",
-          "title": "Çok Güzel Hareketler Bunlar",
-          "season": 4,
-          "seasonYear": 2010
-        },
-        {
-          "seriesId": "tt38598404",
-          "title": "Sher",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt43707276",
-          "title": "Blindspot Berlin",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt38973495",
-          "title": "Camarades",
-          "season": 1,
-          "seasonYear": 2026
-        }
-      ],
-      "removed": [],
-      "ratingSwings": [
-        {
-          "seriesId": "tt35932166",
-          "title": "Mr. Fanboy",
-          "season": 1,
-          "from": 7.3,
-          "to": 6.18,
-          "delta": -1.12
-        },
-        {
-          "seriesId": "tt40856774",
-          "title": "The Traitors Telugu",
-          "season": 1,
-          "from": 8.52,
-          "to": 7.43,
-          "delta": -1.09
-        },
-        {
-          "seriesId": "tt43736405",
-          "title": "A Love Other Than Yours",
-          "season": 1,
-          "from": 6.71,
-          "to": 5.89,
-          "delta": -0.82
-        },
-        {
-          "seriesId": "tt35674433",
-          "title": "Rise and Fall",
-          "season": 2,
-          "from": 5.95,
-          "to": 6.61,
-          "delta": 0.66
-        },
-        {
-          "seriesId": "tt43688849",
-          "title": "Harvest",
-          "season": 1,
-          "from": 7.1,
-          "to": 6.5,
-          "delta": -0.6
-        },
-        {
-          "seriesId": "tt14183314",
-          "title": "Yalanci",
-          "season": 1,
-          "from": 8.25,
-          "to": 7.69,
-          "delta": -0.56
-        },
-        {
-          "seriesId": "tt43088191",
-          "title": "Dive Into You",
-          "season": 1,
-          "from": 5.33,
-          "to": 5.89,
-          "delta": 0.56
-        },
-        {
-          "seriesId": "tt35132299",
-          "title": "Kardelenler",
-          "season": 1,
-          "from": 8.53,
-          "to": 7.98,
-          "delta": -0.55
-        },
-        {
-          "seriesId": "tt11617414",
-          "title": "1000-lb Sisters",
-          "season": 9,
-          "from": 7.8,
-          "to": 7.25,
-          "delta": -0.55
-        },
-        {
-          "seriesId": "tt36458668",
-          "title": "Dead-End Job",
-          "season": 1,
-          "from": 7.95,
-          "to": 7.41,
-          "delta": -0.54
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 20245,
-        "avgRating": 1158,
-        "seriesRating": 1900,
-        "shapes": 202,
-        "episodeCount": 99,
-        "poster": 7,
-        "providers": 7,
-        "overview": 8
       }
     }
   ]

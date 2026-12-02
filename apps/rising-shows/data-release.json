@@ -1,14 +1,14 @@
 {
-  "releaseId": "20261130-190055-b3bbf49",
-  "builtAt": "2026-11-30T19:00:58.443Z",
+  "releaseId": "20261202-020519-4935673",
+  "builtAt": "2026-12-02T02:05:22.387Z",
   "assets": {
     "data.json.gz": {
-      "sha256": "1fc134ca36d2d29d3f76e49badf01b2ac9eb2c6d58f52d595671540030c03d31",
-      "bytes": 18729481
+      "sha256": "e6895f23fca1011a317569524edfa213b2c789ef4cff634f4e1e1224b5b0cd8e",
+      "bytes": 18730108
     },
     "show-modal-extras.json.gz": {
-      "sha256": "2a67f19c95af59226edbcba4066a254969f478213365a7102a944c8b8932c3f3",
-      "bytes": 23047159
+      "sha256": "ff3b0a02ec97f499d3959a788cc88b0155d6096072575a249fa782fc68cdc238",
+      "bytes": 23050841
     }
   }
 }
