@@ -1,6 +1,309 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-03T07:03:20.995Z",
+      "totals": {
+        "seasons": 68186,
+        "delta": 23
+      },
+      "shapeCounts": {
+        "rebound": 9863,
+        "big-finale": 11949,
+        "u-shaped": 2692,
+        "rollercoaster": 13582,
+        "mid-peak": 4390,
+        "consistent": 2568,
+        "bad-finale": 4386,
+        "front-loaded": 3116,
+        "slow-burn": 4015,
+        "declining": 1664,
+        "saved-best-for-last": 1386,
+        "shape-drift": 1404,
+        "rising": 2389
+      },
+      "shapeDeltas": {
+        "rebound": 7,
+        "big-finale": 8,
+        "u-shaped": 11,
+        "rollercoaster": 2,
+        "mid-peak": -5,
+        "consistent": 1,
+        "bad-finale": 1,
+        "front-loaded": 10,
+        "slow-burn": 4,
+        "declining": 5,
+        "saved-best-for-last": 2,
+        "shape-drift": -1
+      },
+      "added": [
+        {
+          "seriesId": "tt52721100",
+          "title": "Ingo Thiel",
+          "season": 1,
+          "seasonYear": 2017
+        },
+        {
+          "seriesId": "tt21867768",
+          "title": "The Murders Before the Marathon",
+          "season": 1,
+          "seasonYear": 2022
+        },
+        {
+          "seriesId": "tt1356653",
+          "title": "The Onion",
+          "season": 5,
+          "seasonYear": 2008
+        },
+        {
+          "seriesId": "tt0177455",
+          "title": "Oh Yeah! Cartoons",
+          "season": 3,
+          "seasonYear": 2000
+        },
+        {
+          "seriesId": "tt0172754",
+          "title": "The Industry",
+          "season": 3,
+          "seasonYear": 2000
+        },
+        {
+          "seriesId": "tt1356653",
+          "title": "The Onion",
+          "season": 7,
+          "seasonYear": 2008
+        },
+        {
+          "seriesId": "tt4287464",
+          "title": "Nightwatch",
+          "season": 5,
+          "seasonYear": 2021
+        },
+        {
+          "seriesId": "tt1356653",
+          "title": "The Onion",
+          "season": 1,
+          "seasonYear": 2007
+        },
+        {
+          "seriesId": "tt4762138",
+          "title": "Serial Thriller",
+          "season": 2,
+          "seasonYear": 2015
+        },
+        {
+          "seriesId": "tt0236911",
+          "title": "De Mol",
+          "season": 1,
+          "seasonYear": 1998
+        },
+        {
+          "seriesId": "tt10955332",
+          "title": "Marília Mendonça: Todos os Cantos",
+          "season": 1,
+          "seasonYear": 2019
+        },
+        {
+          "seriesId": "tt18341518",
+          "title": "Sweat and Soap",
+          "season": 1,
+          "seasonYear": 2022
+        },
+        {
+          "seriesId": "tt21994560",
+          "title": "Between Lands",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt37369080",
+          "title": "Dating Game",
+          "season": 1,
+          "seasonYear": 2025
+        },
+        {
+          "seriesId": "tt0447589",
+          "title": "Today Is Maria's Day",
+          "season": 1,
+          "seasonYear": 2005
+        },
+        {
+          "seriesId": "tt0229109",
+          "title": "Boca do Lixo",
+          "season": 1,
+          "seasonYear": 1990
+        },
+        {
+          "seriesId": "tt27562930",
+          "title": "Alemão: Os Dois Lados do Complexo",
+          "season": 1,
+          "seasonYear": 2016
+        },
+        {
+          "seriesId": "tt36951910",
+          "title": "Always on Call",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39313190",
+          "title": "O Auto da Compadecida 2",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39402046",
+          "title": "120 Hours Behind Bars",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39523347",
+          "title": "On the Edge: World Cup Ski Racing",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt40225961",
+          "title": "Infamia",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt3863454",
+          "title": "Suburbia",
+          "season": 1,
+          "seasonYear": 2012
+        },
+        {
+          "seriesId": "tt49276663",
+          "title": "Shadows of the Ten Ninja",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt7146712",
+          "title": "Parkinson: The Interviews",
+          "season": 1,
+          "seasonYear": 1995
+        },
+        {
+          "seriesId": "tt7915922",
+          "title": "Buyur Burdan Bak",
+          "season": 1,
+          "seasonYear": 2015
+        }
+      ],
+      "removed": [
+        {
+          "seriesId": "tt21870758",
+          "title": "The Murders Before the Marathon",
+          "season": 1,
+          "seasonYear": 2022
+        },
+        {
+          "seriesId": "tt4267324",
+          "title": "Variety Studio: Actors on Actors",
+          "season": 9,
+          "seasonYear": 2019
+        },
+        {
+          "seriesId": "tt0081857",
+          "title": "Entertainment Tonight",
+          "season": 43,
+          "seasonYear": 2023
+        }
+      ],
+      "ratingSwings": [
+        {
+          "seriesId": "tt0081857",
+          "title": "Entertainment Tonight",
+          "season": 40,
+          "from": 5.78,
+          "to": 3.5,
+          "delta": -2.28
+        },
+        {
+          "seriesId": "tt4338234",
+          "title": "Filinta",
+          "season": 2,
+          "from": 8.03,
+          "to": 6.76,
+          "delta": -1.27
+        },
+        {
+          "seriesId": "tt4338234",
+          "title": "Filinta",
+          "season": 1,
+          "from": 9,
+          "to": 7.84,
+          "delta": -1.16
+        },
+        {
+          "seriesId": "tt0302199",
+          "title": "Sweet Life",
+          "season": 1,
+          "from": 7.73,
+          "to": 6.76,
+          "delta": -0.97
+        },
+        {
+          "seriesId": "tt35230907",
+          "title": "Baska Bir Gün",
+          "season": 1,
+          "from": 4.52,
+          "to": 3.58,
+          "delta": -0.94
+        },
+        {
+          "seriesId": "tt31003509",
+          "title": "Kopuk",
+          "season": 1,
+          "from": 6.9,
+          "to": 6.02,
+          "delta": -0.88
+        },
+        {
+          "seriesId": "tt2024922",
+          "title": "The Tulip Age",
+          "season": 1,
+          "from": 8.79,
+          "to": 7.94,
+          "delta": -0.85
+        },
+        {
+          "seriesId": "tt4932500",
+          "title": "IMDb on the Scene",
+          "season": 11,
+          "from": 7.23,
+          "to": 8.04,
+          "delta": 0.81
+        },
+        {
+          "seriesId": "tt49013050",
+          "title": "Plein",
+          "season": 1,
+          "from": 2.43,
+          "to": 3.22,
+          "delta": 0.79
+        },
+        {
+          "seriesId": "tt1289683",
+          "title": "Arka Siradakiler",
+          "season": 4,
+          "from": 5.7,
+          "to": 4.91,
+          "delta": -0.79
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 20564,
+        "avgRating": 1233,
+        "shapes": 192,
+        "seriesRating": 251,
+        "episodeCount": 94
+      }
+    },
+    {
       "builtAt": "2026-12-02T02:04:47.773Z",
       "totals": {
         "seasons": 68163,
@@ -6835,215 +7138,6 @@
         "poster": 7,
         "providers": 6,
         "overview": 7
-      }
-    },
-    {
-      "builtAt": "2026-11-04T14:25:54.017Z",
-      "totals": {
-        "seasons": 67726,
-        "delta": 13
-      },
-      "shapeCounts": {
-        "rebound": 9774,
-        "big-finale": 11848,
-        "u-shaped": 2644,
-        "rollercoaster": 13502,
-        "mid-peak": 4378,
-        "consistent": 2544,
-        "bad-finale": 4374,
-        "front-loaded": 3093,
-        "slow-burn": 3982,
-        "declining": 1647,
-        "saved-best-for-last": 1382,
-        "shape-drift": 1396,
-        "rising": 2371
-      },
-      "shapeDeltas": {
-        "rebound": 8,
-        "big-finale": -5,
-        "u-shaped": -1,
-        "rollercoaster": 7,
-        "mid-peak": 3,
-        "consistent": -1,
-        "bad-finale": -1,
-        "front-loaded": 3,
-        "slow-burn": -5,
-        "declining": -5,
-        "saved-best-for-last": 2,
-        "shape-drift": 4,
-        "rising": -8
-      },
-      "added": [
-        {
-          "seriesId": "tt0128007",
-          "title": "Taxi",
-          "season": 4,
-          "seasonYear": 1999
-        },
-        {
-          "seriesId": "tt45381042",
-          "title": "Jeff & His Super Hero Friends",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt3104246",
-          "title": "Aoki Hagane no Arpeggio: Ars Nova",
-          "season": 1,
-          "seasonYear": 2013
-        },
-        {
-          "seriesId": "tt0106001",
-          "title": "Forever Green",
-          "season": 1,
-          "seasonYear": 1989
-        },
-        {
-          "seriesId": "tt8002676",
-          "title": "Bäst i test",
-          "season": 13,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt8594544",
-          "title": "Ellie & Natasia",
-          "season": 2,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt0870060",
-          "title": "Soldaty",
-          "season": 2,
-          "seasonYear": 2005
-        },
-        {
-          "seriesId": "tt14874502",
-          "title": "Verdades Sumergidas",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt21047514",
-          "title": "Make Some Noise",
-          "season": 5,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt39258207",
-          "title": "Muamma",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt36413441",
-          "title": "Breendonk",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt48391033",
-          "title": "Horror Collector",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt1900118",
-          "title": "Kitani Mohabbat Hai",
-          "season": 2,
-          "seasonYear": 2009
-        }
-      ],
-      "removed": [],
-      "ratingSwings": [
-        {
-          "seriesId": "tt6428288",
-          "title": "Yildizlar Sahidim",
-          "season": 1,
-          "from": 8.25,
-          "to": 7.38,
-          "delta": -0.87
-        },
-        {
-          "seriesId": "tt1809014",
-          "title": "My Strange Addiction",
-          "season": 6,
-          "from": 3.98,
-          "to": 4.78,
-          "delta": 0.8
-        },
-        {
-          "seriesId": "tt3124820",
-          "title": "Rozen Maiden: Zurückspulen",
-          "season": 1,
-          "from": 6.24,
-          "to": 6.95,
-          "delta": 0.71
-        },
-        {
-          "seriesId": "tt36629976",
-          "title": "Love Thy Nader",
-          "season": 1,
-          "from": 6.5,
-          "to": 5.95,
-          "delta": -0.55
-        },
-        {
-          "seriesId": "tt0281447",
-          "title": "Big Family",
-          "season": 5,
-          "from": 7.35,
-          "to": 6.81,
-          "delta": -0.54
-        },
-        {
-          "seriesId": "tt1809014",
-          "title": "My Strange Addiction",
-          "season": 7,
-          "from": 7.95,
-          "to": 7.43,
-          "delta": -0.52
-        },
-        {
-          "seriesId": "tt5620534",
-          "title": "The Real Story of...",
-          "season": 1,
-          "from": 6.5,
-          "to": 6,
-          "delta": -0.5
-        },
-        {
-          "seriesId": "tt34117673",
-          "title": "Generation to Generation",
-          "season": 1,
-          "from": 8.05,
-          "to": 8.53,
-          "delta": 0.48
-        },
-        {
-          "seriesId": "tt7197316",
-          "title": "Hell Girl: The Fourth Twilight",
-          "season": 1,
-          "from": 5.98,
-          "to": 6.45,
-          "delta": 0.47
-        },
-        {
-          "seriesId": "tt0128007",
-          "title": "Taxi",
-          "season": 2,
-          "from": 5.3,
-          "to": 5.73,
-          "delta": 0.43
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 18737,
-        "avgRating": 1185,
-        "seriesRating": 361,
-        "shapes": 206,
-        "episodeCount": 88,
-        "overview": 2,
-        "poster": 2
       }
     }
   ]
