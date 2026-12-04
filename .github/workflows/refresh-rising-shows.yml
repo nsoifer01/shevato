@@ -158,9 +158,9 @@ jobs:
       - name: Download IMDb datasets
         working-directory: apps/rising-shows/data
         run: |
-          for f in title.basics title.episode title.ratings; do
-            "$GITHUB_WORKSPACE/scripts/retry.sh" curl -fsSL -o "$f.tsv.gz" "https://datasets.imdbws.com/$f.tsv.gz"
-          done
+          "$GITHUB_WORKSPACE/scripts/retry.sh" curl -fsSL -o title.basics.tsv.gz https://datasets.imdbws.com/title.basics.tsv.gz
+          "$GITHUB_WORKSPACE/scripts/retry.sh" curl -fsSL -o title.episode.tsv.gz https://datasets.imdbws.com/title.episode.tsv.gz
+          "$GITHUB_WORKSPACE/scripts/retry.sh" curl -fsSL -o title.ratings.tsv.gz https://datasets.imdbws.com/title.ratings.tsv.gz
           ls -lh
 
       # Restore the TMDB cache from the most recent successful run so we
