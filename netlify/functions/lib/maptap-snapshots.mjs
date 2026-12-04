@@ -269,9 +269,34 @@ async function sweepDeleted(store, nowMs) {
   return swept;
 }
 
+// The claims of a token accounts:lookup has just accepted. Decoding is safe
+// only AFTER that check: Google verified the signature, so the payload is the
+// one it issued.
+function acceptedTokenClaims(token) {
+  try {
+    return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+// An account with two-step verification is served only to a session that
+// passed it. Firebase keeps refresh tokens issued before enrollment working,
+// and their ID tokens carry no firebase.sign_in_second_factor, so "has a
+// valid token" is not enough. The same rule as meetsAccountPolicy in
+// firestore.rules, keyed here on the enrollment itself (mfaInfo), which
+// accounts:lookup reports even to such a token.
+export function secondFactorSatisfied(user, claims) {
+  const enrolled = Array.isArray(user && user.mfaInfo) && user.mfaInfo.length > 0;
+  if (!enrolled) return true;
+  const factor = claims && claims.firebase ? claims.firebase.sign_in_second_factor : null;
+  return typeof factor === 'string' && factor.length > 0;
+}
+
 // The signed-in Firebase user behind an ID token, asked of Google's own token
 // service (accounts:lookup) so this file holds no key material and verifies
-// no signature itself. Null when the token is missing, invalid or expired.
+// no signature itself. Null when the token is missing, invalid or expired, or
+// when the account has two-step verification and this session did not pass it.
 export async function uidFromIdToken(token, fetchImpl = fetch) {
   if (typeof token !== 'string' || token.length < 20 || token.length > 4096) return null;
   try {
@@ -284,7 +309,8 @@ export async function uidFromIdToken(token, fetchImpl = fetch) {
     if (!res.ok) return null;
     const body = await res.json();
     const user = body && Array.isArray(body.users) ? body.users[0] : null;
-    return user && typeof user.localId === 'string' && !user.disabled ? user.localId : null;
+    if (!user || typeof user.localId !== 'string' || user.disabled) return null;
+    return secondFactorSatisfied(user, acceptedTokenClaims(token)) ? user.localId : null;
   } catch {
     return null;
   }

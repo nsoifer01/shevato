@@ -33,7 +33,38 @@ export function signOut() {
   sdkFakes().calls.push('signOut');
   return Promise.resolve();
 }
-export function signInWithEmailAndPassword() { return Promise.reject(new Error('not stubbed')); }
+// sdkFakes().signIn, when set, answers signInWithEmailAndPassword.
+export function signInWithEmailAndPassword(_auth, email, password) {
+  const fakes = sdkFakes();
+  fakes.calls.push(`signIn:${email}`);
+  return fakes.signIn ? fakes.signIn(email, password) : Promise.reject(new Error('not stubbed'));
+}
+
+// Two-step verification. sdkFakes().mfa = { factors: [{uid, displayName}],
+// validCode } makes the resolver accept that code for an enrolled factor.
+export function multiFactor(user) {
+  return { enrolledFactors: (user && user.__enrolledFactors) || [] };
+}
+export const TotpMultiFactorGenerator = {
+  FACTOR_ID: 'totp',
+  assertionForSignIn(enrollmentId, code) { return { enrollmentId, code }; }
+};
+export function getMultiFactorResolver(_auth, error) {
+  const fakes = sdkFakes();
+  if (!error || error.code !== 'auth/multi-factor-auth-required') throw new Error('not a multi-factor error');
+  return {
+    hints: fakes.mfa.factors.map((f) => ({ factorId: 'totp', ...f })),
+    async resolveSignIn(assertion) {
+      fakes.calls.push(`resolveSignIn:${assertion.enrollmentId}:${assertion.code}`);
+      if (assertion.code !== fakes.mfa.validCode) {
+        const err = new Error('Firebase: Error (auth/invalid-verification-code).');
+        err.code = 'auth/invalid-verification-code';
+        throw err;
+      }
+      return { user: { uid: 'mfa-user' } };
+    }
+  };
+}
 export function createUserWithEmailAndPassword() { return Promise.reject(new Error('not stubbed')); }
 export function sendPasswordResetEmail() { return Promise.resolve(); }
 export function signInAnonymously() { return Promise.reject(new Error('not stubbed')); }

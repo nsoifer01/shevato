@@ -1105,6 +1105,84 @@ if (!setup.ok) {
         assert.equal(await createDoc('users/alice/notes/n3', { t: 1 }, GUEST), 403);
     });
 
+    /* ------- two-step verification: accountSecurity/{uid} ------- */
+    // The marker that makes an account's synced data need a second factor.
+    // Expected outcomes come from the rule as written in prose (firestore.rules
+    // "Two-step verification"), not from running the rules: a second-factor
+    // claim on the token, five minutes for removal, owner only.
+    {
+        const PAM = 'pam'; // password-only session: the stale or stolen case
+        const PAM_PW = authToken(PAM);
+        const PAM_2FA = authToken(PAM, 'password', { secondFactor: 'totp' });
+        const PAM_2FA_OLD = authToken(PAM, 'password', { secondFactor: 'totp', authAgeSeconds: 600 });
+        const PAM_2FA_EDGE = authToken(PAM, 'password', { secondFactor: 'totp', authAgeSeconds: 240 });
+        const MARKER = `accountSecurity/${PAM}`;
+        const DATA = `users/${PAM}/apps/tripPlannerApp`;
+        const ON = { requireSecondFactor: true };
+
+        test('two-step: without the marker, a password-only session keeps full access (optional rollout)', async () => {
+            assert.equal(await createDoc(DATA, { data: { k: 1 }, meta: { lastUpdated: 1, writeRev: 1 } }, PAM_PW), 200);
+            assert.equal(await getDoc(DATA, PAM_PW), 200);
+            assert.equal(await createDoc(`${DATA}/chunks/c0`, { key: 'k', seq: 0, part: 'x', version: 'v' }, PAM_PW), 200);
+            assert.equal(await patchDoc(`users/${PAM}`, { triviaProfile: { name: 'P' } }, PAM_PW, [['triviaProfile']], { mustExist: false }), 200);
+        });
+
+        test('two-step: the owner may read whether it is on, even password-only', async () => {
+            assert.equal(await getDoc(MARKER, PAM_PW), 404);
+        });
+
+        test('two-step: the marker is owner-only, exactly {requireSecondFactor: true}, never updated or listed', async () => {
+            const BOB_2FA = authToken('bob', 'password', { secondFactor: 'totp' });
+            const GUEST_2FA = authToken('guest1', 'anonymous', { secondFactor: 'totp' });
+            assert.equal(await createDoc(MARKER, ON, BOB_2FA), 403, 'another account cannot lock this one out');
+            assert.equal(await createDoc('accountSecurity/guest1', ON, GUEST_2FA), 403, 'anonymous sessions have no account to protect');
+            assert.equal(await createDoc(MARKER, { requireSecondFactor: false }, PAM_2FA), 403);
+            assert.equal(await createDoc(MARKER, { requireSecondFactor: true, extra: 1 }, PAM_2FA), 403);
+            assert.equal(await createDoc(MARKER, { requireSecondFactor: false }, PAM_PW), 403);
+            // The panel writes it BEFORE enrolling (fail closed), from the
+            // password session the enrollment starts in.
+            assert.equal(await createDoc(MARKER, ON, PAM_PW), 200, 'a password session turns it on before enrolling');
+            assert.equal(await getDoc(DATA, PAM_PW), 403, 'and from that moment its own password session is refused too');
+            assert.equal(await createDoc(MARKER, ON, PAM_2FA), 409, 'already there: create-only');
+            assert.equal(await updateDoc(MARKER, ON, PAM_2FA), 403);
+            assert.equal(await updateDoc(MARKER, ON, PAM_PW), 403);
+            assert.equal(await listDocs('accountSecurity', PAM_2FA), 403);
+            assert.equal(await getDoc(MARKER, BOB_2FA), 403);
+        });
+
+        test('two-step: with the marker, a password-only session is refused everywhere under users/{uid}', async () => {
+            assert.equal(await getDoc(DATA, PAM_PW), 403, 'read sync data');
+            assert.equal(await patchDoc(DATA, { data: { k: 2 }, meta: { lastUpdated: 2, writeRev: 2 } }, PAM_PW,
+                [['data', 'k'], ['meta', 'lastUpdated'], ['meta', 'writeRev']]), 403, 'write sync data');
+            assert.equal(await getDoc(`${DATA}/chunks/c0`, PAM_PW), 403, 'read a part');
+            assert.equal(await deleteDoc(`${DATA}/chunks/c0`, PAM_PW), 403, 'delete a part');
+            assert.equal(await deleteDoc(DATA, PAM_PW), 403, 'delete sync data');
+            assert.equal(await getDoc(`users/${PAM}`, PAM_PW), 403, 'the profile document');
+            assert.equal(await createDoc(`users/${PAM}/notes/n1`, { t: 1 }, PAM_PW), 403, 'any other collection');
+            assert.equal(await deleteDoc(MARKER, PAM_PW), 403, 'and it cannot remove the requirement');
+        });
+
+        test('two-step: with the marker, a second-factor session works normally, however old', async () => {
+            assert.equal(await getDoc(DATA, PAM_2FA_OLD), 200, 'ordinary use needs no fresh sign-in');
+            assert.equal(await patchDoc(DATA, { data: { k: 2 }, meta: { lastUpdated: 2, writeRev: 2 } }, PAM_2FA_OLD,
+                [['data', 'k'], ['meta', 'lastUpdated'], ['meta', 'writeRev']]), 200);
+            assert.equal(await getDoc(`${DATA}/chunks/c0`, PAM_2FA), 200);
+            assert.equal(await createDoc(`users/${PAM}/notes/n1`, { t: 1 }, PAM_2FA), 200);
+        });
+
+        test('two-step: other accounts stay locked out whatever their own factor', async () => {
+            const BOB_2FA = authToken('bob', 'password', { secondFactor: 'totp' });
+            assert.equal(await getDoc(DATA, BOB_2FA), 403);
+            assert.equal(await deleteDoc(DATA, BOB_2FA), 403);
+        });
+
+        test('two-step: removing the requirement needs a second-factor sign-in in the last five minutes', async () => {
+            assert.equal(await deleteDoc(MARKER, PAM_2FA_OLD), 403, 'ten minutes old: refused');
+            assert.equal(await deleteDoc(MARKER, PAM_2FA_EDGE), 200, 'four minutes old: allowed');
+            assert.equal(await getDoc(DATA, PAM_PW), 200, 'and the account is back to optional');
+        });
+    }
+
     test('no-regression: maptap handle claim is first-come, own-uid, registered-only', async () => {
         assert.equal(await createDoc('maptapRivalsHandles/nikita',
             { uid: 'alice' }, ALICE), 200);

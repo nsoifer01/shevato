@@ -107,6 +107,13 @@ test('test files never reach the measured rows', () => {
   assert.ok(!measured.includes('sync-system/tests/engine.test.mjs'));
 });
 
+test('the rules harness and vendored code are not measured as source', () => {
+  assert.equal(isTestFile('apps/arena/tests-rules/emulator-harness.mjs'), true);
+  assert.equal(isTestFile('assets/js/vendor/qrcode-generator.mjs'), true);
+  assert.equal(isTestFile('apps/arena/js/room-state.js'), false);
+  assert.equal(isTestFile('assets/js/account-security-core.mjs'), false);
+});
+
 test('SF paths resolve to the repo-relative keys the areas bucket by', () => {
   const lcov = ['SF:../shevato/assets/js/chart.js', 'DA:1,1', 'end_of_record',
     'SF:./netlify/functions/a.mjs', 'DA:1,0', 'end_of_record'].join('\n');
