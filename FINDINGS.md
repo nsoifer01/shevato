@@ -1814,6 +1814,14 @@ moved there, the date must be later. With no usable history (a depth-1
 checkout, as in the Rising Shows refresh job) it records a diagnostic and the
 digest pair is the only guard.
 
+A change not yet on master "ships now", and that now is the REAL time
+(`performance.timeOrigin + performance.now()`), not `Date.now()`: CI's
+`future-clock-shard` runs the unit estate with `Date` moved eight days ahead,
+and from PR #709 it runs on pull requests too, so the first pull request to
+change the policy afterwards (the two-step verification one, 2026-12-04) was
+told to date itself eight days ahead. A stale date still fails under both
+clocks.
+
 ## tel: hrefs are E.164 and country-checked
 
 `internal-links.test.mjs` skips `tel:` and `mailto:`, which is how the
