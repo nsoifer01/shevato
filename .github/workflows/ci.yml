@@ -556,6 +556,14 @@ jobs:
             ~/.cache/firebase/emulators
           key: arena-rules-firebase-tools-15.27.0
 
+      # Both downloads up front and retried: on a cache miss the harness used
+      # to fetch firebase-tools (npx) and the emulator jar itself, once, and
+      # one dropped connection failed the required rules check. A hit costs
+      # no network: both are already in the cache.
+      - name: Fetch firebase-tools and the emulator jar
+        if: steps.scope.outputs.run == '1'
+        run: scripts/retry.sh npx -y firebase-tools@15.27.0 setup:emulators:firestore
+
       # ARENA_RULES_REQUIRE=1 turns the suites' local skip-when-unavailable
       # behaviour into a hard failure, so a broken Java setup or download can
       # never fake a green run.

@@ -56,3 +56,11 @@ test('the refresh pull request is opened at most once, however often the attempt
   assert.ok(fn.indexOf('gh pr list --head "$BRANCH" --state open') < fn.indexOf('gh pr create'), 'asks for an open one first');
   assert.match(fn, /return "\$\{PIPESTATUS\[0\]\}"/, "gh's own exit status, not tail's");
 });
+
+test('the rules job downloads firebase-tools and the emulator jar up front, retried, at the harness pin', async () => {
+  const { FIREBASE_TOOLS_VERSION } = await import('../../apps/arena/tests-rules/emulator-harness.mjs');
+  const yml = readFileSync(join(WORKFLOWS, 'ci.yml'), 'utf8');
+  assert.ok(yml.includes(`run: scripts/retry.sh npx -y firebase-tools@${FIREBASE_TOOLS_VERSION} setup:emulators:firestore`), 'the retried download step, at the pin');
+  assert.ok(yml.includes(`key: arena-rules-firebase-tools-${FIREBASE_TOOLS_VERSION}`), 'the cache key names the same pin');
+  assert.ok(yml.indexOf('- name: Fetch firebase-tools and the emulator jar') < yml.indexOf('- name: Run the rules suite against the emulator'), 'before the suite');
+});
