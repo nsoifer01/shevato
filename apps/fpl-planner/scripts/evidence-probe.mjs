@@ -170,6 +170,16 @@ const UPDATE_POLL_MS = (() => {
   return Number.isFinite(env) && env >= 0 ? env : 60e3;
 })();
 
+// A dropped connection, a timeout or a 5xx outside FPL's update window is
+// asked again after each of these waits before it counts (2026-12-04): one
+// blip on one of 60-75 polite reads failed the run, exit 2, while FPL was up.
+// A refusal (403/429) is never asked again. FPL_PROBE_TRANSIENT_RETRY_MS
+// replaces every wait for the tests, which answer from stubs.
+const TRANSIENT_RETRY_DELAYS_MS = (() => {
+  const env = Number(process.env.FPL_PROBE_TRANSIENT_RETRY_MS);
+  return Number.isFinite(env) && env >= 0 ? [env, env] : [5000, 15000];
+})();
+
 /** A read FPL did not answer with the payload: always UPSTREAM. */
 class UpstreamError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
@@ -232,12 +242,19 @@ let updateWindow = null;
 const update = { reads: new Set(), retries: 0, firstAt: null, lastAt: null, answered: new Set(), unresolved: new Set() };
 
 async function fetchThroughUpdate(name) {
+  let blips = 0;
   for (;;) {
     try {
       const body = await fetchOnce(name);
       if (update.reads.has(name)) update.answered.add(name);
       return body;
     } catch (err) {
+      if (err instanceof UpstreamError && !updateWindow && ['network', 'timeout', 'server'].includes(err.kind) && blips < TRANSIENT_RETRY_DELAYS_MS.length) {
+        console.warn(`transient: ${err.message}; asked again in ${TRANSIENT_RETRY_DELAYS_MS[blips] / 1000}s`);
+        await sleep(TRANSIENT_RETRY_DELAYS_MS[blips]);
+        blips += 1;
+        continue;
+      }
       if (!(err instanceof UpstreamError) || !(err.kind === 'server' || err.kind === 'updating')) throw err;
       if (!updateWindow && err.kind === 'updating') {
         updateWindow = { deadline: null, gw: null, until: new Date(clock() + UPDATE_WINDOW_MS).toISOString() };

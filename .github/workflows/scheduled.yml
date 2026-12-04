@@ -44,8 +44,10 @@ name: scheduled
 #   tmdb-age ....... production's TMDB data stays inside TMDB's 6-month caching
 #                    limit when nothing deploys: if the oldest data served has
 #                    reached 157 days, it triggers a production rebuild (which
-#                    drops it) through the NETLIFY_TMDB_REBUILD_HOOK build hook,
-#                    and fails so the run is red either way
+#                    drops it) through the NETLIFY_TMDB_REBUILD_HOOK build hook
+#                    and stays green with a warning. Red when the hook is
+#                    missing or fails, and when data was already expired at the
+#                    last weekly run, so that rebuild never landed
 #                    (apps/rising-shows/scripts/check-live-tmdb-age.js).
 #
 # Formerly three separate schedules (test.yml's coverage job on Wednesday,
@@ -134,16 +136,18 @@ jobs:
           cache: npm
       # Playwright is a dev dependency used by tests/cross-browser/ alone.
       - name: Install dev dependencies
-        run: npm ci
+        run: scripts/retry.sh npm ci
       - name: Install browsers
-        run: npx playwright install --with-deps firefox webkit
+        run: scripts/retry.sh npx playwright install --with-deps firefox webkit
       # The smoke asserts no first-party request 404s, and the Rising Shows
       # finder fetches its index at boot: a missing build prerequisite, not the
-      # engine breakage this job exists to catch.
-      - name: Prepare the Rising Shows dataset
-        run: |
-          npm run fetch:rising-shows-data
-          npm run build:rising-shows:split
+      # engine breakage this job exists to catch. Through the one action: the
+      # data is on a private release that only RS_DATA_TOKEN can read.
+      - name: Rising Shows dataset
+        uses: ./.github/actions/rising-shows-dataset
+        with:
+          data-token: ${{ secrets.RS_DATA_TOKEN }}
+          data-repo: ${{ vars.RS_DATA_REPO }}
       # CROSS_BROWSER_REQUIRE=1 turns the harness's launch-failure SKIP into a
       # failure: without it this job once went green having tested one engine.
       - name: Run cross-browser smoke suite
@@ -265,11 +269,19 @@ jobs:
           set +e
           node apps/rising-shows/scripts/check-live-tmdb-age.js https://shevato.com
           code=$?
+          # A needed rebuild that was triggered is the job doing its work: a
+          # warning, not a red run. Red when it could not be triggered, and
+          # when the last one never landed (the check's exit 1).
           if [ "$code" = 3 ]; then
-            if [ -n "$REBUILD_HOOK" ]; then
-              curl -fsS -X POST -d '{}' "$REBUILD_HOOK" && echo "::warning::production rebuild triggered to drop expired TMDB data"
-            else
+            if [ -z "$REBUILD_HOOK" ]; then
               echo "::error::NETLIFY_TMDB_REBUILD_HOOK is not set: trigger a production deploy by hand"
+              exit 3
             fi
+            if curl -fsS -X POST -d '{}' "$REBUILD_HOOK"; then
+              echo "::warning::production rebuild triggered to drop expired TMDB data"
+              exit 0
+            fi
+            echo "::error::the production rebuild hook failed: trigger a production deploy by hand"
+            exit 3
           fi
           exit "$code"

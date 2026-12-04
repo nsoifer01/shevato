@@ -279,8 +279,10 @@ caching its data "for longer than 6 months" (at least 181 days), so
 - weekly, `scheduled.yml` job `tmdb-age` (`check-live-tmdb-age.js`) reads
   production's `tmdb-age.json`. If the oldest served data has reached 157 days
   (nothing deployed for a while, or the refresh is failing), it POSTs the
-  Netlify build hook in `NETLIFY_TMDB_REBUILD_HOOK` and fails the run. The
-  rebuild drops the data, so nothing is served past 164 days.
+  Netlify build hook in `NETLIFY_TMDB_REBUILD_HOOK` and passes with a warning.
+  The rebuild drops the data, so nothing is served past 164 days. The run is
+  red when the hook is missing or fails, and when the data was already expired
+  8 days ago: every build drops it, so last week's rebuild never landed.
 
 TMDB requests retry a 429 (after `Retry-After`, capped at 30 s), a 5xx or a
 dropped connection, four attempts in all; a failed refresh keeps the row with

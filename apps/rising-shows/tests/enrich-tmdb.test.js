@@ -114,7 +114,9 @@ function runEnrich({ cache, seriesIds, now, env = {} }) {
     };
   `);
   execFileSync(process.execPath, ['--require', preload, path.join(appDir, 'scripts', 'enrich-tmdb.js')], {
-    env: { ...process.env, TMDB_TOKEN: 'test', TMDB_INTERVAL_MS: '1', ...env },
+    // NODE_OPTIONS cleared: the scheduled future-clock job loads a clock shift
+    // through it, which would replace the Date the preload pins (2026-11-30).
+    env: { ...process.env, NODE_OPTIONS: '', TMDB_TOKEN: 'test', TMDB_INTERVAL_MS: '1', ...env },
     encoding: 'utf8',
   });
   const out = {
