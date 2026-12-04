@@ -28,6 +28,18 @@ import {
   forgetAccountLocalState,
   bumpOwnershipEpochs
 } from './storage-sync-robust.js';
+// Exports added after the engine's first release are read through the
+// namespace, never as named imports: a named import the served engine lacks
+// (a browser holding a cached older storage-sync-robust.js, or the suite's
+// before-PR-#697 device) fails this whole module at link time, and every
+// app's sync with it. A namespace member that is missing is just undefined.
+import * as syncEngine from './storage-sync-robust.js';
+import {
+  withSecondFactor,
+  SECOND_FACTOR_REQUIRED,
+  MFA_ERROR_MESSAGES,
+  tokenHasSecondFactor
+} from '../assets/js/account-security-core.mjs';
 
 // Auth SDK, same pinned URL firebase-config.js uses, so this resolves to the
 // same module instance and the same initialised auth registry. We import the
@@ -37,7 +49,10 @@ import {
 import {
   deleteUser,
   reauthenticateWithCredential,
-  EmailAuthProvider
+  EmailAuthProvider,
+  getMultiFactorResolver,
+  TotpMultiFactorGenerator,
+  multiFactor
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
 // Track active syncs
@@ -334,6 +349,36 @@ export function getAppSyncStatus() {
   };
 }
 
+// Accounts whose two-step record was checked on this page from a
+// second-factor session (once each).
+const accountSecurityChecked = new Map();
+
+/**
+ * Repair a factor left without its record (ensureAccountSecurity says how
+ * that happens): a session that
+ * signed in with a second factor, on an account the server says has one,
+ * makes sure accountSecurity/{uid} exists (storage-sync-robust.js,
+ * ensureAccountSecurity). Sessions without the claim (everyone without
+ * two-step verification) return before any request.
+ */
+export function repairAccountSecurity(user) {
+  if (!user || user.isAnonymous || typeof user.getIdTokenResult !== 'function') return Promise.resolve(false);
+  if (typeof syncEngine.ensureAccountSecurity !== 'function') return Promise.resolve(false);
+  if (accountSecurityChecked.has(user.uid)) return accountSecurityChecked.get(user.uid);
+  const run = (async () => {
+    const { claims } = await user.getIdTokenResult();
+    // Not remembered: the same page may sign in again WITH a code (or enroll
+    // in the Security window), and that session must be checked then.
+    if (!tokenHasSecondFactor(claims)) { accountSecurityChecked.delete(user.uid); return false; }
+    await user.reload();
+    return syncEngine.ensureAccountSecurity(multiFactor(user).enrolledFactors.length);
+  })();
+  accountSecurityChecked.set(user.uid, run);
+  // A failed check (offline, say) runs again on the next auth delivery.
+  run.catch(() => accountSecurityChecked.delete(user.uid));
+  return run;
+}
+
 /**
  * Integration hook - call this from main.js auth state handler
  * This integrates with your existing Firebase Auth system
@@ -356,6 +401,9 @@ export function setupAppSyncIntegration() {
       // Hook into existing auth state changes
       window.firebaseAuth.onAuthStateChange((user) => {
         if (user) {
+          repairAccountSecurity(user).catch((error) => {
+            console.warn('Two-step record check failed:', error?.code || 'unknown');
+          });
           initAppSync().catch(error => {
             console.error('❌ App sync initialization failed:', error);
             // Broadcast so per-app UI (sync-status pill, banner) can show
@@ -492,10 +540,14 @@ function messageFor(table, error, fallback) {
  * @param {object} options
  * @param {string} options.confirmation Must equal DELETE_CONFIRMATION_WORD.
  * @param {string} options.password     Current password, for reauthentication.
+ * @param {{code?: string, factorUid?: string}} [options.secondFactor]
+ *        The authenticator code, for an account with two-step verification.
+ *        Without it such an account gets reason 'second-factor-required' and
+ *        the authenticators to choose from, and nothing is deleted.
  * @param {object} [options.user]       Override the signed-in user (tests).
  * @returns {Promise<{ok: boolean, reason?: string, message?: string, deleted: string[], failed: Array<{target: string, message: string}>, clearedKeys?: string[]}>}
  */
-export async function deleteAccount({ confirmation, password, user } = {}) {
+export async function deleteAccount({ confirmation, password, secondFactor, user } = {}) {
   if (!isDeletionConfirmed(confirmation)) {
     return {
       ok: false,
@@ -536,16 +588,31 @@ export async function deleteAccount({ confirmation, password, user } = {}) {
   }
 
   try {
-    await reauthenticateWithCredential(
-      account,
-      EmailAuthProvider.credential(account.email, password)
+    // An account with two-step verification also needs its code here: this
+    // is the one place a stolen password could otherwise delete everything.
+    await withSecondFactor(
+      () => reauthenticateWithCredential(account, EmailAuthProvider.credential(account.email, password)),
+      { auth: account.auth, getMultiFactorResolver, TotpMultiFactorGenerator },
+      secondFactor || {}
     );
   } catch (error) {
+    if (error?.code === SECOND_FACTOR_REQUIRED) {
+      return {
+        ok: false,
+        reason: 'second-factor-required',
+        factors: error.factors,
+        message: 'Enter the 6-digit code from your authenticator app, then press Delete account again. Nothing has been deleted.',
+        deleted: [],
+        failed: []
+      };
+    }
+    const mfaMessage = MFA_ERROR_MESSAGES[error?.code];
     return {
       ok: false,
       reason: 'reauth-failed',
       code: error?.code || null,
-      message: messageFor(REAUTH_MESSAGES, error, 'Could not confirm your password. Nothing has been deleted.'),
+      message: REAUTH_MESSAGES[error?.code]
+        || (mfaMessage ? `${mfaMessage} Nothing has been deleted.` : 'Could not confirm your password. Nothing has been deleted.'),
       deleted: [],
       failed: []
     };
@@ -626,6 +693,15 @@ export async function deleteAccount({ confirmation, password, user } = {}) {
     // This account's ownership stamps, parked copies and signed-out provenance
     // on this device describe an account that is about to stop existing.
     forgetAccountLocalState(account.uid, getSyncNamespaces(), getSyncedLocalKeys());
+
+    // The two-step marker last, right before the account itself: with the
+    // data already gone it protects nothing, and while any data remained it
+    // had to stay. A failure leaves a marker that only names this uid.
+    try {
+      if (typeof syncEngine.eraseAccountSecurity === 'function') await syncEngine.eraseAccountSecurity();
+    } catch (error) {
+      console.warn('Could not remove the two-step verification marker:', error?.code || 'error');
+    }
 
     try {
       await deleteUser(account);

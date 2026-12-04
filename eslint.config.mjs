@@ -184,6 +184,8 @@ export default [
     files: [
       'assets/**/*.js', 'apps/*/js/**/*.js', 'apps/*/data/**/*.js',
       'sync-system/**/*.js', 'sync-system/**/*.mjs', 'firebase-config.js', 'firebase-firestore.js',
+      // The two-step verification modules (account-security*.mjs).
+      'assets/js/*.mjs',
     ],
     languageOptions: {
       ecmaVersion: 'latest',
@@ -212,6 +214,7 @@ export default [
       // All four use import/export.
       'sync-system/**/*.mjs',
       'apps/*/data/**/*.js',
+      'assets/js/*.mjs',
     ],
     languageOptions: { sourceType: 'module' },
   },

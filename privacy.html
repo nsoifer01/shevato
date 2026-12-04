@@ -93,7 +93,7 @@
 
       <article class="about-shell">
 
-        <p><strong>Last reviewed:</strong> 17 November 2026.
+        <p><strong>Last reviewed:</strong> 4 December 2026.
           <!-- THE RULE, for whoever is editing this file (it is not the owner's chore):
                if your change alters what any app sends, stores, syncs or deletes, OR
                alters the wording below, bump this date IN THE SAME PULL REQUEST, to the
@@ -123,7 +123,9 @@
 
         <p>You can create an account with an email address and a password. Authentication is handled by Firebase Authentication, a Google service, which is what stores your email address and password credential.</p>
 
-        <p>While you're signed in on an app page, that app's data is copied to Google Cloud Firestore at the path <code>users/&lt;your account id&gt;/apps/&lt;app namespace&gt;</code>, and changes flow both ways so your devices stay in step. The security rules restrict every document under <code>users/&lt;your account id&gt;</code> to that account alone.</p>
+        <p>Two-step verification is optional. If you turn it on, from "Security and two-step verification" in the sign-out window, Firebase Authentication also stores the secret your authenticator app shares with it and the name you give each authenticator; neither is ever written to your browser storage, sent to our own server or shown again after setup. Turning it on needs a verified email address, so you can ask Firebase to send a verification link to yours. It also creates a record at <code>accountSecurity/&lt;your account id&gt;</code> that holds only the fact that your account requires a second factor, readable only by you; while it exists, your synced data can be read or changed only from a sign-in that passed the code. Removing your last authenticator deletes that record.</p>
+
+        <p>While you're signed in on an app page, that app's data is copied to Google Cloud Firestore at the path <code>users/&lt;your account id&gt;/apps/&lt;app namespace&gt;</code>, and changes flow both ways so your devices stay in step. The security rules restrict every document under <code>users/&lt;your account id&gt;</code> to that account alone, and, with two-step verification on, to sign-ins of that account that passed it.</p>
 
         <p>Sync isn't a blanket upload. Each app has an explicit list of storage keys allowed to sync, and only those are copied:</p>
 
@@ -277,7 +279,7 @@
         <div class="skill-rows">
           <div class="skill-row">
             <h3>Google Firebase</h3>
-            <p>Authentication and Firestore, as described above. Receives your email address, your password credential and your synced app data.</p>
+            <p>Authentication and Firestore, as described above. Receives your email address, your password credential, the secret and name of any authenticator you set up for two-step verification, and your synced app data.</p>
           </div>
           <div class="skill-row">
             <h3>Google Gemini</h3>
@@ -399,9 +401,9 @@
 
         <h3>Deleting your whole account</h3>
 
-        <p>Signed in, click your name in the header, then "Sign Out", then "Delete account and all data" at the bottom of that window. Deleting is deliberately awkward: you have to enter your current password and type the word DELETE before the button becomes active. The password is checked before anything is removed, so a wrong one leaves everything untouched.</p>
+        <p>Signed in, click your name in the header, then "Sign Out", then "Delete account and all data" at the bottom of that window. Deleting is deliberately awkward: you have to enter your current password (and, with two-step verification on, a code from your authenticator app) and type the word DELETE before the button becomes active. The password and code are checked before anything is removed, so a wrong one leaves everything untouched.</p>
 
-        <p>It removes, in this order: the synced Firestore document belonging to every app listed earlier on this page, together with the overflow documents that hold any part of that app's data too large for one document, plus the shared theme preference document; the <code>users/&lt;your account id&gt;</code> document itself, which is where Arena keeps your trivia profile (XP, wins, games played and any custom pack); your MapTap Rivals network entry, handle claim and the pair links to rivals you connected with, if you ever joined that network; everything MapTap Rivals' scheduled-prediction function holds for you on our server, if your account was ever enabled for it; your Arena global XP leaderboard row and every Globe Drop daily-challenge score you set; every synced key in this browser's <code>localStorage</code>; and finally the Firebase Authentication user, so the email address and password credential are gone too.</p>
+        <p>It removes, in this order: the synced Firestore document belonging to every app listed earlier on this page, together with the overflow documents that hold any part of that app's data too large for one document, plus the shared theme preference document; the <code>users/&lt;your account id&gt;</code> document itself, which is where Arena keeps your trivia profile (XP, wins, games played and any custom pack); your MapTap Rivals network entry, handle claim and the pair links to rivals you connected with, if you ever joined that network; everything MapTap Rivals' scheduled-prediction function holds for you on our server, if your account was ever enabled for it; your Arena global XP leaderboard row and every Globe Drop daily-challenge score you set; every synced key in this browser's <code>localStorage</code>; your two-step verification record, if you had one; and finally the Firebase Authentication user, so the email address, password credential and any authenticators are gone too.</p>
 
         <p>Your head-to-head records against other players are treated differently, on purpose. Each one is a record of games two people played, so deleting it would take the other player's history with it. Your name on those records is replaced with "Former player" instead, and the win, loss and draw counts stay. The security rules let each side rewrite only its own name, so nobody can do this to you.</p>
 

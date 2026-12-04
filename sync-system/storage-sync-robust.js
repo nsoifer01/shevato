@@ -3737,6 +3737,55 @@ export async function eraseAccountProfile() {
 }
 
 /**
+ * Delete the account's two-step verification marker, accountSecurity/{uid}
+ * (firestore.rules, "Two-step verification"), during account deletion.
+ *
+ * Only a second-factor session, signed in within five minutes, may delete it,
+ * and the rules are evaluated even when the document does not exist. So an
+ * account without two-step verification skips the call instead of collecting
+ * a permission error for a document it never had.
+ *
+ * @returns {Promise<boolean>} whether a delete was sent
+ */
+export async function eraseAccountSecurity() {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('eraseAccountSecurity: not signed in');
+  }
+  const { claims } = await user.getIdTokenResult();
+  if (!claims?.firebase?.sign_in_second_factor) return false;
+  await deleteDoc(doc(db, 'accountSecurity', user.uid));
+  return true;
+}
+
+/**
+ * Put back a missing two-step record (accountSecurity/{uid}) for an account
+ * that has a second factor. The Security panel orders its two requests so
+ * an interruption leaves a record and no factor (account-security.mjs), but
+ * the account holder can still make the opposite, a factor with no record,
+ * which the Firestore rules read as "no second factor needed": by deleting
+ * the record directly with a recent second-factor sign-in, or by adding and
+ * removing authenticators in two tabs at once. Run on every signed-in app
+ * page; costs nothing for an account without two-step verification.
+ *
+ * `enrolledCount` is the factor count as the SERVER has it now (the caller
+ * reloads the user first). It decides whether to act, never the token: a
+ * session from before the last factor was removed still carries the
+ * second-factor claim, and must not lock the account again.
+ * @returns {Promise<boolean>} true when it created the record
+ */
+export async function ensureAccountSecurity(enrolledCount) {
+  const user = auth.currentUser;
+  if (!user || !(Number(enrolledCount) > 0)) return false;
+  const { claims } = await user.getIdTokenResult();
+  if (!claims?.firebase?.sign_in_second_factor) return false;
+  const ref = doc(db, 'accountSecurity', user.uid);
+  if ((await getDoc(ref)).exists()) return false;
+  await setDoc(ref, { requireSecondFactor: true });
+  return true;
+}
+
+/**
  * Collections that hold ARENA identity outside users/{uid}.
  *
  * Mirrors the collection names in apps/arena/js/app.js; the invariant test in

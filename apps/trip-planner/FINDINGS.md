@@ -13,6 +13,15 @@ gives a pin two jobs, and only one of them was guarded:
 - **index.html vs sw.js must name the same pin**, or an offline load asks for a
   URL the precache does not hold. Guarded since the v=67-vs-v=66 drift, by
   `tests/sw-precache-completeness.test.mjs`.
+- **What a precached script imports must be precached too**, or the script
+  does not run offline at all (a module whose import fails never executes).
+  Until 2026-12-04 `firebase-config.js`, `firebase-firestore.js` and
+  `storage-sync-robust.js` were precached without `sync-helpers.mjs`,
+  `cross-tab-channel.mjs` and `firebase-emulator-flag.mjs`, so a first visit
+  followed by an offline load lost auth and sync; the two-step verification
+  PR added `account-security-core.mjs` to the same gap and found it. Guarded
+  by `tests/static/sw-precache-imports.test.mjs`, which follows imports
+  transitively for every worker on the site.
 - **The pin must MOVE when its file changes**, or an installed worker keeps
   serving the old file from a cache key that still matches. Nothing guarded
   this, and PR #550 (2026-09-15) shipped exactly it: app.js and trip-logic.js

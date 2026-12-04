@@ -178,9 +178,13 @@ export function parseLcov(text, repoRoot) {
   }));
 }
 
+// Not measured: test code (including the rules harness under
+// apps/arena/tests-rules/, which `tests?/` alone did not match) and vendored
+// third-party code, the same trees run.mjs's INVENTORY_SKIP leaves out of the
+// unmeasured inventory. Both used to be counted into their area's floor.
 export const isTestFile = (f) =>
-  /(^|\/)tests?\//.test(f) || /\.test\.(js|cjs|mjs)$/.test(f) || /(^|\/)e2e\//.test(f)
-  || /tests\/(helpers|fixtures)\//.test(f);
+  /(^|\/)tests?(-rules)?\//.test(f) || /\.test\.(js|cjs|mjs)$/.test(f) || /(^|\/)e2e\//.test(f)
+  || /tests\/(helpers|fixtures)\//.test(f) || /(^|\/)vendor\//.test(f);
 
 export function aggregate(list) {
   const w = list.reduce((a, r) => a + r.lines, 0) || 1;

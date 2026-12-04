@@ -35,8 +35,18 @@ import {
   sendPasswordResetEmail,
   signInAnonymously,
   signOut,
-  browserLocalPersistence
+  browserLocalPersistence,
+  multiFactor,
+  getMultiFactorResolver,
+  TotpMultiFactorGenerator
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import {
+  withSecondFactor,
+  SECOND_FACTOR_REQUIRED,
+  MFA_ERROR_MESSAGES,
+  tokenHasSecondFactor,
+  isPreEnrollmentSession
+} from './assets/js/account-security-core.mjs';
 import { createCrossTabChannel, CHANNEL_MESSAGE_TYPES } from './sync-system/cross-tab-channel.mjs';
 import {
   shouldUseFirebaseEmulators,
@@ -134,6 +144,7 @@ onAuthStateChanged(auth, (user) => {
     resolveReady();
   }
   notifyAuthListeners(user);
+  signOutPreEnrollmentSession(user);
 
   // Tell sibling tabs immediately. They will re-check their own auth state
   // (Firebase's IndexedDB cross-tab eventually catches up, but the broadcast
@@ -144,6 +155,31 @@ onAuthStateChanged(auth, (user) => {
     crossTabChannel.publish(CHANNEL_MESSAGE_TYPES.AUTH_CHANGED, { uid: nextUid });
   }
 });
+
+// A device still signed in from BEFORE its account turned on two-step
+// verification. Firebase keeps such a session's refresh token working after
+// enrollment (measured in the Auth emulator), and its tokens carry no second
+// factor. The server already refuses it (firestore.rules meetsAccountPolicy,
+// the MapTap snapshot function), so this is about the person, not the data:
+// sign the session out and say why, instead of leaving a tab that looks
+// signed in while every sync is refused. Runs once per page load for a
+// session without a second factor (one accounts:lookup, off the page's
+// critical path); not cached across loads, because a tab that checked before
+// the account enrolled must check again afterwards. Offline it does nothing.
+async function signOutPreEnrollmentSession(user) {
+  if (!user || user.isAnonymous) return;
+  try {
+    const { claims } = await user.getIdTokenResult();
+    if (tokenHasSecondFactor(claims)) return;
+    await user.reload();
+    if (auth.currentUser !== user) return;
+    if (!isPreEnrollmentSession({ enrolledCount: multiFactor(user).enrolledFactors.length, claims })) return;
+    await window.firebaseAuth.signOut();
+    window.dispatchEvent(new CustomEvent('shevato:second-factor-sign-in-needed'));
+  } catch (err) {
+    console.warn('Could not check this session for two-step verification:', err?.code || 'error');
+  }
+}
 
 // Remote tab signalled an auth change. Re-fire our listeners with the
 // current `auth.currentUser` so app UI re-evaluates without waiting for
@@ -211,8 +247,10 @@ const ERROR_MESSAGES = {
 const GENERIC_AUTH_ERROR = 'Sign-in failed. Please try again in a moment.';
 
 function formatAuthError(err) {
-  return new Error(ERROR_MESSAGES[err?.code] || GENERIC_AUTH_ERROR);
+  return new Error(ERROR_MESSAGES[err?.code] || MFA_ERROR_MESSAGES[err?.code] || GENERIC_AUTH_ERROR);
 }
+
+const SECOND_FACTOR_SDK = { auth, getMultiFactorResolver, TotpMultiFactorGenerator };
 
 window.firebaseConfig = firebaseConfig;
 
@@ -229,12 +267,23 @@ window.firebaseAuth = {
     }
     return () => listeners.delete(callback);
   },
-  async signIn(email, password) {
+  // An account with two-step verification answers the password with an error
+  // whose code is SECOND_FACTOR_REQUIRED and whose `factors` name the
+  // authenticators; the caller asks for a code and calls again with
+  // { code, factorUid }. Only the error code is logged: a multi-factor error
+  // carries the pending credential in its customData.
+  secondFactorRequiredCode: SECOND_FACTOR_REQUIRED,
+  async signIn(email, password, secondFactor = {}) {
     try {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const cred = await withSecondFactor(
+        () => signInWithEmailAndPassword(auth, email, password),
+        SECOND_FACTOR_SDK,
+        secondFactor
+      );
       return cred.user;
     } catch (err) {
-      console.error('Sign in error:', err);
+      if (err?.code === SECOND_FACTOR_REQUIRED) throw err;
+      console.error('Sign in error:', err?.code || 'unknown');
       throw formatAuthError(err);
     }
   },
