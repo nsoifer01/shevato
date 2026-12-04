@@ -790,7 +790,7 @@ scenario('two-step verification: the Security panel is a real dialog, its errors
   await until(async () => /Status: ?On/.test(String(await evaluate(B, `(document.querySelector('.security-modal') || {}).textContent || ''`))), 10000, 300);
   const onText = String(await evaluate(B, `document.querySelector('.security-modal').textContent`));
   check('(710) with an authenticator on: no "Add another authenticator", and the panel says how to use it on a second device',
-    !/Add another authenticator/.test(onText) && /set it up again, scanning the new QR code/.test(onText), onText.slice(0, 200));
+    !/Add another authenticator/.test(onText) && /SAME authenticator, not a second one/.test(onText) && /transfer, export or sync feature/.test(onText), onText.slice(0, 200));
   await pressKey(B, 'Escape', 'Escape', 27);
 });
 

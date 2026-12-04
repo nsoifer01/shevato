@@ -458,13 +458,14 @@ function renderOverview() {
   }
 
   body.append(section('If you lose your phone', [
-    el('p', { text: 'An account has one authenticator setup, and you can keep it on more than one device: ' +
+    el('p', { text: 'An account has one authenticator, and a backup device holds that SAME authenticator, not a second one: ' +
       'when you set it up, scan the QR code on your phone and on a second device (another phone, a tablet or a password manager that shows codes). ' +
-      'Both then show the same codes, and either one signs you in.' }),
-    el('p', { text: on
-      ? 'To add a device later, remove the authenticator and set it up again, scanning the new QR code on every device you want to use. ' +
-        'Losing every device that has it means asking us through the contact page to switch two-step verification off, which we do only once we are sure the account is yours.'
-      : 'Losing every device that has it means asking us through the contact page to switch two-step verification off, which we do only once we are sure the account is yours.' }),
+      'Both then show the same codes, and either one signs you in. Removing the authenticator here removes it for every device.' }),
+    on ? el('p', { text: 'To put your existing authenticator on another device, use your authenticator app\u2019s own transfer, export or sync feature if it has one ' +
+      '(for example Google Authenticator\u2019s "Transfer accounts", or an app that syncs, such as 1Password, Authy or Microsoft Authenticator with backup). ' +
+      'Nothing changes here, and Shevato keeps no copy of the setup code, so it cannot show it again. ' +
+      'Only if your app cannot transfer it: remove the authenticator and set it up again, scanning the new QR code on every device you want to use.' }) : null,
+    el('p', { text: 'Losing every device that has it means asking us through the contact page to switch two-step verification off, which we do only once we are sure the account is yours.' }),
     el('p', { text: 'Resetting your password by email does not switch two-step verification off: you still need a code to sign in.' })
   ]));
 
@@ -579,7 +580,7 @@ function renderEnrollment(secret) {
     el('ol', { class: `${ROOT_CLASS}__steps` }, [
       el('li', { text: 'Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy or similar) and add an account.' }),
       el('li', { text: 'Scan this QR code. On the same phone, or if scanning does not work, type the setup key instead.' }),
-      el('li', { text: 'Scan it on a second device too (another phone, a tablet or a password manager), so losing one device does not lock you out. This QR code is shown only now.' }),
+      el('li', { text: 'Scan it on a second device too (another phone, a tablet or a password manager): that backup holds the same authenticator, so losing one device does not lock you out. This QR code is shown only now; Shevato keeps no copy of it.' }),
       el('li', { text: 'Enter the 6-digit code the app shows.' })
     ]),
     el('div', { class: `${ROOT_CLASS}__qr-wrap` }, [qrSvg(uri)]),
