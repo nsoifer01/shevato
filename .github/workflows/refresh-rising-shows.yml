@@ -114,7 +114,7 @@ jobs:
       - name: Re-sync to master
         run: |
           set -e
-          git fetch --quiet origin master
+          scripts/retry.sh git fetch --quiet origin master
           git reset --hard --quiet origin/master
           git log --oneline -1
 
@@ -158,9 +158,9 @@ jobs:
       - name: Download IMDb datasets
         working-directory: apps/rising-shows/data
         run: |
-          curl -fsSL -o title.basics.tsv.gz https://datasets.imdbws.com/title.basics.tsv.gz
-          curl -fsSL -o title.episode.tsv.gz https://datasets.imdbws.com/title.episode.tsv.gz
-          curl -fsSL -o title.ratings.tsv.gz https://datasets.imdbws.com/title.ratings.tsv.gz
+          for f in title.basics title.episode title.ratings; do
+            "$GITHUB_WORKSPACE/scripts/retry.sh" curl -fsSL -o "$f.tsv.gz" "https://datasets.imdbws.com/$f.tsv.gz"
+          done
           ls -lh
 
       # Restore the TMDB cache from the most recent successful run so we
@@ -374,10 +374,13 @@ jobs:
 
           # Immutable copies first. If the job dies between the two uploads the
           # pin is not written either, so no commit can ever point at a half
-          # published release.
-          gh release upload rising-shows-data --repo "$RS_DATA_REPO" \
+          # published release. --clobber so a retry after an upload that landed
+          # but lost its answer replaces this run's own asset, never another's
+          # (the names carry this run's id).
+          scripts/retry.sh gh release upload rising-shows-data --repo "$RS_DATA_REPO" \
             "/tmp/rs-new/data-${RELEASE_ID}.json.gz" \
-            "/tmp/rs-new/show-modal-extras-${RELEASE_ID}.json.gz"
+            "/tmp/rs-new/show-modal-extras-${RELEASE_ID}.json.gz" \
+            --clobber
 
           node -e '
             const fs = require("fs");
@@ -393,7 +396,7 @@ jobs:
           ' "$RELEASE_ID" "$DATA_SHA" "$DATA_BYTES" "$EXTRAS_SHA" "$EXTRAS_BYTES"
 
           # The rolling names last, for checkouts with no pin.
-          gh release upload rising-shows-data --repo "$RS_DATA_REPO" \
+          scripts/retry.sh gh release upload rising-shows-data --repo "$RS_DATA_REPO" \
             /tmp/rs-new/data.json.gz \
             /tmp/rs-new/show-modal-extras.json.gz \
             --clobber
@@ -517,18 +520,32 @@ jobs:
             apps/rising-shows/exports/
           git commit -m "chore(rising-shows): refresh data $DATE"
 
-          git fetch --quiet origin master
+          scripts/retry.sh git fetch --quiet origin master
           git merge --no-edit origin/master
 
-          git push --set-upstream origin "$BRANCH"
+          scripts/retry.sh git push --set-upstream origin "$BRANCH"
 
           # tail -n1: gh writes the URL last, and anything it decides to add
           # before it would otherwise end up in the step output as the number.
-          PR=$(gh pr create \
+          # Retried through a wrapper that first asks whether an earlier attempt
+          # already opened it (its answer lost), so a retry never opens two.
+          open_pr() {
+            existing=$(gh pr list --head "$BRANCH" --state open --json url -q '.[0].url')
+            if [ -n "$existing" ]; then echo "$existing"; return 0; fi
+            gh pr create \
             --base master \
             --head "$BRANCH" \
             --title "chore(rising-shows): refresh data $DATE" \
-            --body "Automated refresh of IMDb + TMDB data. The dataset itself lives on the \`rising-shows-data\` release; \`apps/rising-shows/data-release.json\` in this pull request pins the immutable copy a build resolves, so nothing reaches the site until this merges." | tail -n1)
+            --body "Automated refresh of IMDb + TMDB data. The dataset itself lives on the \`rising-shows-data\` release; \`apps/rising-shows/data-release.json\` in this pull request pins the immutable copy a build resolves, so nothing reaches the site until this merges." | tail -n1
+            return "${PIPESTATUS[0]}"
+          }
+          PR=""
+          for wait in 10 20 30 last; do
+            if PR=$(open_pr) && [ -n "$PR" ]; then break; fi
+            if [ "$wait" = last ]; then echo "::error::the refresh pull request could not be opened"; exit 1; fi
+            echo "::warning::opening the refresh pull request failed; retrying in ${wait}s"
+            sleep "$wait"
+          done
           echo "Opened $PR"
           echo "number=${PR##*/}" >> "$GITHUB_OUTPUT"
 

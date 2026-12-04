@@ -136,7 +136,7 @@ jobs:
       - name: Install dev dependencies
         run: npm ci
       - name: Install browsers
-        run: npx playwright install --with-deps firefox webkit
+        run: scripts/retry.sh npx playwright install --with-deps firefox webkit
       # The smoke asserts no first-party request 404s, and the Rising Shows
       # finder fetches its index at boot: a missing build prerequisite, not the
       # engine breakage this job exists to catch. Through the one action: the
