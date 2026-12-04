@@ -1271,7 +1271,8 @@ body.dark-theme #auth-modal .auth-message--warning {
    ========================================================================== */
 
 .auth-modal-open,
-.signout-modal-open {
+.signout-modal-open,
+.security-modal-open {
   overflow: hidden;
 }
 
@@ -1898,6 +1899,9 @@ body .signout-modal__security-link:focus {
   justify-content: center;
   padding: 1rem;
   overflow-y: auto;
+  /* A scroll that reaches the end of the panel stops there instead of
+     scrolling the page behind it (touch and wheel). */
+  overscroll-behavior: contain;
 }
 
 .security-modal__content {
@@ -1907,6 +1911,7 @@ body .signout-modal__security-link:focus {
   max-width: 30rem;
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 0.875rem;
@@ -2172,13 +2177,14 @@ body .security-modal__close,
 .security-modal__status--error { background: #fef2f2; }
 .security-modal__status--success { background: #f0fdf4; }
 
-/* The sign-in form's code step (main.js), inside the auth modal. */
-.auth-form__second-factor {
-  display: none;
-}
-
-.auth-form__second-factor--visible {
-  display: block;
+/* The sign-in form's code step (main.js), inside the auth modal. Hidden until
+   Firebase asks for a code. Specificity on purpose: the field reset above
+   (`body #auth-modal .auth-form__field { display: block !important }`) used to
+   win, so the code field showed before it was asked for and a code typed into
+   it then was never sent. */
+html body #auth-modal .auth-form__second-factor:not(.auth-form__second-factor--visible),
+html body.dark-theme #auth-modal .auth-form__second-factor:not(.auth-form__second-factor--visible) {
+  display: none !important;
 }
 
 /* id-level and !important: the modal's reset (`#auth-modal *`) zeroes every

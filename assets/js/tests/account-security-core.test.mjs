@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import {
   tokenHasSecondFactor, isPreEnrollmentSession, normaliseCode, formatSetupKey,
   defaultFactorName, cleanFactorName, describeFactors, isLastFactor,
-  MFA_ERROR_MESSAGES, mfaErrorMessage, GENERIC_MFA_ERROR, withSecondFactor, SECOND_FACTOR_REQUIRED, MAX_FACTORS
+  MFA_ERROR_MESSAGES, mfaErrorMessage, GENERIC_MFA_ERROR, withSecondFactor, SECOND_FACTOR_REQUIRED, MAX_FACTORS,
+  createSecondFactorFlow
 } from '../account-security-core.mjs';
 import qrcode from '../vendor/qrcode-generator.mjs';
 
@@ -72,7 +73,10 @@ test('error messages: every mapped code is plain words, unknown codes get the ge
   }
   assert.equal(mfaErrorMessage({ code: 'auth/something-new' }), GENERIC_MFA_ERROR);
   assert.equal(mfaErrorMessage(null), GENERIC_MFA_ERROR);
-  assert.match(MFA_ERROR_MESSAGES['auth/maximum-second-factor-count-exceeded'], new RegExp(`${MAX_FACTORS}`));
+  // Identity Platform holds one TOTP factor per account (measured 2026-12-04).
+  assert.equal(MAX_FACTORS, 1);
+  assert.match(MFA_ERROR_MESSAGES['auth/maximum-second-factor-count-exceeded'], /only one/);
+  assert.equal(MFA_ERROR_MESSAGES['auth/quota-exceeded'], 'Too many authentication attempts. Please wait a few minutes before trying again.');
 });
 
 function fakeSdk({ hints, validCode }) {
@@ -136,6 +140,66 @@ test('withSecondFactor: other errors and plain successes pass straight through',
     { code: 'auth/wrong-password' });
   assert.equal(await withSecondFactor(async () => 'cred', f.sdk, {}), 'cred');
   assert.deepEqual(f.calls, []);
+});
+
+test('createSecondFactorFlow: the password once, then one request per code, the challenge kept after a wrong one', async () => {
+  const f = fakeSdk({ hints: HINTS, validCode: '000111' });
+  const flow = createSecondFactorFlow(f.sdk);
+  let passwords = 0;
+  const attempt = () => { passwords++; return needsMfa(); };
+  await assert.rejects(flow.run('k', attempt, {}), (err) => err.code === SECOND_FACTOR_REQUIRED && err.factors.length === 2);
+  assert.equal(flow.hasChallenge(), true);
+  await assert.rejects(flow.run('k', attempt, { code: '999999' }), { code: 'auth/invalid-verification-code' });
+  await assert.rejects(flow.run('k', attempt, { code: '12' }), { code: 'auth/missing-verification-code' });
+  assert.equal((await flow.run('k', attempt, { code: '000111', factorUid: 't2' })).user.uid, 'ok');
+  assert.equal(passwords, 1);
+  assert.deepEqual(f.calls, ['t1:999999', 't2:000111']);
+  assert.equal(flow.hasChallenge(), false, 'success forgets the challenge');
+});
+
+test('createSecondFactorFlow: a code typed with the password is used in the same call, never dropped', async () => {
+  const f = fakeSdk({ hints: HINTS, validCode: '000111' });
+  const flow = createSecondFactorFlow(f.sdk);
+  assert.equal((await flow.run('k', needsMfa, { code: '000111' })).user.uid, 'ok');
+  assert.deepEqual(f.calls, ['t1:000111']);
+});
+
+test('createSecondFactorFlow: an expired challenge restarts once; other failures are never retried', async () => {
+  let expiredOnce = true;
+  const f = fakeSdk({ hints: HINTS, validCode: '000111' });
+  const realResolver = f.sdk.getMultiFactorResolver;
+  f.sdk.getMultiFactorResolver = (a, e) => {
+    const r = realResolver(a, e);
+    return { ...r, async resolveSignIn(x) {
+      if (expiredOnce) { expiredOnce = false; f.calls.push('expired'); throw Object.assign(new Error('x'), { code: 'auth/invalid-multi-factor-session' }); }
+      return r.resolveSignIn(x);
+    } };
+  };
+  const flow = createSecondFactorFlow(f.sdk);
+  let passwords = 0;
+  const attempt = () => { passwords++; return needsMfa(); };
+  assert.equal((await flow.run('k', attempt, { code: '000111' })).user.uid, 'ok');
+  assert.equal(passwords, 2);
+  assert.deepEqual(f.calls, ['expired', 't1:000111']);
+  const g = fakeSdk({ hints: HINTS, validCode: '000111' });
+  const throttled = createSecondFactorFlow({ ...g.sdk, getMultiFactorResolver: (a, e) => ({ ...g.sdk.getMultiFactorResolver(a, e),
+    resolveSignIn: async () => { g.calls.push('try'); throw Object.assign(new Error('x'), { code: 'auth/quota-exceeded' }); } }) });
+  await assert.rejects(throttled.run('k', needsMfa, { code: '000111' }), { code: 'auth/quota-exceeded' });
+  assert.deepEqual(g.calls, ['try']);
+});
+
+test('createSecondFactorFlow: a different key or cancel() starts again from the password', async () => {
+  const f = fakeSdk({ hints: HINTS, validCode: '000111' });
+  const flow = createSecondFactorFlow(f.sdk);
+  let passwords = 0;
+  const attempt = () => { passwords++; return needsMfa(); };
+  await assert.rejects(flow.run('k1', attempt, {}), { code: SECOND_FACTOR_REQUIRED });
+  await assert.rejects(flow.run('k2', attempt, {}), { code: SECOND_FACTOR_REQUIRED });
+  flow.cancel();
+  assert.equal(flow.hasChallenge(), false);
+  await flow.run('k2', attempt, { code: '000111' });
+  assert.equal(passwords, 3);
+  assert.equal(await createSecondFactorFlow(f.sdk).run('k', async () => 'plain', { code: '000111' }), 'plain', 'no second factor: straight through');
 });
 
 test('vendored QR encoder builds the setup URI at a scannable size', () => {

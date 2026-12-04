@@ -12,8 +12,14 @@ export const SECURITY_COLLECTION = 'accountSecurity';
 /** The issuer shown in the authenticator app. */
 export const TOTP_ISSUER = 'Shevato';
 
-/** The most authenticators one account can hold (Identity Platform allows 5). */
-export const MAX_FACTORS = 5;
+/**
+ * The most authenticators one account can hold. Identity Platform allows one
+ * TOTP factor per account: a second mfaEnrollment:start answers 400
+ * SECOND_FACTOR_LIMIT_EXCEEDED ("Too many TOTP based second factors enrolled
+ * for this account"), measured in production on 2026-12-04. A second device
+ * holds the SAME setup (scan the QR code on both), it is not a second factor.
+ */
+export const MAX_FACTORS = 1;
 
 /**
  * Does this ID token come from a sign-in that passed a second factor?
@@ -108,12 +114,16 @@ export const MFA_ERROR_MESSAGES = Object.freeze({
   'auth/multi-factor-info-not-found': 'That authenticator is no longer on this account. Start again.',
   'auth/unverified-email': 'Verify your email address before turning on two-step verification.',
   'auth/second-factor-already-in-use': 'That authenticator is already set up on this account.',
-  'auth/maximum-second-factor-count-exceeded': `An account can have at most ${MAX_FACTORS} authenticators. Remove one first.`,
+  'auth/maximum-second-factor-count-exceeded': 'This account already has an authenticator, and an account can have only one. To use it on another device, remove it and set it up again, scanning the new QR code on both devices.',
   'auth/requires-recent-login': 'For your security, confirm your password again.',
   'auth/operation-not-allowed': 'Two-step verification is not available yet. Please try again later.',
   'auth/admin-restricted-operation': 'Two-step verification is not available yet. Please try again later.',
   'auth/unsupported-first-factor': 'Two-step verification is not available for this kind of account.',
-  'auth/too-many-requests': 'Too many attempts. Wait a few minutes, then try again.',
+  'auth/too-many-requests': 'Too many authentication attempts. Please wait a few minutes before trying again.',
+  // Firebase answers mfaSignIn:finalize with QUOTA_EXCEEDED after several
+  // wrong codes on one account (7 in a row, measured 2026-12-04; correct
+  // codes were refused for about 4 to 6 minutes after). Not the project quota.
+  'auth/quota-exceeded': 'Too many authentication attempts. Please wait a few minutes before trying again.',
   'auth/network-request-failed': 'We could not reach the sign-in service. Check your connection and try again.',
   'auth/user-token-expired': 'You have been signed out. Sign in again to continue.',
   'auth/wrong-password': 'That password is not correct.',
@@ -139,44 +149,118 @@ function codedError(code, message) {
   return err;
 }
 
+function secondFactorRequired(factors) {
+  const err = codedError(SECOND_FACTOR_REQUIRED, 'Enter the 6-digit code from your authenticator app.');
+  err.factors = factors;
+  return err;
+}
+
 /**
- * Run a first-factor step (signInWithEmailAndPassword or
- * reauthenticateWithCredential) and, when Firebase answers that the account
- * needs its second factor, finish it with the TOTP code.
- *
- * Stateless by design: the caller runs the whole thing again with the code,
- * so no resolver, pending credential or session is ever kept between calls,
- * in memory or anywhere else. The password is checked again on that second
- * run, which costs one request and removes every question of how long a
- * pending sign-in may live.
- *
- * @param {() => Promise<any>} attempt  the first-factor call
- * @param {{auth: any, getMultiFactorResolver: Function, TotpMultiFactorGenerator: any}} sdk
- * @param {{code?: string, factorUid?: string}} [secondFactor]
- * @returns {Promise<any>} the UserCredential
+ * The first factor (signInWithEmailAndPassword or reauthenticateWithCredential).
+ * Returns { credential } when no code is needed, or { challenge } when Firebase
+ * answers that the account needs its second factor. The challenge holds the
+ * SDK's resolver (the pending credential) in memory only, never anywhere else.
  */
-export async function withSecondFactor(attempt, sdk, secondFactor = {}) {
+export async function passwordStep(attempt, sdk) {
   try {
-    return await attempt();
+    return { credential: await attempt() };
   } catch (error) {
     if (!error || error.code !== 'auth/multi-factor-auth-required') throw error;
     const resolver = sdk.getMultiFactorResolver(sdk.auth, error);
     const totpId = sdk.TotpMultiFactorGenerator.FACTOR_ID;
     const factors = describeFactors((resolver.hints || []).filter((h) => h && h.factorId === totpId));
     if (!factors.length) throw codedError('auth/unsupported-first-factor');
-    const typed = secondFactor && secondFactor.code;
-    if (typed === undefined || typed === null || String(typed).trim() === '') {
-      const err = codedError(SECOND_FACTOR_REQUIRED, 'Enter the 6-digit code from your authenticator app.');
-      err.factors = factors;
-      throw err;
-    }
-    const code = normaliseCode(typed);
-    if (!code) throw codedError('auth/missing-verification-code');
-    const wanted = secondFactor.factorUid;
-    const factor = wanted ? factors.find((f) => f.uid === wanted) : factors[0];
-    if (!factor) throw codedError('auth/multi-factor-info-not-found');
-    return resolver.resolveSignIn(sdk.TotpMultiFactorGenerator.assertionForSignIn(factor.uid, code));
+    return { challenge: { resolver, factors } };
   }
+}
+
+/** The code against a challenge from passwordStep: one request to Firebase. */
+export async function codeStep(challenge, sdk, secondFactor = {}) {
+  const code = normaliseCode(secondFactor && secondFactor.code);
+  if (!code) throw codedError('auth/missing-verification-code');
+  const wanted = secondFactor.factorUid;
+  const factor = wanted ? challenge.factors.find((f) => f.uid === wanted) : challenge.factors[0];
+  if (!factor) throw codedError('auth/multi-factor-info-not-found');
+  return challenge.resolver.resolveSignIn(sdk.TotpMultiFactorGenerator.assertionForSignIn(factor.uid, code));
+}
+
+const typedSomething = (secondFactor) =>
+  !!secondFactor && secondFactor.code !== undefined && secondFactor.code !== null && String(secondFactor.code).trim() !== '';
+
+/**
+ * Firebase's answers, AT THE CODE STEP, for a challenge that is no longer
+ * valid (measured in production 2026-12-04): a challenge older than a few
+ * minutes (fine at 4, refused at 9) answers 400 TOTP_CHALLENGE_TIMEOUT, which
+ * the SDK passes on as auth/totp-challenge-timeout; a malformed or unknown one
+ * answers INVALID_PENDING_TOKEN, which it turns into auth/invalid-credential.
+ * The password was already accepted by then, so here that can only mean the
+ * challenge.
+ */
+export const EXPIRED_CHALLENGE_CODES = Object.freeze([
+  'auth/totp-challenge-timeout', 'auth/invalid-multi-factor-session', 'auth/missing-multi-factor-session', 'auth/invalid-credential'
+]);
+
+/**
+ * A sign-in or reauthentication that keeps its challenge between the password
+ * and the code, so each code costs exactly one request and the password is
+ * not sent again for every attempt.
+ *
+ *  - run(key, attempt, { code, factorUid }): `key` names the first factor the
+ *    challenge belongs to (the email and password); a different key starts
+ *    over. Without a code it stops at SECOND_FACTOR_REQUIRED. With a code, and
+ *    no challenge yet, it runs the password and then the code in one go, so a
+ *    code typed before the field was asked for is still used, never dropped.
+ *  - A wrong code keeps the challenge, so the next code is tried against it.
+ *    Nothing is retried automatically, except one thing: a challenge Firebase
+ *    calls expired (the code was never checked) is started again once, with
+ *    the same code.
+ *  - cancel() forgets the challenge; success forgets it too.
+ */
+export function createSecondFactorFlow(sdk) {
+  let pending = null;
+  async function start(key, attempt) {
+    pending = null;
+    const step = await passwordStep(attempt, sdk);
+    if (step.credential) return step.credential;
+    pending = { key, challenge: step.challenge };
+    return null;
+  }
+  async function finish(secondFactor) {
+    const credential = await codeStep(pending.challenge, sdk, secondFactor);
+    pending = null;
+    return credential;
+  }
+  return {
+    async run(key, attempt, secondFactor = {}) {
+      if (!pending || pending.key !== key) {
+        const credential = await start(key, attempt);
+        if (credential) return credential;
+      }
+      if (!typedSomething(secondFactor)) throw secondFactorRequired(pending.challenge.factors);
+      try {
+        return await finish(secondFactor);
+      } catch (error) {
+        if (!error || !EXPIRED_CHALLENGE_CODES.includes(error.code)) throw error;
+        const credential = await start(key, attempt);
+        if (credential) return credential;
+        return finish(secondFactor);
+      }
+    },
+    cancel() { pending = null; },
+    hasChallenge() { return pending !== null; }
+  };
+}
+
+/**
+ * The same, without keeping anything between calls: the caller runs it again
+ * with the code, and the password is checked again. Used where a second press
+ * is the design (deleting the account), not for sign-in.
+ */
+export async function withSecondFactor(attempt, sdk, secondFactor = {}) {
+  const step = await passwordStep(attempt, sdk);
+  if (step.credential) return step.credential;
+  if (!typedSomething(secondFactor)) throw secondFactorRequired(step.challenge.factors);
+  return codeStep(step.challenge, sdk, secondFactor);
 }
 
 export function mfaErrorMessage(error) {

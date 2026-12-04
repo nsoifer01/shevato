@@ -41,7 +41,7 @@ import {
   TotpMultiFactorGenerator
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import {
-  withSecondFactor,
+  createSecondFactorFlow,
   SECOND_FACTOR_REQUIRED,
   MFA_ERROR_MESSAGES,
   tokenHasSecondFactor,
@@ -236,7 +236,7 @@ const ERROR_MESSAGES = {
   'auth/weak-password': 'Password should be at least 6 characters.',
   'auth/invalid-email': 'Please enter a valid email address.',
   'auth/missing-password': 'Please enter your password.',
-  'auth/too-many-requests': 'Too many failed attempts. Please wait a few minutes and try again.',
+  'auth/too-many-requests': 'Too many authentication attempts. Please wait a few minutes before trying again.',
   'auth/network-request-failed': 'We could not reach the sign-in service. Check your connection and try again.',
   'auth/user-disabled': 'This account has been disabled. Contact us if you think that is a mistake.',
   'auth/operation-not-allowed': 'Email sign-in is not enabled right now. Please try again later.',
@@ -251,6 +251,19 @@ function formatAuthError(err) {
 }
 
 const SECOND_FACTOR_SDK = { auth, getMultiFactorResolver, TotpMultiFactorGenerator };
+
+// The sign-in in progress: its challenge lives here, in memory, from the
+// password to the code, and goes on success, cancelSignIn() or a new email or
+// password. One code is one request (account-security-core.mjs).
+const signInFlow = createSecondFactorFlow(SECOND_FACTOR_SDK);
+
+// A person's own mistakes and Firebase's throttling, shown to them in plain
+// words. Nothing to log: only an unexpected code is worth a console line.
+const EXPECTED_SIGN_IN_CODES = new Set([
+  'auth/invalid-verification-code', 'auth/missing-verification-code', 'auth/quota-exceeded',
+  'auth/too-many-requests', 'auth/wrong-password', 'auth/invalid-credential',
+  'auth/invalid-login-credentials', 'auth/user-not-found', 'auth/missing-password', 'auth/invalid-email'
+]);
 
 window.firebaseConfig = firebaseConfig;
 
@@ -270,22 +283,30 @@ window.firebaseAuth = {
   // An account with two-step verification answers the password with an error
   // whose code is SECOND_FACTOR_REQUIRED and whose `factors` name the
   // authenticators; the caller asks for a code and calls again with
-  // { code, factorUid }. Only the error code is logged: a multi-factor error
+  // { code, factorUid }, which is checked against the challenge kept from the
+  // first call. Only the error code is ever logged: a multi-factor error
   // carries the pending credential in its customData.
   secondFactorRequiredCode: SECOND_FACTOR_REQUIRED,
   async signIn(email, password, secondFactor = {}) {
     try {
-      const cred = await withSecondFactor(
+      const cred = await signInFlow.run(
+        `${email}\n${password}`,
         () => signInWithEmailAndPassword(auth, email, password),
-        SECOND_FACTOR_SDK,
         secondFactor
       );
       return cred.user;
     } catch (err) {
       if (err?.code === SECOND_FACTOR_REQUIRED) throw err;
-      console.error('Sign in error:', err?.code || 'unknown');
-      throw formatAuthError(err);
+      if (!EXPECTED_SIGN_IN_CODES.has(err?.code)) console.error('Sign in error:', err?.code || 'unknown');
+      const shown = formatAuthError(err);
+      shown.code = err?.code || null;
+      throw shown;
     }
+  },
+  // Forget a two-step sign-in in progress (the dialog closed, or the email or
+  // password changed).
+  cancelSignIn() {
+    signInFlow.cancel();
   },
   async signUp(email, password) {
     try {
