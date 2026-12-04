@@ -61,7 +61,27 @@ test('the live check: inside the limit 0, at 157 days 3 (rebuild), unreadable 1'
   assert.equal((await check('https://shevato.com', { fetchImpl: served(200, age(null)) })).code, 0, 'no TMDB data served');
   assert.equal((await check('https://shevato.com', { fetchImpl: served(404, '') })).code, 1);
   assert.equal((await check('https://shevato.com', { fetchImpl: served(200, 'not json') })).code, 1);
-  assert.equal((await check('https://shevato.com', { fetchImpl: async () => { throw new Error('ENOTFOUND'); } })).code, 1);
+  assert.equal((await check('https://shevato.com', { fetchImpl: async () => { throw new Error('ENOTFOUND'); }, sleep: async () => {} })).code, 1);
+});
+
+test('the production check asks again after a dropped connection or a 5xx, and fails one that lasts', async () => {
+  const body = JSON.stringify({ checkedAt: '2026-11-01T00:00:00Z', oldestFetchedAt: '2026-10-01T00:00:00Z' });
+  let calls = 0;
+  const waits = [];
+  const blips = async () => {
+    calls++;
+    if (calls === 1) throw new TypeError('fetch failed');
+    if (calls === 2) return { status: 502, text: async () => '' };
+    return { status: 200, text: async () => body };
+  };
+  const ok = await check('https://shevato.com', { fetchImpl: blips, nowMs: Date.parse('2026-11-02T00:00:00Z'), sleep: async (ms) => { waits.push(ms); } });
+  assert.equal(ok.code, 0, ok.message);
+  assert.deepEqual(waits, [5000, 15000]);
+  calls = 0;
+  const down = await check('https://shevato.com', { fetchImpl: async () => { calls++; return { status: 503, text: async () => '' }; }, sleep: async () => {} });
+  assert.equal(down.code, 1);
+  assert.match(down.message, /HTTP 503/);
+  assert.equal(calls, 4, 'one attempt plus one per delay');
 });
 
 test('the weekly job runs the check and posts the rebuild hook only on exit 3', () => {

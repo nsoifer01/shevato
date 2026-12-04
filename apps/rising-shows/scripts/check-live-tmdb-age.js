@@ -14,15 +14,24 @@
 
 const { isPastExpiry, EXPIRE_AFTER_DAYS } = require('./tmdb-freshness.js');
 
-async function check(origin, { fetchImpl = fetch, nowMs = Date.now() } = {}) {
+// A dropped connection, a timeout or a 5xx is asked again after each of these
+// waits before the run is red: one blip used to fail the weekly job.
+const RETRY_DELAYS_MS = [5000, 15000, 30000];
+
+async function check(origin, { fetchImpl = fetch, nowMs = Date.now(), retryDelaysMs = RETRY_DELAYS_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const url = new URL('/apps/rising-shows/tmdb-age.json', origin);
   let age;
-  try {
-    const res = await fetchImpl(url, { headers: { 'cache-control': 'no-cache' } });
-    if (res.status !== 200) return { code: 1, message: `${url}: HTTP ${res.status}` };
-    age = JSON.parse(await res.text());
-  } catch (err) {
-    return { code: 1, message: `${url}: ${err.message}` };
+  for (const delay of [...retryDelaysMs, null]) {
+    try {
+      const res = await fetchImpl(url, { headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(30000) });
+      if (res.status >= 500 && delay !== null) { await sleep(delay); continue; }
+      if (res.status !== 200) return { code: 1, message: `${url}: HTTP ${res.status}` };
+      age = JSON.parse(await res.text());
+      break;
+    } catch (err) {
+      if (err instanceof SyntaxError || delay === null) return { code: 1, message: `${url}: ${err.message}` };
+      await sleep(delay);
+    }
   }
   if (isPastExpiry(age.oldestFetchedAt, nowMs)) {
     return { code: 3, message: `production serves TMDB data fetched ${age.oldestFetchedAt}, ${EXPIRE_AFTER_DAYS}+ days ago (build ${age.checkedAt}): rebuild needed` };
@@ -39,4 +48,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { check };
+module.exports = { check, RETRY_DELAYS_MS };
