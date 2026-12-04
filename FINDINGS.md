@@ -474,6 +474,33 @@ TMDB refresh tests of 11-28, whose child process pins `Date.now` in a preload
 that the job's `NODE_OPTIONS` clock shift replaced; a child that sets its own
 clock clears `NODE_OPTIONS`, as `frozen-fixture-clock.test.mjs` already did.
 
+The sweep after it (2026-12-04) ran every future-clock leg locally and read
+every network call the workflows make:
+
+- **Two Trip Planner tests would have failed the next weekly run** (+8 days).
+  Not an app bug: the harness runs the app in a `node:vm` context, whose own
+  `Date` stayed on the real clock while the test computed times on the
+  shifted one, a split no real run has. `shift-clock.mjs` now hands every vm
+  context the shifted `Date`. And the weekly job only
+  ever found clock bugs after they merged (FPL ledger 45, 11-30, this), so
+  `ci.yml` `future-clock-shard` runs the estate eight days ahead on every
+  pull request, inside the required `test` verdict.
+- **One network blip was a red run in all of these places.** The refresh workflow's
+  IMDb downloads, `git fetch`/`git push`, release uploads and pull-request
+  creation; Playwright's browser download; the rules job's firebase-tools and
+  emulator-jar download on a cache miss; `seo-live`; `tmdb-age`; the season
+  archive download; the FPL health monitor's GitHub API calls; the GitHub FPL
+  probe; and the bot PR autopilot on a dropped connection, a 429 or a body cut
+  mid-read (its 5xx retry, #664, came after the 11-12 failure). Each now
+  retries a bounded number of times, and a failure that lasts is still red.
+  The release upload of the immutable copy gained `--clobber` (its name
+  carries the run's id, so a retry can only replace its own upload), and the
+  pull request is opened through a check for an open one first, so a retry
+  never opens two.
+- **Still red by design:** `tmdb-age` exits 3 whenever it triggers the
+  production rebuild that drops expired TMDB data; an FPL refusal the health
+  run cannot excuse (FPL ledger 56); a failure that outlasts its retries.
+
 Coverage can mark lines run that never ran (2026-11-10). Two unsharded runs
 read `apps/fpl-planner/js/engine/explain.js` at 99.13% and 98.25%: lines 742
 to 748 (the `no_slot` answer of `whyNot`) were reported executed twice in one
@@ -495,8 +522,9 @@ What a future session should keep:
   grew for weeks before any run noticed. `mutation-check.test` fails on the pull
   request that adds too much.
 - **`future-clock` in `scheduled.yml` runs the estate at +8, +35 and +180 days and
-  in both extreme zones**, so a test frozen against the real clock fails there
-  first. Ten date and zone combinations were run on GitHub on 2026-11-09 (7,528
+  in both extreme zones**, so a test frozen against the real clock fails there;
+  since 2026-12-04 every pull request runs the +8 day leg too
+  (`future-clock-shard`). Ten date and zone combinations were run on GitHub on 2026-11-09 (7,528
   tests each, no failures).
 - Browser suites have not gone red on a no-code pull request since 2026-09-17.
 
