@@ -1,6 +1,323 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-04T15:04:53.990Z",
+      "totals": {
+        "seasons": 68215,
+        "delta": 29
+      },
+      "shapeCounts": {
+        "rebound": 9866,
+        "big-finale": 11953,
+        "u-shaped": 2691,
+        "rollercoaster": 13581,
+        "mid-peak": 4388,
+        "consistent": 2567,
+        "bad-finale": 4391,
+        "front-loaded": 3117,
+        "slow-burn": 4019,
+        "declining": 1665,
+        "saved-best-for-last": 1386,
+        "shape-drift": 1405,
+        "rising": 2388
+      },
+      "shapeDeltas": {
+        "rebound": 3,
+        "big-finale": 4,
+        "u-shaped": -1,
+        "rollercoaster": -1,
+        "mid-peak": -2,
+        "consistent": -1,
+        "bad-finale": 5,
+        "front-loaded": 1,
+        "slow-burn": 4,
+        "declining": 1,
+        "shape-drift": 1,
+        "rising": -1
+      },
+      "added": [
+        {
+          "seriesId": "tt37433759",
+          "title": "Trinity",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0118315",
+          "title": "Fired Up",
+          "season": 1,
+          "seasonYear": 1997
+        },
+        {
+          "seriesId": "tt0118315",
+          "title": "Fired Up",
+          "season": 2,
+          "seasonYear": 1997
+        },
+        {
+          "seriesId": "tt41743360",
+          "title": "Nain tu Sikseu",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0083452",
+          "title": "Nature",
+          "season": 45,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt12211696",
+          "title": "Sharkdog",
+          "season": 1,
+          "seasonYear": 2021
+        },
+        {
+          "seriesId": "tt17510608",
+          "title": "Zé Colméia e Catatau",
+          "season": 1,
+          "seasonYear": 1958
+        },
+        {
+          "seriesId": "tt38866811",
+          "title": "Tournament of Champions: All-Star Christmas",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt3121722",
+          "title": "PAW Patrol",
+          "season": 13,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt1849444",
+          "title": "Ludvig & Santa Claus",
+          "season": 1,
+          "seasonYear": 2011
+        },
+        {
+          "seriesId": "tt43728785",
+          "title": "Collect & Praise",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt2815522",
+          "title": "Southern Charm",
+          "season": 12,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt11834788",
+          "title": "BanG Dream! Girls Band Party! PICO",
+          "season": 1,
+          "seasonYear": 2018
+        },
+        {
+          "seriesId": "tt0319966",
+          "title": "The Buster Keaton Show",
+          "season": 2,
+          "seasonYear": 1950
+        },
+        {
+          "seriesId": "tt33484648",
+          "title": "Homestead: The Series",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt52699095",
+          "title": "Blushroom",
+          "season": 1,
+          "seasonYear": 2025
+        },
+        {
+          "seriesId": "tt39695193",
+          "title": "The White House",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt2177341",
+          "title": "Vygodniy Kontrakt",
+          "season": 1,
+          "seasonYear": 1980
+        },
+        {
+          "seriesId": "tt0338616",
+          "title": "I'm a Celebrity, Get Me Out of Here!",
+          "season": 26,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt10167146",
+          "title": "The Villains Lair",
+          "season": 1,
+          "seasonYear": 2018
+        },
+        {
+          "seriesId": "tt11306366",
+          "title": "Ruthless",
+          "season": 6,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt5434216",
+          "title": "Married at First Sight UK",
+          "season": 8,
+          "seasonYear": 2023
+        },
+        {
+          "seriesId": "tt8544204",
+          "title": "IMDb Supercuts",
+          "season": 9,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt2428042",
+          "title": "Buying Alaska",
+          "season": 3,
+          "seasonYear": 2014
+        },
+        {
+          "seriesId": "tt32840498",
+          "title": "Good Partner",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0068047",
+          "title": "Barnen i Höjden",
+          "season": 1,
+          "seasonYear": 1972
+        },
+        {
+          "seriesId": "tt36220283",
+          "title": "Where the Sun Always Shines",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt36984460",
+          "title": "Transformers: Cyberworld",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt43558434",
+          "title": "Ritus",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt6618490",
+          "title": "Joulukalenteri: Jäätävä seikkailu",
+          "season": 1,
+          "seasonYear": 2016
+        }
+      ],
+      "removed": [
+        {
+          "seriesId": "tt39262398",
+          "title": "Blushroom Presents: Soft Launch",
+          "season": 1,
+          "seasonYear": 2025
+        }
+      ],
+      "ratingSwings": [
+        {
+          "seriesId": "tt33004920",
+          "title": "The Trials of Karen Read",
+          "season": 1,
+          "from": 4.9,
+          "to": 5.9,
+          "delta": 1
+        },
+        {
+          "seriesId": "tt0138956",
+          "title": "Beyond Belief: Fact or Fiction",
+          "season": 6,
+          "from": 6.46,
+          "to": 7.46,
+          "delta": 1
+        },
+        {
+          "seriesId": "tt1469149",
+          "title": "Safety Geeks: SVI",
+          "season": 1,
+          "from": 8.55,
+          "to": 7.8,
+          "delta": -0.75
+        },
+        {
+          "seriesId": "tt38688809",
+          "title": "The Countess of Monte Cristo",
+          "season": 1,
+          "from": 6.93,
+          "to": 6.18,
+          "delta": -0.75
+        },
+        {
+          "seriesId": "tt27538940",
+          "title": "Match Me Abroad",
+          "season": 1,
+          "from": 6.51,
+          "to": 7.12,
+          "delta": 0.61
+        },
+        {
+          "seriesId": "tt7248250",
+          "title": "VideoGameDunkey",
+          "season": 12,
+          "from": 8.73,
+          "to": 8.17,
+          "delta": -0.56
+        },
+        {
+          "seriesId": "tt21764074",
+          "title": "Cranberry Sorbet",
+          "season": 5,
+          "from": 4.07,
+          "to": 4.6,
+          "delta": 0.53
+        },
+        {
+          "seriesId": "tt27538940",
+          "title": "Match Me Abroad",
+          "season": 2,
+          "from": 6.48,
+          "to": 7.01,
+          "delta": 0.53
+        },
+        {
+          "seriesId": "tt13292830",
+          "title": "Batwheels",
+          "season": 3,
+          "from": 7.83,
+          "to": 7.31,
+          "delta": -0.52
+        },
+        {
+          "seriesId": "tt38885478",
+          "title": "Win the Mall",
+          "season": 1,
+          "from": 6.61,
+          "to": 6.11,
+          "delta": -0.5
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 27159,
+        "avgRating": 2155,
+        "shapes": 335,
+        "seriesRating": 514,
+        "episodeCount": 151,
+        "poster": 3,
+        "overview": 2
+      }
+    },
+    {
       "builtAt": "2026-12-03T07:03:20.995Z",
       "totals": {
         "seasons": 68186,
@@ -6862,282 +7179,6 @@
         "episodeCount": 103,
         "poster": 1,
         "overview": 2
-      }
-    },
-    {
-      "builtAt": "2026-11-05T14:47:19.979Z",
-      "totals": {
-        "seasons": 67744,
-        "delta": 18
-      },
-      "shapeCounts": {
-        "rebound": 9783,
-        "big-finale": 11864,
-        "u-shaped": 2653,
-        "rollercoaster": 13515,
-        "mid-peak": 4381,
-        "consistent": 2544,
-        "bad-finale": 4373,
-        "front-loaded": 3090,
-        "slow-burn": 3990,
-        "declining": 1642,
-        "saved-best-for-last": 1383,
-        "shape-drift": 1393,
-        "rising": 2381
-      },
-      "shapeDeltas": {
-        "rebound": 9,
-        "big-finale": 16,
-        "u-shaped": 9,
-        "rollercoaster": 13,
-        "mid-peak": 3,
-        "bad-finale": -1,
-        "front-loaded": -3,
-        "slow-burn": 8,
-        "declining": -5,
-        "saved-best-for-last": 1,
-        "shape-drift": -3,
-        "rising": 10
-      },
-      "added": [
-        {
-          "seriesId": "tt39325975",
-          "title": "The Remarried Empress",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt38411336",
-          "title": "Halef: Köklerin Çagrisi",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt38411336",
-          "title": "Halef: Köklerin Çagrisi",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt39957390",
-          "title": "Bass x Machina",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt40002142",
-          "title": "Blue Planet III",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt11425668",
-          "title": "Augie Doggie and Doggie Daddy",
-          "season": 1,
-          "seasonYear": 1959
-        },
-        {
-          "seriesId": "tt11575212",
-          "title": "Las aventuras de Roberto Manfinfla",
-          "season": 1,
-          "seasonYear": 2002
-        },
-        {
-          "seriesId": "tt14985042",
-          "title": "The 2021 NBA Finals",
-          "season": 1,
-          "seasonYear": 2021
-        },
-        {
-          "seriesId": "tt27814427",
-          "title": "Skibidi Toilet",
-          "season": 27,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt15943282",
-          "title": "The Golden Cobra",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt36119015",
-          "title": "Adultery",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt38890881",
-          "title": "Émigrés européens, des récits oubliés",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt49211076",
-          "title": "Taxi",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt5365760",
-          "title": "Guldur Guldur Show",
-          "season": 3,
-          "seasonYear": 2014
-        },
-        {
-          "seriesId": "tt5365760",
-          "title": "Guldur Guldur Show",
-          "season": 12,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt1092076",
-          "title": "Mega Man Star Force",
-          "season": 1,
-          "seasonYear": 2006
-        },
-        {
-          "seriesId": "tt1183335",
-          "title": "The Hotel Inspector",
-          "season": 8,
-          "seasonYear": 2011
-        },
-        {
-          "seriesId": "tt32206190",
-          "title": "RWBY Beyond",
-          "season": 1,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt39206339",
-          "title": "Last Night Out",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt43691343",
-          "title": "Uncle's Obsession with Cute Things",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt1324007",
-          "title": "Willy Fog 2",
-          "season": 1,
-          "seasonYear": 1993
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt38413198",
-          "title": "Halef: Köklerin Çagrisi",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt38413198",
-          "title": "Halef: Köklerin Çagrisi",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt39848811",
-          "title": "Kafeel",
-          "season": 1,
-          "seasonYear": 2025
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt7122766",
-          "title": "In the Vault",
-          "season": 2,
-          "from": 5.99,
-          "to": 7.8,
-          "delta": 1.81
-        },
-        {
-          "seriesId": "tt27921165",
-          "title": "Professor King",
-          "season": 2,
-          "from": 5.63,
-          "to": 7.28,
-          "delta": 1.65
-        },
-        {
-          "seriesId": "tt5365760",
-          "title": "Guldur Guldur Show",
-          "season": 11,
-          "from": 5.1,
-          "to": 3.85,
-          "delta": -1.25
-        },
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 9,
-          "from": 6.57,
-          "to": 7.6,
-          "delta": 1.03
-        },
-        {
-          "seriesId": "tt43669648",
-          "title": "Günesin Dogdugu Yer",
-          "season": 1,
-          "from": 7.25,
-          "to": 6.36,
-          "delta": -0.89
-        },
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 3,
-          "from": 7.37,
-          "to": 8.2,
-          "delta": 0.83
-        },
-        {
-          "seriesId": "tt8796226",
-          "title": "Checkout",
-          "season": 6,
-          "from": 7.85,
-          "to": 8.67,
-          "delta": 0.82
-        },
-        {
-          "seriesId": "tt15059482",
-          "title": "Burning Questions",
-          "season": 5,
-          "from": 6.83,
-          "to": 7.6,
-          "delta": 0.77
-        },
-        {
-          "seriesId": "tt5365760",
-          "title": "Guldur Guldur Show",
-          "season": 9,
-          "from": 5.94,
-          "to": 5.19,
-          "delta": -0.75
-        },
-        {
-          "seriesId": "tt27440690",
-          "title": "Jaatishawr",
-          "season": 1,
-          "from": 6.13,
-          "to": 5.39,
-          "delta": -0.74
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 20088,
-        "avgRating": 1454,
-        "shapes": 278,
-        "episodeCount": 82,
-        "seriesRating": 318,
-        "poster": 7,
-        "providers": 6,
-        "overview": 7
       }
     }
   ]
