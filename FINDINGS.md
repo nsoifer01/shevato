@@ -1891,9 +1891,28 @@ the design is the shape it is.
 is `FIREBASE_AUTH`, i.e. NOT upgraded to Identity Platform, and `mfa.state` is
 `DISABLED`. Email enumeration protection is on, anonymous sign-in is on, and
 there is no password policy and no reCAPTCHA config. The live Firestore
-ruleset was byte-identical to the repo's (`cbb22281`). The billing plan could
-not be read: the Cloud Billing API is disabled on the project, and enabling an
-API was not this task's to do.
+ruleset was byte-identical to the repo's (`cbb22281`). Billing is ENABLED
+(`cloudbilling.googleapis.com/v1/projects/shevato-site/billingInfo`, read
+2026-12-04 without the quota-project header; with it, the call fails because
+that API is off on the project), and "linking a Cloud Billing account to your
+project will auto-upgrade your project to the Blaze pricing plan", so the
+project is on Blaze, not Spark. Whether a budget or alert exists could not be
+read (the Budgets API needs a quota project with it enabled, and enabling an
+API is a change).
+
+**Usage, read 2026-12-04 (read-only).** Firestore over the last 35 days (Cloud
+Monitoring, daily sums): reads max 719 a day, median 25; writes max 241;
+deletes max 78. Spark's daily quotas, which are also Blaze's no-cost tier, are
+50,000 reads and 20,000 writes and deletes. Auth (`accounts:query`, counted,
+nothing printed): 495 accounts, 39 with an email, 456 anonymous (Arena), none
+with a second factor, 6 active in the last 30 days, at most 2 anonymous
+accounts created a day. The rules' `exists()` is billed as one read per
+request at most ("charged one read per dependent document even if your rules
+refer to that document more than once"), only for registered sessions without
+a second factor touching `users/{uid}`, so even doubling every read leaves
+over 95% of the no-cost tier. On Blaze, going past a no-cost tier is charged,
+not refused; there is no quota failure mode to design for here, only a cost
+ceiling, which the zero-cost rule says must exist (budget unverified, above).
 
 **What Google documents** (firebase.google.com/docs/auth/web/totp-mfa, /docs/auth,
 cloud.google.com/identity-platform/pricing, read 2026-12-03): TOTP needs the
@@ -1901,10 +1920,27 @@ Identity Platform upgrade, the modular web SDK 9.19.1+ (the site pins 10.7.1,
 which exports `TotpMultiFactorGenerator`, `TotpSecret`, `getMultiFactorResolver`)
 and is enabled only through the Admin SDK or the config REST endpoint, not the
 console. "MFA requires email verification." The upgrade "does not require any
-migration". On Spark it brings a 3,000 daily-active-user cap for most
-providers (the pricing page's Spark column says "50K MAUs" instead; the docs
-page is the more specific one). Only SMS is described as billed per message.
-No page states whether the upgrade can be undone.
+migration". After it, "Projects on the no-cost (Spark) plan have a new limit
+of 3,000 daily active users" (anonymous users count; /docs/auth/limits), and
+on Blaze "a no-cost tier of 50,000 users" a month; this project is on Blaze.
+Only SMS is described as billed per message. No page states whether the
+upgrade can be undone.
+
+**Documented provider behaviour vs what the emulator does.** Kept apart on
+purpose; the README's claims rest on the documented column.
+
+| | Google documents | Auth emulator (firebase-tools 15.27.0) |
+| --- | --- | --- |
+| Enrollment revokes other sessions | `enroll()`: "existing Firebase sessions (refresh tokens) are revoked" (reference/js/auth.multifactoruser). The manage-sessions page does not list enrollment among revocation events | not revoked |
+| Unenrollment | "Sessions are not revoked"; "Recent re-authentication is required" | allowed with a stale password-only token |
+| Email on change | sent on enrollment, with an option to undo it (`REVERT_SECOND_FACTOR_ADDITION`, examples phone-only), and on unenrollment | n/a |
+| Password change or reset | revokes refresh tokens ("major account change") | not revoked |
+| TOTP | supported after the Identity Platform upgrade | not implemented |
+
+Not stated anywhere read: whether a TOTP code can be used twice within its
+window, and whether the "recent re-authentication" for unenrollment is
+checked by the server or only by the SDK. `tests/totp-live/run.mjs` reports the
+first and the revocation behaviour against a disposable project.
 
 **The Auth emulator does not implement TOTP** (firebase-tools 15.27.0):
 `mfaEnrollment:start` with `totpEnrollmentInfo` answers `INVALID_ARGUMENT :
@@ -1915,8 +1951,10 @@ stand-in. The TOTP code check itself runs only in production; the client code
 that drives it is covered by stubbed-SDK tests and the screens by screenshots
 with a mocked `mfaEnrollment:start` answer.
 
-**A refresh token issued BEFORE enrollment keeps working after it** (emulator,
-twice): it mints ID tokens without `sign_in_second_factor` indefinitely. So
+**A session from before enrollment.** In the emulator its refresh token keeps
+minting password-only ID tokens indefinitely; Google documents that production
+revokes it at enrollment, but the ID tokens it already holds stay valid until
+they expire (up to an hour), and Firestore rules do not check revocation. So
 "Firebase asks for the code" protects new sign-ins only, and the server has to
 refuse password-only tokens of enrolled accounts. Firestore rules cannot see
 enrollment, hence the `accountSecurity/{uid}` marker: created only by a
@@ -1925,7 +1963,27 @@ second-factor sign-in under five minutes old, never updated. The cost is one
 `exists()` read per request for accounts WITHOUT a second factor
 (`hasSecondFactor() ||` short-circuits it for the others). `accounts:lookup`
 does report `mfaInfo` to such a stale token, which is what the MapTap function
-keys on.
+keys on. `auth_time` is the sign-in time and survives refreshes while `iat`
+moves (emulator), so the five-minute rule measures the real sign-in.
+
+**The two halves of a change can come apart, so the client repairs them.**
+Enrolling then writing the record, and deleting the record then removing the
+last factor, are two requests each. Measured in the emulator with the real SDK
+(`tests/sync-emulator`, "interrupted changes are repaired"): with the record
+missing, a pre-enrollment session still read the data. `repairAccountSecurity`
+(app-sync-init.js) now recreates the record on the next app page signed in with
+a code, if the SERVER lists a factor; the account count, not the token, decides,
+because a session from before the last factor was removed still carries the
+claim. The first version remembered "checked" per account per page even for a
+password-only session, so a page that signed in with the code afterwards (or
+enrolled) was never checked; the same scenario caught it. Remaining race,
+accepted: if another device's check runs between the record's deletion and the
+factor's removal, the record comes back and the account is left with a record
+and no factor. Nothing is exposed and nothing is lost: the data is locked until
+the person sets up a new authenticator, which needs only their password.
+Admin recovery, then re-enrollment, is in the same scenario: after recovery the
+password signs in but the data stays locked, a password-only session cannot
+delete the record, and a new authenticator reopens it.
 
 **The client check must not be cached per tab.** The first version marked a
 tab "checked" in `sessionStorage`; a tab that checked before the account
@@ -1935,12 +1993,9 @@ checks on every page load (one `accounts:lookup`, off the critical path, only
 for sessions without the claim).
 
 **Emulator limits on sessions, so these are documented, not verified:** the
-emulator does not revoke refresh tokens on a password reset or a password
-change (a second device's refresh token survived both), while Google's
-manage-sessions page says production does ("major account change"). The
 Security panel's "Changing your password signs out every other device within
-an hour" rests on that documentation; check it once in production. What the
-emulator did show: after a password reset, a password sign-in still returns
+an hour" rests on Google's documentation (table above); `tests/totp-live`
+reports it. What the emulator did show: after a password reset, a password sign-in still returns
 only `mfaPendingCredential` (reset does not bypass MFA), and admin
 `accounts:update` with `"mfa": {}` removes every factor (the recovery path).
 
@@ -1969,16 +2024,34 @@ only `mfaPendingCredential` (reset does not bypass MFA), and admin
   factor to guard there.
 - Open risk, by design of optional MFA: someone who knows the password of an
   account WITHOUT two-step verification (and whose email is verified) can
-  enroll their own authenticator and lock the owner out until owner-run
-  recovery. No Firebase page read on 2026-12-04 documents an email telling the
-  owner a factor was added (the documented action emails are password reset,
-  email-change revocation and verification).
+  enroll their own authenticator. Google documents an email to the account on
+  enrollment with an option to undo it; this was read on 2026-12-04 and is not
+  verified (the examples are phone-only), and an earlier version of this
+  section wrongly said no such email was documented.
+- Open risk, not closable in Firestore rules: a session from before
+  enrollment, within the hour its ID token lives, could remove the new factor
+  if the server does not enforce the documented recent sign-in, and then the
+  password alone could enroll a new one. Rules cannot see which factor a token
+  used; binding the record to factor ids would make every add, remove and
+  recovery a two-write change with new ways to lock people out. The record
+  still blocks that session's data access throughout, and Google documents an
+  email on both changes.
+- Firebase, not this code, controls account deletion, password and email
+  changes and enrollment. The client asks for password plus code before each;
+  whether a direct REST call with a stale token is refused depends on
+  Firebase's recent sign-in check (documented for the SDK as
+  `auth/requires-recent-login`; the REST reference does not list it for these
+  calls, and the emulator does not enforce it). Every Firestore path that holds
+  private data (`users/{uid}/**`, owner-only) and the one function that serves
+  it (`maptap-snapshots`) refuse a password-only token of an enrolled account;
+  no Netlify function has privileged Firebase access.
 
 **Not changed, and why it matters:** there are no backups. Firestore
-scheduled backups "require the Blaze pricing plan" and point-in-time recovery
-needs billing enabled (firebase.google.com/docs/firestore/backups and /pitr,
-read 2026-12-04), and the project is run at zero cost, so an account-wide
-delete is final; the devices' own copies are the
+scheduled backups and point-in-time recovery are available to this project
+(billing is enabled) but charge for storage, and the apps run at zero cost,
+so neither is on and an account-wide delete is final. The apps' JSON exports
+are not a complete backup either: FPL Planner, Rising Shows and the shared
+preferences (3 of the 8 synced namespaces) have no export at all; the devices' own copies are the
 only other copy, and account deletion clears this device's. The protection
 against accidental loss is the deletion gate itself and, since PR #697, the
 revision check on sync writes. Collections outside `users/{uid}` (Arena
