@@ -48,6 +48,25 @@
     const src = document.currentScript && document.currentScript.src;
     return new URL('../../sync-system/app-sync-init.js', src || document.baseURI).href;
   })();
+  // The Security panel (two-step verification), loaded only when opened.
+  const SECURITY_MODULE_URL = (function() {
+    const src = document.currentScript && document.currentScript.src;
+    return new URL('account-security.mjs', src || document.baseURI).href;
+  })();
+  // The code step shared by the sign-in form and the delete-account dialog.
+  const SECOND_FACTOR_REQUIRED = 'shevato/second-factor-required';
+
+  /**
+   * Fill a factor <select> from the authenticators Firebase named, and show it
+   * only when there is a choice to make.
+   */
+  function fillFactorSelect($select, factors) {
+    $select.empty();
+    (factors || []).forEach((f) => {
+      $select.append($('<option>').val(f.uid).text(f.name));
+    });
+    $select.closest('.auth-factor-choice').toggle((factors || []).length > 1);
+  }
 
   /* ==========================================================================
      Utility Functions
@@ -466,6 +485,10 @@
               <button class="signout-cancel-btn" type="button">Cancel</button>
             </div>
 
+            <div class="signout-modal__security">
+              <button class="signout-modal__security-link" type="button">Security and two-step verification</button>
+            </div>
+
             <div class="signout-modal__danger">
               <button class="signout-modal__delete-link" type="button">Delete account and all data</button>
             </div>
@@ -489,6 +512,17 @@
       $('.signout-modal__delete-link').on('click', () => {
         this.hideSignOutConfirmation();
         this.showDeleteAccountModal();
+      });
+
+      $('.signout-modal__security-link').on('click', async () => {
+        this.hideSignOutConfirmation();
+        try {
+          const module = await import(SECURITY_MODULE_URL);
+          await module.openSecurityPanel();
+        } catch (error) {
+          console.error('Could not open security settings:', error && error.code ? error.code : 'error');
+          this.showMessage('Could not open security settings. Check your connection and try again.', 'error');
+        }
       });
 
       // Keyboard handler
@@ -585,7 +619,7 @@
                 <li>Your Arena profile, including XP, wins and games played</li>
                 <li>Your Arena leaderboard row and every Globe Drop daily-challenge score you set</li>
                 <li>Your MapTap Rivals network entry and the links to connected rivals</li>
-                <li>Your sign-in email and password</li>
+                <li>Your sign-in email, password and any authenticators for two-step verification</li>
               </ul>
 
               <p class="delete-account-modal__label">This does not remove</p>
@@ -601,6 +635,15 @@
               <div class="delete-account-modal__field">
                 <label for="delete-account-password">Your password</label>
                 <input type="password" id="delete-account-password" autocomplete="current-password" placeholder="Password">
+              </div>
+
+              <div class="delete-account-modal__field delete-account-modal__second-factor" hidden>
+                <div class="auth-factor-choice" style="display:none">
+                  <label for="delete-account-factor">Authenticator</label>
+                  <select id="delete-account-factor"></select>
+                </div>
+                <label for="delete-account-code">Code from your authenticator app</label>
+                <input type="text" id="delete-account-code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="6-digit code">
               </div>
 
               <div class="delete-account-modal__field">
@@ -659,9 +702,14 @@
       let result;
       try {
         const module = await import(ACCOUNT_MODULE_URL);
+        const $codeStep = $('.delete-account-modal__second-factor');
         result = await module.deleteAccount({
           confirmation: $('#delete-account-confirm').val(),
-          password: $('#delete-account-password').val()
+          password: $('#delete-account-password').val(),
+          secondFactor: $codeStep.prop('hidden') ? {} : {
+            code: $('#delete-account-code').val(),
+            factorUid: $('#delete-account-factor').val() || undefined
+          }
         });
       } catch (error) {
         console.error('Account deletion error:', error);
@@ -678,6 +726,16 @@
         // memory and would write it straight back to the localStorage keys we
         // just cleared on the next interaction.
         setTimeout(() => { window.location.reload(); }, 2500);
+        return;
+      }
+
+      if (result.reason === 'second-factor-required') {
+        fillFactorSelect($('#delete-account-factor'), result.factors);
+        $('.delete-account-modal__second-factor').prop('hidden', false);
+        this.showDeleteStatus(result.message, 'info');
+        $confirm.prop('disabled', false).text(originalLabel);
+        $('.delete-account-cancel-btn').prop('disabled', false);
+        setTimeout(() => { $('#delete-account-code').trigger('focus'); }, 0);
         return;
       }
 
@@ -738,6 +796,14 @@
                     <label for="signin-password" class="sr-only">Password</label>
                     <input type="password" id="signin-password" class="auth-form__input" placeholder="Password" autocomplete="current-password" required>
                     <div id="signin-password-error" class="auth-form__error" role="alert"></div>
+                  </div>
+                  <div class="auth-form__field auth-form__second-factor">
+                    <div class="auth-factor-choice" style="display:none">
+                      <label for="signin-factor" class="auth-form__hint">Authenticator</label>
+                      <select id="signin-factor" class="auth-form__input"></select>
+                    </div>
+                    <label for="signin-code" class="auth-form__hint">Code from your authenticator app</label>
+                    <input type="text" id="signin-code" class="auth-form__input" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="9">
                   </div>
                   <button type="submit" class="auth-form__button">Sign In</button>
                   <button type="button" class="auth-form__forgot" data-js="forgot-password">Forgot password?</button>
@@ -807,6 +873,22 @@
         await this.handleSignUp(event.target);
       });
 
+      // A different email or password is a new sign-in: drop the code step.
+      $(document).on('input.authui', '#signin-email, #signin-password', () => {
+        if (this.state.secondFactorStep) this.resetSecondFactorStep();
+      });
+
+      // A device signed in from before two-step verification was turned on
+      // (firebase-config.js), or the Security panel ending this session.
+      window.addEventListener('shevato:second-factor-sign-in-needed', () => {
+        this.showAuthModal();
+        this.showMessage('Two-step verification is on for this account. Sign in again with your password and authenticator code.', 'info');
+      });
+      window.addEventListener('shevato:security-signed-out', (event) => {
+        this.showAuthModal();
+        this.showMessage((event.detail && event.detail.message) || 'Sign in again to continue.', 'info');
+      });
+
       // Forgot password
       $(document).on('click.authui', '[data-js="forgot-password"]', async (event) => {
         event.preventDefault();
@@ -866,17 +948,52 @@
       }
       if (this.state.busy) return;
 
+      // Second run of a two-step sign-in: the password again, plus the code.
+      const secondFactor = this.state.secondFactorStep
+        ? { code: $('#signin-code').val(), factorUid: $('#signin-factor').val() || undefined }
+        : {};
+
       try {
         this.setBusy(form, true);
         this.showMessage('Signing in...', 'info');
-        await window.firebaseAuth.signIn(email, password);
+        await window.firebaseAuth.signIn(email, password, secondFactor);
         this.hideAuthModal();
       } catch (error) {
-        console.error('Sign in error:', error);
+        if (error && error.code === SECOND_FACTOR_REQUIRED) {
+          this.showSecondFactorStep(error.factors);
+          this.showMessage('Enter the 6-digit code from your authenticator app.', 'info');
+          return;
+        }
+        console.error('Sign in error:', error && error.code ? error.code : 'error');
         this.showMessage(this.userMessage(error), 'error');
       } finally {
         this.setBusy(form, false);
       }
+    }
+
+    /**
+     * Reveal the code field of a two-step sign-in. The email and password
+     * stay filled in: the next submit sends all of them again (see
+     * withSecondFactor in account-security-core.mjs).
+     * @private
+     */
+    showSecondFactorStep(factors) {
+      this.state.secondFactorStep = true;
+      fillFactorSelect($('#signin-factor'), factors);
+      $('.auth-form__second-factor').addClass('auth-form__second-factor--visible');
+      $('#signin-code').val('');
+      setTimeout(() => { $('#signin-code').trigger('focus'); }, 0);
+    }
+
+    /**
+     * Back to a plain email and password sign-in.
+     * @private
+     */
+    resetSecondFactorStep() {
+      this.state.secondFactorStep = false;
+      $('.auth-form__second-factor').removeClass('auth-form__second-factor--visible');
+      $('#signin-code').val('');
+      fillFactorSelect($('#signin-factor'), []);
     }
 
     /**
@@ -1088,6 +1205,7 @@
       // modal came back on Sign Up with a stale "valid email" error under an
       // empty field. Reopen always starts on a clean Sign In tab.
       this.clearAuthFormErrors();
+      this.resetSecondFactorStep();
       if (this.state.currentTab !== 'signin') this.switchTab('signin');
       $('#auth-signin-btn').focus();
     }

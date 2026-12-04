@@ -288,6 +288,67 @@ test('requires-recent-login is explained rather than shown as a code', async () 
   assert.match(result.message, /already been deleted/i, 'must admit the data is gone');
 });
 
+/* -------------------- 4b. two-step verification -------------------- */
+// An enrolled account: the password alone must never reach a delete. The stub
+// answers the password with auth/multi-factor-auth-required, as Firebase does,
+// and accepts only the one valid code for an enrolled factor.
+
+const MFA = Object.freeze({ factors: [{ uid: 'f-phone', displayName: 'Phone' }, { uid: 'f-pm', displayName: 'Password manager' }], validCode: '123456' });
+
+test('two-step: the password alone deletes nothing and asks for the code', async () => {
+  const h = setup();
+  globalThis.__deletionFakes.mfa = MFA;
+  const result = await deleteAccount({ confirmation: 'DELETE', password: 'pw' });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'second-factor-required');
+  assert.deepEqual(result.factors.map(f => f.uid), ['f-phone', 'f-pm']);
+  assert.match(result.message, /Nothing has been deleted/);
+  assert.ok(!h.calls().some(c => c.startsWith('eraseCloudData:') || c.startsWith('deleteUser') || c.startsWith('resolveSignIn')));
+});
+
+test('two-step: a wrong or malformed code deletes nothing and says so in plain words', async () => {
+  for (const code of ['654321', '12345', 'abcdef']) {
+    const h = setup();
+    globalThis.__deletionFakes.mfa = MFA;
+    const result = await deleteAccount({ confirmation: 'DELETE', password: 'pw', secondFactor: { code, factorUid: 'f-phone' } });
+    assert.equal(result.ok, false, code);
+    assert.equal(result.reason, 'reauth-failed', code);
+    assert.match(result.message, /code/i, code);
+    assert.doesNotMatch(result.message, /auth\//, code);
+    assert.ok(!h.calls().some(c => c.startsWith('eraseCloudData:') || c.startsWith('deleteUser')), code);
+  }
+});
+
+test('two-step: a factor that is not on the account deletes nothing', async () => {
+  const h = setup();
+  globalThis.__deletionFakes.mfa = MFA;
+  const result = await deleteAccount({ confirmation: 'DELETE', password: 'pw', secondFactor: { code: '123456', factorUid: 'f-attacker' } });
+  assert.equal(result.ok, false);
+  assert.ok(!h.calls().some(c => c.startsWith('eraseCloudData:') || c.startsWith('resolveSignIn')));
+});
+
+test('two-step: the right code deletes, the code is checked before any data goes, and the marker goes last', async () => {
+  const h = setup();
+  globalThis.__deletionFakes.mfa = MFA;
+  const result = await deleteAccount({ confirmation: 'DELETE', password: 'pw', secondFactor: { code: '123 456', factorUid: 'f-pm' } });
+  assert.equal(result.ok, true, result.message);
+  const calls = h.calls();
+  const resolved = calls.indexOf('resolveSignIn:f-pm:123456');
+  assert.ok(resolved > -1, 'the chosen factor and the normalised code reach Firebase');
+  assert.ok(resolved < calls.findIndex(c => c.startsWith('eraseCloudData:')), 'code before the first delete');
+  const marker = calls.indexOf('eraseAccountSecurity');
+  const lastErase = calls.map((c, i) => (c.startsWith('erase') && c !== 'eraseAccountSecurity' ? i : -1)).reduce((a, b) => Math.max(a, b));
+  assert.ok(marker > lastErase, 'the marker outlives every piece of data');
+  assert.ok(marker < calls.findIndex(c => c.startsWith('deleteUser')), 'and goes before the account itself');
+});
+
+test('two-step: an account without it is unchanged (no code asked, marker step still runs)', async () => {
+  const h = setup();
+  const result = await deleteAccount({ confirmation: 'DELETE', password: 'pw' });
+  assert.equal(result.ok, true, result.message);
+  assert.ok(!h.calls().some(c => c.startsWith('resolveSignIn')));
+});
+
 /* -------------------- 5. local data -------------------- */
 
 test('a successful deletion clears synced keys on this device and leaves unsynced ones', async () => {

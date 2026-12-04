@@ -3737,6 +3737,28 @@ export async function eraseAccountProfile() {
 }
 
 /**
+ * Delete the account's two-step verification marker, accountSecurity/{uid}
+ * (firestore.rules, "Two-step verification"), during account deletion.
+ *
+ * Only a second-factor session, signed in within five minutes, may delete it,
+ * and the rules are evaluated even when the document does not exist. So an
+ * account without two-step verification skips the call instead of collecting
+ * a permission error for a document it never had.
+ *
+ * @returns {Promise<boolean>} whether a delete was sent
+ */
+export async function eraseAccountSecurity() {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('eraseAccountSecurity: not signed in');
+  }
+  const { claims } = await user.getIdTokenResult();
+  if (!claims?.firebase?.sign_in_second_factor) return false;
+  await deleteDoc(doc(db, 'accountSecurity', user.uid));
+  return true;
+}
+
+/**
  * Collections that hold ARENA identity outside users/{uid}.
  *
  * Mirrors the collection names in apps/arena/js/app.js; the invariant test in
