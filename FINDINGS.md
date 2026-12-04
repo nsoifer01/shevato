@@ -1943,10 +1943,58 @@ purpose; the README's claims rest on the documented column.
 | Password change or reset | revokes refresh tokens ("major account change") | not revoked |
 | TOTP | supported after the Identity Platform upgrade | not implemented |
 
-Not stated anywhere read: whether a TOTP code can be used twice within its
-window, and whether the "recent re-authentication" for unenrollment is
-checked by the server or only by the SDK. `tests/totp-live/run.mjs` reports the
-first and the revocation behaviour against a disposable project.
+Not stated anywhere read: whether the "recent re-authentication" for
+unenrollment is checked by the server or only by the SDK.
+
+**Real TOTP in production, measured 2026-12-04** (synthetic `@example.com`
+accounts, each deleted; `tests/totp-live/run.mjs --allow-production` and
+scratch probes):
+
+- One TOTP factor per account. A second `mfaEnrollment:start`, from a fresh
+  second-factor session, answers 400 `SECOND_FACTOR_LIMIT_EXCEEDED : Too many
+  TOTP based second factors enrolled for this account.` (SDK:
+  `auth/maximum-second-factor-count-exceeded`). PR #710's "Add another
+  authenticator" could therefore never work; the panel now asks for the same
+  QR code on a second device at setup instead. Google's TOTP pages do not
+  state this limit.
+- Accepted windows with `adjacentIntervals` 1: the previous and the next
+  window's codes are accepted if no code for that window or a later one has
+  been used; a code three windows ahead is refused.
+- Replay: once a code is accepted (enrollment included), codes for that window
+  and every earlier one are refused (`INVALID_CODE`), so the same code twice,
+  or a second sign-in in the same 30 seconds, fails. Codes sent within about a
+  second of a window boundary were sometimes refused (local clock 1 s ahead of
+  Google's); the runner now sends codes five seconds into a fresh window.
+- Wrong-code throttle: after 7 `INVALID_CODE` answers in a row on one account,
+  the 8th attempt answered 400 `QUOTA_EXCEEDED : Exceeded quota.` (SDK:
+  `auth/quota-exceeded`). A correct code on the same pending credential right
+  after was accepted (one observation, unexplained); fresh sign-ins with
+  correct codes were refused at about 2 and 4 minutes and accepted at about 6.
+  Per account or per IP address is not distinguishable from one machine.
+  Google's quotas page lists "Finalize MFA sign-in per project and IP address,
+  150 requests/hour" only under "SMS MFA limits"; nothing documents this one.
+- It is NOT the project quota. The owner's correct codes were refused with
+  `auth/quota-exceeded` on 2026-12-04 (10 failed `FinalizeMfaSignIn` between
+  20:14 and 20:19 UTC, success at 20:22). Cloud Monitoring showed no
+  `serviceruntime.googleapis.com/quota/exceeded` events for Identity Toolkit
+  and at most 33 calls a minute against the 300 a minute override, and a
+  project-quota rejection is a 429 `RESOURCE_EXHAUSTED`, not this 400. So the
+  override stays at 300. What fed the throttle: refused codes (codes reused
+  within a window after a recent sign-in, and deliberate wrong ones), and PR
+  #710's sign-in, which sent the password again with every code. The site
+  showed the throttle as "Sign-in failed. Please try again in a moment."
+- A pending credential (the challenge between the password and the code)
+  survived three wrong codes, and a correct code 4 minutes after the password;
+  at 9 minutes it answered 400 `TOTP_CHALLENGE_TIMEOUT : TOTP challenge
+  timeout, provide first factor again.` (SDK: `auth/totp-challenge-timeout`,
+  its generic mapping). An unknown or malformed one answers 400
+  `INVALID_PENDING_TOKEN` (SDK: `auth/invalid-credential`). The lifetime
+  itself is not documented.
+- A refresh token issued BEFORE enrollment still mints ID tokens after it
+  (measured twice), although `enroll()`'s reference says sessions are revoked.
+  The rules refuse those tokens anyway (the `accountSecurity` record). A
+  password change did revoke another device's refresh token
+  (`TOKEN_EXPIRED`).
 
 **The Auth emulator does not implement TOTP** (firebase-tools 15.27.0):
 `mfaEnrollment:start` with `totpEnrollmentInfo` answers `INVALID_ARGUMENT :
@@ -1959,8 +2007,9 @@ with a mocked `mfaEnrollment:start` answer.
 
 **A session from before enrollment.** In the emulator its refresh token keeps
 minting password-only ID tokens indefinitely; Google documents that production
-revokes it at enrollment, but the ID tokens it already holds stay valid until
-they expire (up to an hour), and Firestore rules do not check revocation. So
+revokes it at enrollment, but production did not (measured 2026-12-04, above),
+and even a revoked session's ID tokens stay valid until they expire (up to an
+hour), since Firestore rules do not check revocation. So
 "Firebase asks for the code" protects new sign-ins only, and the server has to
 refuse password-only tokens of enrolled accounts. Firestore rules cannot see
 enrollment, hence the `accountSecurity/{uid}` marker: created by any session
@@ -2011,9 +2060,9 @@ was removed still carries the claim. Its first version remembered "checked"
 per account per page even for a password-only session, so a page that signed
 in with the code afterwards was never checked; a unit test now fails on that.
 Exploiting the gap also needs a password-only session for an enrolled
-account, which in production exists only until the pre-enrollment ID tokens
-expire, if the documented revocation at enrollment holds (unverified;
-`tests/totp-live` reports it). MapTap's function keys on the enrollment, not
+account, and in production a session from before enrollment keeps working
+(the documented revocation did not happen, measured 2026-12-04), which is
+why the record, not revocation, is what refuses it. MapTap's function keys on the enrollment, not
 the record, so it refuses such a session in this gap, and in the opposite
 state (record, no factor) it serves snapshots to the password session, since
 no factor exists to ask for. Admin recovery, then re-enrollment, is in the
@@ -2037,12 +2086,40 @@ only `mfaPendingCredential` (reset does not bypass MFA), and admin
 
 **Decisions.**
 - No recovery codes: Firebase has none, and a home-made scheme would be a
-  second way in that bypasses the factor. Recovery is a second authenticator,
-  then owner-run factor removal (README).
-- The stateless code step: `withSecondFactor` re-runs the password step with
-  the code instead of keeping a `MultiFactorResolver` between clicks, so no
-  pending credential is held anywhere. Only error codes are logged: a
-  multi-factor error carries the pending credential in `customData`.
+  second way in that bypasses the factor. Recovery is a second device holding
+  the same setup, then owner-run factor removal (README).
+- The kept challenge (2026-12-04, replacing PR #710's stateless code step):
+  `createSecondFactorFlow` keeps the SDK's resolver in memory from the password
+  to the code, so a code is one request and the password is sent once. PR #710
+  re-ran the password with every code, doubling requests while the throttle
+  above was counting. A wrong code keeps the challenge; nothing is retried
+  after a refusal; an expired challenge (`totp-challenge-timeout`,
+  `invalid-multi-factor-session`, `missing-multi-factor-session`, or
+  `invalid-credential` at the code step) is started again once with the same
+  never-checked code. The resolver lives in
+  `firebase-config.js`'s module scope, dropped on success, on closing the
+  dialog and on any edit to the email or password. Account deletion keeps the
+  stateless `withSecondFactor` (two presses by design). Only error codes are
+  logged, and expected ones (wrong code, wrong password, throttle) not at all:
+  a multi-factor error carries the pending credential in `customData`.
+- The code field showed before it was asked for (PR #710): `body #auth-modal
+  .auth-form__field { all: unset !important; display: block !important }`
+  beat `.auth-form__second-factor { display: none }`, and the dialog sent a
+  code only once its own "code step" flag was set, so the first code typed
+  was dropped and the field cleared. Both are fixed (the hiding rule has
+  higher specificity and `!important`; any typed code is sent), and the site
+  browser suite checks the field is not rendered before the challenge.
+- No trusted devices. Firebase has no "remember this device" for MFA, and
+  anything built on top (a device flag, a cookie, a fingerprint) would let a
+  password through without the factor on whatever carries it. The low-friction
+  part is the session: `browserLocalPersistence` keeps a browser signed in
+  across reloads, tabs, app pages and restarts until it signs out; an explicit
+  sign-out ends it, so the next sign-in asks for a code.
+- The Security panel is a modal dialog like the site's others: body class with
+  `overflow: hidden`, `inert` on every other child of `<body>` (restored to
+  exactly what it was), Tab and Shift+Tab kept inside, Escape closes, focus
+  returns without scrolling, and a failed step's message stays on screen (PR
+  #710 redrew the overview after setting it, which wiped it).
 - No `otpauth://` link or copy button for the secret: the key is shown once
   in the panel, as text and as the QR code (decoded from a screenshot to
   confirm it is exactly the SDK's `generateQrCodeUrl`). Nothing about the
