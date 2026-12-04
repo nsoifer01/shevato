@@ -1814,6 +1814,14 @@ moved there, the date must be later. With no usable history (a depth-1
 checkout, as in the Rising Shows refresh job) it records a diagnostic and the
 digest pair is the only guard.
 
+A change not yet on master "ships now", and that now is the REAL time
+(`performance.timeOrigin + performance.now()`), not `Date.now()`: CI's
+`future-clock-shard` runs the unit estate with `Date` moved eight days ahead,
+and from PR #709 it runs on pull requests too, so the first pull request to
+change the policy afterwards (the two-step verification one, 2026-12-04) was
+told to date itself eight days ahead. A stale date still fails under both
+clocks.
+
 ## tel: hrefs are E.164 and country-checked
 
 `internal-links.test.mjs` skips `tel:` and `mailto:`, which is how the
@@ -1873,6 +1881,283 @@ hits it (see `apps/arena/FINDINGS.md`). The 30 s dedupe key
 e2e masks it. That file is the arena fixer's; this entry stays until they
 retire it.
 
+## Two-step verification (TOTP), 2026-12-04
+
+What the code is and how to switch it on in production: root README,
+"Two-step verification (TOTP)". This section is what was measured and why
+the design is the shape it is.
+
+**Production state, read 2026-12-03 (GET only).** The Auth config's `subtype`
+is `FIREBASE_AUTH`, i.e. NOT upgraded to Identity Platform, and `mfa.state` is
+`DISABLED`. Email enumeration protection is on, anonymous sign-in is on, and
+there is no password policy and no reCAPTCHA config. The live Firestore
+ruleset was byte-identical to the repo's (`cbb22281`). Billing is ENABLED
+(`cloudbilling.googleapis.com/v1/projects/shevato-site/billingInfo`, read
+2026-12-04 without the quota-project header; with it, the call fails because
+that API is off on the project), and "linking a Cloud Billing account to your
+project will auto-upgrade your project to the Blaze pricing plan", so the
+project is on Blaze, not Spark.
+
+**Production state after the rollout, 2026-12-04 (owner-authorized, each
+change read back).** `subtype` `IDENTITY_PLATFORM`; TOTP enabled last with
+`adjacentIntervals` 1, SMS MFA off; anonymous sign-in on, automatic clean-up
+of anonymous accounts off; the rules deployed and byte-identical to the
+repo's; the browser key restricted to three APIs; quota overrides and budgets
+as in the README's "Production configuration". The billing account already
+had an account-wide $25 budget (50, 90, 100%), left as it was.
+
+**Usage, read 2026-12-04 (read-only).** Firestore over the last 35 days (Cloud
+Monitoring, daily sums): reads max 719 a day, median 25; writes max 241;
+deletes max 78. Spark's daily quotas, which are also Blaze's no-cost tier, are
+50,000 reads and 20,000 writes and deletes. Auth (`accounts:query`, counted,
+nothing printed): 495 accounts, 39 with an email, 456 anonymous (Arena), none
+with a second factor, 6 active in the last 30 days, at most 2 anonymous
+accounts created a day. The rules' `exists()` is billed as one read per
+request at most ("charged one read per dependent document even if your rules
+refer to that document more than once"), only for registered sessions without
+a second factor touching `users/{uid}`, so even doubling every read leaves
+over 95% of the no-cost tier. On Blaze, going past a no-cost tier is charged,
+not refused; there is no quota failure mode to design for here, only a cost
+ceiling, which the zero-cost rule says must exist (the budgets in the README).
+
+**What Google documents** (firebase.google.com/docs/auth/web/totp-mfa, /docs/auth,
+cloud.google.com/identity-platform/pricing, read 2026-12-03): TOTP needs the
+Identity Platform upgrade, the modular web SDK 9.19.1+ (the site pins 10.7.1,
+which exports `TotpMultiFactorGenerator`, `TotpSecret`, `getMultiFactorResolver`)
+and is enabled only through the Admin SDK or the config REST endpoint, not the
+console. "MFA requires email verification." The upgrade "does not require any
+migration". After it, "Projects on the no-cost (Spark) plan have a new limit
+of 3,000 daily active users" (anonymous users count; /docs/auth/limits), and
+on Blaze "a no-cost tier of 50,000 users" a month; this project is on Blaze.
+Only SMS is described as billed per message. No page states whether the
+upgrade can be undone.
+
+**Documented provider behaviour vs what the emulator does.** Kept apart on
+purpose; the README's claims rest on the documented column.
+
+| | Google documents | Auth emulator (firebase-tools 15.27.0) |
+| --- | --- | --- |
+| Enrollment revokes other sessions | `enroll()`: "existing Firebase sessions (refresh tokens) are revoked" (reference/js/auth.multifactoruser). The manage-sessions page does not list enrollment among revocation events | not revoked |
+| Unenrollment | "Sessions are not revoked"; "Recent re-authentication is required" | allowed with a stale password-only token |
+| Email on change | sent on enrollment, with an option to undo it (`REVERT_SECOND_FACTOR_ADDITION`, examples phone-only), and on unenrollment | n/a |
+| Password change or reset | revokes refresh tokens ("major account change") | not revoked |
+| TOTP | supported after the Identity Platform upgrade | not implemented |
+
+Not stated anywhere read: whether a TOTP code can be used twice within its
+window, and whether the "recent re-authentication" for unenrollment is
+checked by the server or only by the SDK. `tests/totp-live/run.mjs` reports the
+first and the revocation behaviour against a disposable project.
+
+**The Auth emulator does not implement TOTP** (firebase-tools 15.27.0):
+`mfaEnrollment:start` with `totpEnrollmentInfo` answers `INVALID_ARGUMENT :
+((Missing phoneEnrollmentInfo.))`. It does implement SMS MFA, and an SMS sign-in
+yields the same token claims (`firebase.sign_in_second_factor`,
+`second_factor_identifier`), so `tests/sync-emulator` uses an SMS factor as the
+stand-in. The TOTP code check itself runs only in production; the client code
+that drives it is covered by stubbed-SDK tests and the screens by screenshots
+with a mocked `mfaEnrollment:start` answer.
+
+**A session from before enrollment.** In the emulator its refresh token keeps
+minting password-only ID tokens indefinitely; Google documents that production
+revokes it at enrollment, but the ID tokens it already holds stay valid until
+they expire (up to an hour), and Firestore rules do not check revocation. So
+"Firebase asks for the code" protects new sign-ins only, and the server has to
+refuse password-only tokens of enrolled accounts. Firestore rules cannot see
+enrollment, hence the `accountSecurity/{uid}` marker: created by any session
+of the account (the panel writes it before enrolling; a password alone can
+only lock the account's data, which it could already delete), deleted only by
+a second-factor sign-in under five minutes old (so a password cannot clear
+it), never updated. The cost is one
+`exists()` read per request for accounts WITHOUT a second factor
+(`hasSecondFactor() ||` short-circuits it for the others). `accounts:lookup`
+does report `mfaInfo` to such a stale token, which is what the MapTap function
+keys on. `auth_time` is the sign-in time and survives refreshes while `iat`
+moves (emulator), so the five-minute rule measures the real sign-in.
+
+**The two halves of a change can come apart, so the order fails closed.**
+Turning two-step verification on or off is two requests, the record and the
+factor. The first design wrote the record after enrolling and deleted it
+before removing the last factor, so both interrupted states were open
+(factor, no record). Measured in the emulator with the real SDK and the real
+panel code (`tests/sync-emulator`, "every interrupted change fails closed"):
+browser A, a password session from before enrollment, read the data (200) and
+deleted it (200) while the record was missing, and the next-visit repair only
+narrowed that window. Now the panel writes the record BEFORE `enroll()`
+(nothing is enrolled if that write fails) and deletes it AFTER `unenroll()`
+of the last factor. Removing the factor a session signed in with ends that
+session, so the delete goes through Firestore's REST API with the ID token
+captured just before: it still carries the claim and the recent `auth_time`,
+and Firestore checks a token's signature and expiry, not revocation (the
+manage-sessions page has rules store a revocation time themselves when they
+need one). Every interrupted state is now a record with no factor: browser A
+is refused on read, write, delete and the profile document (403 each, all
+four measured after an interrupted enrollment, after setup, after an
+interrupted removal, after both repairs and after recovery), a new password
+sign-in works but cannot read or delete the record, the panel says the data
+stays locked until an authenticator is added, and adding one reopens it. The
+same scenario against the old panel code and rules fails 11 of its first 27
+checks. The rules change that allows it: the create rule no longer needs a
+second factor (`tests-rules`, the password-session create is shown failing
+on the old rules).
+
+Remaining gap, holder-made only: a factor with no record. It needs a session
+that passed the second factor in the last five minutes deleting the record
+directly, or the holder removing and adding authenticators in two tabs at
+the same moment (both measured: browser A reads again until the repair).
+`repairAccountSecurity` (app-sync-init.js) recreates the record on the next
+app page signed in with a code, if the SERVER lists a factor; the account
+count, not the token, decides, because a session from before the last factor
+was removed still carries the claim. Its first version remembered "checked"
+per account per page even for a password-only session, so a page that signed
+in with the code afterwards was never checked; a unit test now fails on that.
+Exploiting the gap also needs a password-only session for an enrolled
+account, which in production exists only until the pre-enrollment ID tokens
+expire, if the documented revocation at enrollment holds (unverified;
+`tests/totp-live` reports it). MapTap's function keys on the enrollment, not
+the record, so it refuses such a session in this gap, and in the opposite
+state (record, no factor) it serves snapshots to the password session, since
+no factor exists to ask for. Admin recovery, then re-enrollment, is in the
+same scenario: after recovery the password signs in but the data stays
+locked, a password-only session cannot delete the record, and a new
+authenticator reopens it.
+
+**The client check must not be cached per tab.** The first version marked a
+tab "checked" in `sessionStorage`; a tab that checked before the account
+enrolled then never noticed afterwards and sat "signed in" with every sync
+refused. The e2e scenario caught it before it ran. `firebase-config.js` now
+checks on every page load (one `accounts:lookup`, off the critical path, only
+for sessions without the claim).
+
+**Emulator limits on sessions, so these are documented, not verified:** the
+Security panel's "Changing your password signs out every other device within
+an hour" rests on Google's documentation (table above); `tests/totp-live`
+reports it. What the emulator did show: after a password reset, a password sign-in still returns
+only `mfaPendingCredential` (reset does not bypass MFA), and admin
+`accounts:update` with `"mfa": {}` removes every factor (the recovery path).
+
+**Decisions.**
+- No recovery codes: Firebase has none, and a home-made scheme would be a
+  second way in that bypasses the factor. Recovery is a second authenticator,
+  then owner-run factor removal (README).
+- The stateless code step: `withSecondFactor` re-runs the password step with
+  the code instead of keeping a `MultiFactorResolver` between clicks, so no
+  pending credential is held anywhere. Only error codes are logged: a
+  multi-factor error carries the pending credential in `customData`.
+- No `otpauth://` link or copy button for the secret: the key is shown once
+  in the panel, as text and as the QR code (decoded from a screenshot to
+  confirm it is exactly the SDK's `generateQrCodeUrl`). Nothing about the
+  secret is stored; it is dropped when the step or the dialog ends.
+- Fresh second factor is required for: adding or removing an authenticator,
+  changing the password, deleting the account (all reauthenticate with
+  password plus code), and removing the marker (rules, five minutes). NOT for
+  Gym Tracker's and FPL Planner's per-app "delete cloud data": those remove
+  one app's cloud copy and leave the device's copy, and a session able to
+  call them can already overwrite the same data with ordinary writes, which
+  the brief says must not need re-verification. A freshness rule on deletes
+  would cost a reauth UI in two apps for no protection.
+- The apps' JSON exports (root README, "JSON import and export") read
+  the device's own storage, not the account, so there is nothing for a second
+  factor to guard there.
+- Open risk, by design of optional MFA: someone who knows the password of an
+  account WITHOUT two-step verification (and whose email is verified) can
+  enroll their own authenticator. Google documents an email to the account on
+  enrollment with an option to undo it; this was read on 2026-12-04 and is not
+  verified (the examples are phone-only), and an earlier version of this
+  section wrongly said no such email was documented.
+- Open risk, not closable in Firestore rules: a session from before
+  enrollment, within the hour its ID token lives, could remove the new factor
+  if the server does not enforce the documented recent sign-in, and then the
+  password alone could enroll a new one. Rules cannot see which factor a token
+  used; binding the record to factor ids would make every add, remove and
+  recovery a two-write change with new ways to lock people out. The record
+  still blocks that session's data access throughout, and Google documents an
+  email on both changes.
+- Firebase, not this code, controls account deletion, password and email
+  changes and enrollment. The client asks for password plus code before each;
+  whether a direct REST call with a stale token is refused depends on
+  Firebase's recent sign-in check (documented for the SDK as
+  `auth/requires-recent-login`; the REST reference does not list it for these
+  calls, and the emulator does not enforce it). Every Firestore path that holds
+  private data (`users/{uid}/**`, owner-only) and the one function that serves
+  it (`maptap-snapshots`) refuse a password-only token of an enrolled account;
+  no Netlify function has privileged Firebase access.
+
+**Cost and abuse limits, read 2026-12-04 (read-only).** Identity Toolkit over
+30 days (Cloud Monitoring `api/request_count`): 385 calls, peak 6 a minute and
+101 a day, of which 5 sign-ups (anonymous included); Token Service 146 calls,
+peak 2 a minute. Quotas are Google's defaults with no override: Identity
+Toolkit "Queries" 180,000 a minute per project, Token Service 18,000 a minute.
+Facts that shape the recommendation:
+- A budget is not a cap: "Setting an alerts-only budget doesn't automatically
+  cap Google Cloud or Google Maps Platform usage or spending" (Cloud Billing,
+  budgets). Spend-cap budgets exist only for the Gemini API, Vertex AI, Cloud
+  Run and Cloud Run functions (budgets-spend-caps); not for Identity Platform,
+  Firestore or Places.
+- After the upgrade, email and anonymous users are billed per MAU above
+  50,000 (Firebase pricing table). Anonymous accounts stop counting only with
+  "automatic clean-up" (Identity Platform only, optional, deletes anonymous
+  accounts older than 30 days, /docs/auth/web/anonymous-auth); Arena guests
+  can hold a leaderboard row keyed by their anonymous uid, so turning it on
+  ends a guest's identity after 30 days: an owner decision.
+- Firebase limits new accounts to 100 per IP per hour (/docs/auth/limits);
+  the config's `quota.signUpQuotaConfig` is documented for temporary
+  increases. Whether it can go lower is not stated.
+- No quota bounds the MAU bill without breaking the site: staying under
+  50,000 new accounts a month means about one sign-up a minute, below the
+  measured peak of all calls. The "Queries" quota, now 300 a minute (50 times
+  the peak), only slows a distributed script, so the exposure after the
+  upgrade is real and is bounded by noticing it: the alert, then the
+  emergency switch `client.permissions.disabledUserSignup` (Identity Toolkit
+  admin v2 schema: no new accounts "through any of our API methods", which
+  stops Arena's anonymous guests too). Today `client.permissions` is empty.
+- Places Text Search (what `tp-places` calls) was at Google's default 50,000
+  a day; only GetPlace had an override (500). The code allows 150 a day
+  public and 300 owner, 850 billed a month, so the 450-a-day override set on
+  2026-12-04 holds even if the code's counters fail. The Gemini key's project
+  has billing linked, so it is billed on the paid tier when used; the code
+  caps 400 turns a day, and the $1 monthly spend cap (Gemini is an eligible
+  service) pauses it past that; the key was used 4 times in 30 days.
+
+**API keys, 2026-12-04.** `shevato-site` has three keys.
+"Browser key (auto created by Firebase)" is the public `apiKey` in
+`firebase-config.js` (compared without printing it): no website restriction,
+26 APIs allowed until it was restricted to three that day. Over the 30 days
+before, every successful call with it was Identity Toolkit (345) or Token
+Service (145); the rest were third parties trying the public key against the
+Gemini API (197), Geocoding (42), Places, Static Maps, Logging and Pub/Sub,
+all already refused (403) by the old list. The site uses it for Identity Toolkit (sign-in, sign-up,
+anonymous, reset and verification emails, MFA, and the MapTap function's
+`accounts:lookup`) and Token Service (refresh). The Firestore web SDK 10.7.1
+never reads `apiKey`, so Firestore traffic does not use the key; Firebase's
+own table still lists Cloud Firestore for it, so the minimal list kept is
+Identity Toolkit, Token Service and Cloud Firestore; Firebase Installations
+is only for Messaging, Crashlytics, In-App Messaging, Performance, Remote
+Config and ML, none of which the site loads. Website restrictions: a
+`Referer` is set by the caller, so any script can present one; they only stop
+other sites' pages from using the key in a browser, and they would break the
+MapTap function (a server request sends none), so they are not recommended.
+If wanted later, MapTap needs its own server key restricted to Identity
+Toolkit, kept in a Blob store like the others (deployed functions here get no
+env vars); verifying the JWT locally instead would lose `mfaInfo` and
+`disabled`, which its check relies on. The Gemini key is restricted to the
+Gemini API and the Places key to the Places API; neither is in the repository
+or any client file (no other `AIza` literal in the tree), both are read from
+fixed Netlify Blob stores, sent in request headers, never returned by a
+function or logged (logs carry Google's error bodies and status codes), and
+no function takes a store name from the request.
+
+**Not changed, and why it matters:** there are no backups. Firestore
+scheduled backups and point-in-time recovery are available to this project
+(billing is enabled) but charge for storage, and the apps run at zero cost,
+so neither is on and an account-wide delete is final. The apps' JSON exports
+are not a complete backup either: FPL Planner, Rising Shows and the shared
+preferences (3 of the 8 synced namespaces) have no export at all; the devices' own copies are the
+only other copy, and account deletion clears this device's. The protection
+against accidental loss is the deletion gate itself and, since PR #697, the
+revision check on sync writes. Collections outside `users/{uid}` (Arena
+leaderboard and head-to-head, the MapTap network) are NOT under the marker:
+they are social records other players read, not private data.
+
 ## firestore.rules facts
 
 Fixed 2026-08-23 in the audit remediation round. The detail, including the
@@ -1909,6 +2194,11 @@ the site-level summary because the file is shared.
   every other collection under a user keep the plain owner rule. Rules tests:
   `apps/arena/tests-rules/rules.test.mjs`, "sync documents". Deploy order and
   the transition window: "Sync writes are revision-checked" below.
+- **Two-step verification (2026-12-04, NOT deployed when written).**
+  `accountSecurity/{uid}` and `meetsAccountPolicy()` on every rule under
+  `users/{uid}`: "Two-step verification (TOTP)" above. Rules tests: "two-step"
+  in `apps/arena/tests-rules/rules.test.mjs`, plus the emulator-issued-token
+  scenario in `tests/sync-emulator/run.mjs`.
 
 ## Sync writes are revision-checked (PR #697, 2026-11-30)
 

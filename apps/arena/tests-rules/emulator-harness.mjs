@@ -235,18 +235,27 @@ export async function ownerGetDocRaw(path, projectId = PROJECT_ID) {
  * provider 'anonymous' models Arena guest sign-in; 'password' a real
  * account (isRegistered() true).
  */
-export function authToken(uid, provider = 'password') {
+// `secondFactor` adds the claims Firebase Auth puts on a token from a sign-in
+// that passed a second factor (firebase.sign_in_second_factor and
+// second_factor_identifier, the shape the Auth emulator issues), and
+// `authAgeSeconds` backdates auth_time, the last time the user signed in.
+export function authToken(uid, provider = 'password', { secondFactor = null, authAgeSeconds = 0 } = {}) {
     const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const now = Math.floor(Date.now() / 1000);
+    const firebase = { sign_in_provider: provider, identities: {} };
+    if (secondFactor) {
+        firebase.sign_in_second_factor = secondFactor;
+        firebase.second_factor_identifier = `factor-${uid}`;
+    }
     const payload = {
         iss: `https://securetoken.google.com/${PROJECT_ID}`,
         aud: PROJECT_ID,
         iat: now,
         exp: now + 3600,
-        auth_time: now,
+        auth_time: now - authAgeSeconds,
         sub: uid,
         user_id: uid,
-        firebase: { sign_in_provider: provider, identities: {} },
+        firebase,
     };
     return `${b64u({ alg: 'none', typ: 'JWT' })}.${b64u(payload)}.`;
 }

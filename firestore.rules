@@ -40,12 +40,57 @@ service cloud.firestore {
         && linkAccepted(get(pairPath(request.auth.uid, otherUid)).data);
     }
 
+    // ---------- Two-step verification (TOTP) ----------
+    // accountSecurity/{uid} exists exactly while that account has asked for
+    // its synced data to need a second factor. While it exists, every read
+    // and write under users/{uid} needs an ID token from a sign-in that
+    // passed one (firebase.sign_in_second_factor, set by Firebase Auth and
+    // signed by Google, so a client cannot add it). That is what closes the
+    // gap the client cannot: Firebase keeps a refresh token issued BEFORE
+    // enrollment working afterwards, and its tokens carry no second factor
+    // (measured in the Auth emulator, 2026-12-03).
+    //
+    // Any session of the account may create the marker: the Security panel
+    // writes it BEFORE enrolling the authenticator, so an interrupted
+    // enrollment leaves the data locked, never open (a password alone can
+    // only lock the account's data, which it could already delete). Removing
+    // it needs a second-factor sign-in in the last five minutes, the window
+    // this site uses for every high-risk step, so a password alone can never
+    // turn the requirement off. It is never updated, only created and
+    // deleted. Accounts without it are unaffected: the extra check costs one
+    // document lookup per request for them and none for second-factor
+    // sessions, which pass on the claim alone.
+    function hasSecondFactor() {
+      return request.auth.token.firebase.get('sign_in_second_factor', null) != null;
+    }
+    function signedInRecently() {
+      return request.time.toMillis() - request.auth.token.auth_time * 1000 < 300000;
+    }
+    function meetsAccountPolicy(uid) {
+      return hasSecondFactor()
+        || !exists(/databases/$(database)/documents/accountSecurity/$(uid));
+    }
+    function ownsAccount(uid) {
+      return isRegistered() && request.auth.uid == uid && meetsAccountPolicy(uid);
+    }
+
+    match /accountSecurity/{userId} {
+      allow get: if isRegistered() && request.auth.uid == userId;
+      allow create: if isRegistered() && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['requireSecondFactor'])
+        && request.resource.data.requireSecondFactor == true;
+      allow delete: if isRegistered() && request.auth.uid == userId
+        && hasSecondFactor() && signedInRecently();
+      allow list, update: if false;
+    }
+
     // Users can only read/write their own data. Anonymous users have no
     // persistent profile, so we explicitly block them here even though
     // their uid would otherwise match — they'd just be writing garbage
     // that nobody can ever read back after the anon session expires.
+    // ownsAccount() adds the account's two-step requirement (above).
     match /users/{userId} {
-      allow read, write: if isRegistered() && request.auth.uid == userId;
+      allow read, write: if ownsAccount(userId);
 
       // SYNC DOCUMENTS (users/{uid}/apps/{namespace}), revision-checked since
       // 2026-11-30 (PR #697). Every write must advance meta.writeRev by
@@ -57,17 +102,17 @@ service cloud.firestore {
       // silently overwriting a newer edit made elsewhere. A document written
       // before the change has no writeRev and counts as 0.
       match /apps/{namespace} {
-        allow read, delete: if isRegistered() && request.auth.uid == userId;
-        allow create: if isRegistered() && request.auth.uid == userId
+        allow read, delete: if ownsAccount(userId);
+        allow create: if ownsAccount(userId)
           && request.resource.data.get('meta', {}).get('writeRev', 0) == 1;
-        allow update: if isRegistered() && request.auth.uid == userId
+        allow update: if ownsAccount(userId)
           && request.resource.data.get('meta', {}).get('writeRev', 0)
              == resource.data.get('meta', {}).get('writeRev', 0) + 1;
 
         // Out-of-line parts of large values: immutable, versioned documents
         // the manifest names. Writing one never changes what anyone reads.
         match /chunks/{chunkId} {
-          allow read, write: if isRegistered() && request.auth.uid == userId;
+          allow read, write: if ownsAccount(userId);
         }
       }
 
@@ -77,7 +122,7 @@ service cloud.firestore {
       // documents, and Firestore unions allow rules: the check above would be
       // shadowed, as a granular rule here once was.
       match /{collection}/{docId}/{rest=**} {
-        allow read, write: if isRegistered() && request.auth.uid == userId
+        allow read, write: if ownsAccount(userId)
           && collection != 'apps';
       }
     }

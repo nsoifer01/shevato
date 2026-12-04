@@ -63,14 +63,13 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const html = readFileSync(join(REPO_ROOT, 'privacy.html'), 'utf8');
 
 // The two most recent reviews. Append by moving CURRENT down to PREVIOUS.
-const PREVIOUS = { date: '25 October 2026', digest: '5bedfb1680ecb51fd8de980848b3a6adc2fee992e351f8135ba74643c3edcc65' };
+const PREVIOUS = { date: '17 November 2026', digest: 'f661b50700d858d06dfab78cd9ec81710c6f8dbbd2757bdabe28356fa1e24649' };
 const CURRENT = {
-  // MapTap Rivals now saves pre-game prediction snapshots (predicted rounds,
-  // total and place per player id) as a synced key, and its scheduled
-  // prediction function for accounts enabled by hand, its opt-out and its
-  // deletion with the account.
-  date: '17 November 2026',
-  digest: 'f661b50700d858d06dfab78cd9ec81710c6f8dbbd2757bdabe28356fa1e24649',
+  // Optional two-step verification (TOTP): what Firebase Authentication
+  // stores for it, the accountSecurity/{uid} record, the code in account
+  // deletion, and the record's removal with the account.
+  date: '4 December 2026',
+  digest: 'bae1b7ae5f55abcae7da6f20f6c82934d8a59d6cd4ba323cc4b9dffefa1ec923',
 };
 
 /**
@@ -174,10 +173,17 @@ function tryGit(args) {
  * checkout, or no git at all), in which case the digest pair above is the only
  * guard.
  */
+// "Now" for a change that has not shipped is the real time, never a test
+// clock: CI's future-clock job moves `Date` a week ahead (shift-clock.mjs),
+// and a pull request that changes the policy does not ship next week because
+// of it. `performance.timeOrigin` is set by the runtime and the preload does
+// not touch it, so this reads the real clock under that job too.
+const realNow = () => Math.round(performance.timeOrigin + performance.now());
+
 function baseVersion() {
   const atHead = tryGit(['show', 'HEAD:privacy.html']);
   if (atHead === null) return null;
-  const notShipped = { shipsAt: Date.now(), shipsFrom: 'now (not on master yet)' };
+  const notShipped = { shipsAt: realNow(), shipsFrom: 'now (not on master yet)' };
   // 1. Uncommitted edits: the working tree against the commit it sits on.
   if (atHead !== html) return { src: atHead, from: 'HEAD (uncommitted changes)', ...notShipped };
   const line = tryGit(['rev-list', '--parents', '-n', '1', 'HEAD']);

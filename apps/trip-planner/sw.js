@@ -33,7 +33,7 @@
  * feature rather than the page.
  */
 
-const CACHE_VERSION = '2.7.14';
+const CACHE_VERSION = '2.7.15';
 const PRECACHE = `trip-precache-${CACHE_VERSION}`;
 const RUNTIME = `trip-runtime-${CACHE_VERSION}`;
 
@@ -87,6 +87,12 @@ const OPTIONAL_URLS = [
   '../../sync-system/sync-immediate.js',
   '../../sync-system/tab-sync.js',
   '../../sync-system/storage-sync-robust.js',
+  // What those import: a module whose import cannot be fetched does not run
+  // (tests/static/sw-precache-imports.test.mjs).
+  '../../sync-system/sync-helpers.mjs',
+  '../../sync-system/cross-tab-channel.mjs',
+  '../../sync-system/firebase-emulator-flag.mjs',
+  '../../assets/js/account-security-core.mjs',
   '../../sync-system/app-sync-init.js',
   '../../sync-system/sync-debug.js',
   '../../sync-system/sync-loading-modal.js',
