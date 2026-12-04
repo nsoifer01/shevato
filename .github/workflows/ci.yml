@@ -102,7 +102,7 @@ jobs:
           cache: npm
       # One of the four standing npm dependency exceptions (ESLint and its
       # globals package); nothing else in this workflow installs anything.
-      - run: npm ci
+      - run: scripts/retry.sh npm ci
       - run: npm run lint
 
   # TWO HALVES (2026-10-17). One job was 414 s median and 649 s at worst over

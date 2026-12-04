@@ -502,9 +502,14 @@ every network call the workflows make:
   suite). `tests/browser/run.mjs` now kills such a launch and tries again, at
   most three launches, printing each failed one; a third failure is still
   INFRASTRUCTURE.
-- **Still red by design:** `tmdb-age` exits 3 whenever it triggers the
-  production rebuild that drops expired TMDB data; an FPL refusal the health
-  run cannot excuse (FPL ledger 56); a failure that outlasts its retries.
+- **`tmdb-age` no longer goes red for doing its job.** It used to fail every
+  run that triggered the production rebuild, so a working safeguard read as a
+  failure. A triggered rebuild is now a warning, and the run is red when the
+  hook is missing or fails, or when data was already expired 8 days ago (every
+  build drops it, so last week's rebuild never landed). `npm ci` goes through
+  `retry.sh` too.
+- **Still red by design:** an FPL refusal the health run cannot excuse (FPL
+  ledger 56), and a failure that outlasts its retries.
 
 Coverage can mark lines run that never ran (2026-11-10). Two unsharded runs
 read `apps/fpl-planner/js/engine/explain.js` at 99.13% and 98.25%: lines 742
