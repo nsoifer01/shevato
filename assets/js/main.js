@@ -55,6 +55,8 @@
   })();
   // The code step shared by the sign-in form and the delete-account dialog.
   const SECOND_FACTOR_REQUIRED = 'shevato/second-factor-required';
+  // Codes Firebase checked and refused (or could not read): the field is cleared.
+  const CODE_REFUSED = new Set(['auth/invalid-verification-code', 'auth/missing-verification-code']);
 
   /**
    * Fill a factor <select> from the authenticators Firebase named, and show it
@@ -873,7 +875,8 @@
         await this.handleSignUp(event.target);
       });
 
-      // A different email or password is a new sign-in: drop the code step.
+      // A different email or password is a new sign-in: drop the code step
+      // and the challenge firebase-config.js keeps for it.
       $(document).on('input.authui', '#signin-email, #signin-password', () => {
         if (this.state.secondFactorStep) this.resetSecondFactorStep();
       });
@@ -948,9 +951,12 @@
       }
       if (this.state.busy) return;
 
-      // Second run of a two-step sign-in: the password again, plus the code.
-      const secondFactor = this.state.secondFactorStep
-        ? { code: $('#signin-code').val(), factorUid: $('#signin-factor').val() || undefined }
+      // Whatever is in the code field goes with the submit. The challenge from
+      // the password step is kept in firebase-config.js, so this is one
+      // request; a code typed before the field was asked for is used too.
+      const typedCode = String($('#signin-code').val() || '');
+      const secondFactor = typedCode.trim()
+        ? { code: typedCode, factorUid: $('#signin-factor').val() || undefined }
         : {};
 
       try {
@@ -964,7 +970,9 @@
           this.showMessage('Enter the 6-digit code from your authenticator app.', 'info');
           return;
         }
-        console.error('Sign in error:', error && error.code ? error.code : 'error');
+        // A code that was checked and refused is cleared, with the reason
+        // shown; the challenge stays, so the next code is tried against it.
+        if (error && CODE_REFUSED.has(error.code)) $('#signin-code').val('').trigger('focus');
         this.showMessage(this.userMessage(error), 'error');
       } finally {
         this.setBusy(form, false);
@@ -973,15 +981,13 @@
 
     /**
      * Reveal the code field of a two-step sign-in. The email and password
-     * stay filled in: the next submit sends all of them again (see
-     * withSecondFactor in account-security-core.mjs).
+     * stay filled in, and a code already typed stays too.
      * @private
      */
     showSecondFactorStep(factors) {
       this.state.secondFactorStep = true;
       fillFactorSelect($('#signin-factor'), factors);
       $('.auth-form__second-factor').addClass('auth-form__second-factor--visible');
-      $('#signin-code').val('');
       setTimeout(() => { $('#signin-code').trigger('focus'); }, 0);
     }
 
@@ -991,6 +997,7 @@
      */
     resetSecondFactorStep() {
       this.state.secondFactorStep = false;
+      if (window.firebaseAuth && typeof window.firebaseAuth.cancelSignIn === 'function') window.firebaseAuth.cancelSignIn();
       $('.auth-form__second-factor').removeClass('auth-form__second-factor--visible');
       $('#signin-code').val('');
       fillFactorSelect($('#signin-factor'), []);

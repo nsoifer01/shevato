@@ -54,8 +54,9 @@ const mfaRequired = () => Promise.reject(Object.assign(new Error('Firebase: Erro
 function reset() {
   const f = sdkFakes();
   f.calls.length = 0;
-  f.mfa = MFA;
+  f.mfa = { ...MFA, failNext: [] };
   f.signIn = mfaRequired;
+  adapter.cancelSignIn();
 }
 
 async function settle(rounds = 6) {
@@ -90,6 +91,73 @@ test('sign-in: a wrong, short or foreign-factor code fails with a plain message'
       return true;
     }, JSON.stringify(second));
   }
+});
+
+// PR #710 ran the password again for every code (two requests a try), and
+// the dialog dropped a code typed before the field was asked for. Each test
+// below fails on that version: its call list has a second signIn.
+test('sign-in: password, then the code against the kept challenge - one request for the code, the password sent once', async () => {
+  reset();
+  await assert.rejects(adapter.signIn('a@example.test', 'pw'), { code: adapter.secondFactorRequiredCode });
+  const user = await adapter.signIn('a@example.test', 'pw', { code: '246810' });
+  assert.equal(user.uid, 'mfa-user');
+  assert.deepEqual(sdkFakes().calls, ['signIn:a@example.test', 'resolveSignIn:f1:246810']);
+});
+
+test('sign-in: a wrong code keeps the challenge; the retry is one request and succeeds', async () => {
+  reset();
+  await assert.rejects(adapter.signIn('a@example.test', 'pw'), { code: adapter.secondFactorRequiredCode });
+  await assert.rejects(adapter.signIn('a@example.test', 'pw', { code: '111111' }), (err) => {
+    assert.equal(err.code, 'auth/invalid-verification-code');
+    assert.match(err.message, /not correct/);
+    return true;
+  });
+  await adapter.signIn('a@example.test', 'pw', { code: '246810' });
+  assert.deepEqual(sdkFakes().calls, ['signIn:a@example.test', 'resolveSignIn:f1:111111', 'resolveSignIn:f1:246810']);
+});
+
+test('sign-in: pasted codes with spaces and leading zeroes reach Firebase as six digits', async () => {
+  reset();
+  sdkFakes().mfa.validCode = '012345';
+  await adapter.signIn('a@example.test', 'pw', { code: ' 012 345 ' });
+  assert.deepEqual(sdkFakes().calls, ['signIn:a@example.test', 'resolveSignIn:f1:012345']);
+});
+
+test('sign-in: Firebase throttling (auth/quota-exceeded) is a plain wait message, not retried, and a later code works', async () => {
+  reset();
+  sdkFakes().mfa.failNext = ['auth/quota-exceeded'];
+  await assert.rejects(adapter.signIn('a@example.test', 'pw', { code: '246810' }), (err) => {
+    assert.equal(err.code, 'auth/quota-exceeded');
+    assert.equal(err.message, 'Too many authentication attempts. Please wait a few minutes before trying again.');
+    return true;
+  });
+  assert.deepEqual(sdkFakes().calls, ['signIn:a@example.test', 'resolveSignIn:f1:246810'], 'no automatic retry');
+  await adapter.signIn('a@example.test', 'pw', { code: '246810' });
+  assert.equal(sdkFakes().calls.filter((c) => c.startsWith('signIn')).length, 1, 'recovery uses the same challenge');
+});
+
+test('sign-in: an expired challenge is started again once with the same, never-checked code', async () => {
+  reset();
+  await assert.rejects(adapter.signIn('a@example.test', 'pw'), { code: adapter.secondFactorRequiredCode });
+  sdkFakes().mfa.failNext = ['auth/invalid-multi-factor-session'];
+  await adapter.signIn('a@example.test', 'pw', { code: '246810' });
+  assert.deepEqual(sdkFakes().calls, ['signIn:a@example.test', 'resolveSignIn:f1:246810', 'signIn:a@example.test', 'resolveSignIn:f1:246810']);
+  // Production answers an unknown or stale pending credential with
+  // INVALID_PENDING_TOKEN, which the SDK calls auth/invalid-credential.
+  reset();
+  await assert.rejects(adapter.signIn('a@example.test', 'pw'), { code: adapter.secondFactorRequiredCode });
+  sdkFakes().mfa.failNext = ['auth/invalid-credential'];
+  assert.equal((await adapter.signIn('a@example.test', 'pw', { code: '246810' })).uid, 'mfa-user');
+  assert.equal(sdkFakes().calls.filter((c) => c.startsWith('signIn')).length, 2);
+});
+
+test('sign-in: a different password, or cancelSignIn, starts over from the password', async () => {
+  reset();
+  await assert.rejects(adapter.signIn('a@example.test', 'pw'), { code: adapter.secondFactorRequiredCode });
+  await assert.rejects(adapter.signIn('a@example.test', 'other'), { code: adapter.secondFactorRequiredCode });
+  adapter.cancelSignIn();
+  await adapter.signIn('a@example.test', 'other', { code: '246810' });
+  assert.deepEqual(sdkFakes().calls, ['signIn:a@example.test', 'signIn:a@example.test', 'signIn:a@example.test', 'resolveSignIn:f1:246810']);
 });
 
 test('sign-in: an account without two-step verification is unchanged', async () => {

@@ -138,7 +138,9 @@ const EXPECTED_CHECKS = {
   // stalled" check per root page and app page (arena excepted).
   // site 189 -> 253 (2026-11-28): rendered robots, canonical, h1 and main
   // content at 1280 and 390 px for 7 core pages, 8 apps and a show page.
-  'tests/browser/suites/site.mjs': 253,
+  // site 253 -> 258 (2026-12-04): the two-step sign-in code step (hidden
+  // until asked, focus, Enter, wrong code, paste, double click, early code).
+  'tests/browser/suites/site.mjs': 258,
   // 103 from master, plus the two Rising Shows highlight-badge checks added
   // in this branch.
   // +2 on 2026-10-03: the Rising Shows card sparkline checks (one-season

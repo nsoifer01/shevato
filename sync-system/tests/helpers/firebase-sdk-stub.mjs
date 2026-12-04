@@ -56,6 +56,12 @@ export function getMultiFactorResolver(_auth, error) {
     hints: fakes.mfa.factors.map((f) => ({ factorId: 'totp', ...f })),
     async resolveSignIn(assertion) {
       fakes.calls.push(`resolveSignIn:${assertion.enrollmentId}:${assertion.code}`);
+      // mfa.failNext: Firebase codes to answer with first, one per call
+      // (an expired challenge, the wrong-code throttle).
+      if (Array.isArray(fakes.mfa.failNext) && fakes.mfa.failNext.length) {
+        const code = fakes.mfa.failNext.shift();
+        throw Object.assign(new Error(`Firebase: Error (${code}).`), { code });
+      }
       if (assertion.code !== fakes.mfa.validCode) {
         const err = new Error('Firebase: Error (auth/invalid-verification-code).');
         err.code = 'auth/invalid-verification-code';

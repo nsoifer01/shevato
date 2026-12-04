@@ -452,7 +452,12 @@ export async function run({ base, cdpPort }) {
       'auth modal: submit button is disabled while a sign-in is in flight and re-enabled after',
       'auth modal: sign-up network failure shows human copy, not the SDK string',
       'auth modal: forgot-password network failure shows human copy and clears the previous banner',
-      'auth modal: field errors and the selected tab reset on close'])
+      'auth modal: field errors and the selected tab reset on close',
+      'two-step sign-in: the code field is hidden until Firebase asks for a code',
+      'two-step sign-in: the password step reveals the code field, focused, with an info message',
+      'two-step sign-in: Enter submits the typed code once; a wrong one is refused with the reason, the field cleared, the rest kept',
+      'two-step sign-in: a pasted code with a leading zero signs in on the first submit, and a double click sends it once',
+      'two-step sign-in: a code already in the field goes with the first submit'])
       R.push({ name: n, pass: true, skipped: true, detail: reason });
   } else {
     await clickSel(s, '#auth-signin-btn', { settle: 600 });
@@ -516,6 +521,66 @@ export async function run({ base, cdpPort }) {
       reopened.fieldErrors === 0 && reopened.activeTab === 'signin' && reopened.banner === '' && reopened.signinVisible,
       JSON.stringify(reopened));
     await pressKey(s, 'Escape', 'Escape', 27);
+
+    // Two-step sign-in, the dialog's side (firebase-config.js is covered by
+    // sync-system/tests/firebase-config-second-factor.test.mjs). MOCKED: a
+    // stub stands in for window.firebaseAuth.signIn with the adapter's
+    // contract (no code: SECOND_FACTOR_REQUIRED; 012345 right; else wrong),
+    // so this proves the form, not Firebase. On PR #710 the code field showed
+    // before it was asked for (a CSS reset won over display:none) and a code
+    // typed into it was dropped: the first five checks fail there.
+    await sleep(400);
+    await evaluate(s, `(()=>{ window.__realSignIn = window.firebaseAuth.signIn; window.__mfaCalls = [];
+      window.firebaseAuth.signIn = (email, pw, sf = {}) => { window.__mfaCalls.push(sf.code === undefined ? '-' : sf.code);
+        return new Promise((res, rej) => setTimeout(() => {
+          if (sf.code === undefined) return rej(Object.assign(new Error('Enter the 6-digit code from your authenticator app.'),
+            { code: 'shevato/second-factor-required', factors: [{ uid: 'f1', name: 'Authenticator app' }] }));
+          if (String(sf.code).replace(/\\s/g, '') === '012345') return res({ uid: 'stub' });
+          rej(Object.assign(new Error('That code is not correct. Check the newest code in your authenticator app and try again.'),
+            { code: 'auth/invalid-verification-code' }));
+        }, 400)); }; return 1 })()`);
+    const codeShown = `(()=>{ const c = document.getElementById('signin-code'); return !!c && c.getClientRects().length > 0; })()`;
+    await clickSel(s, '#auth-signin-btn', { settle: 600 });
+    t('two-step sign-in: the code field is hidden until Firebase asks for a code', (await evaluate(s, codeShown)) === false);
+    await typeInto(s, '#signin-email', 'someone@example.com');
+    await typeInto(s, '#signin-password', 'hunter22');
+    await clickSel(s, '#auth-signin-form button[type="submit"]', { settle: 100 });
+    await waitForExpr(s, codeShown, { timeout: 6000 });
+    await sleep(300);
+    const step = await evaluate(s, `({ focused: document.activeElement && document.activeElement.id, msg: ${msgExpr},
+      kind: document.getElementById('auth-message').className })`);
+    t('two-step sign-in: the password step reveals the code field, focused, with an info message',
+      step.focused === 'signin-code' && /6-digit code/.test(step.msg) && /info/.test(step.kind), JSON.stringify(step));
+    // A wrong code, submitted with Enter.
+    await typeInto(s, '#signin-code', '999999');
+    await pressKey(s, 'Enter', 'Enter', 13, 0, '\r');
+    await waitForExpr(s, `/not correct/.test(${msgExpr})`, { timeout: 6000 });
+    const wrong = await evaluate(s, `({ code: document.getElementById('signin-code').value, shown: ${codeShown},
+      email: document.getElementById('signin-email').value, pw: document.getElementById('signin-password').value.length,
+      kind: document.getElementById('auth-message').className, calls: window.__mfaCalls.slice() })`);
+    t('two-step sign-in: Enter submits the typed code once; a wrong one is refused with the reason, the field cleared, the rest kept',
+      JSON.stringify(wrong.calls) === '["-","999999"]' && wrong.code === '' && wrong.shown && wrong.email === 'someone@example.com'
+        && wrong.pw === 8 && /error/.test(wrong.kind), JSON.stringify(wrong));
+    // A pasted code with spaces and a leading zero, and a double click.
+    await evaluate(s, `(()=>{ const c = document.getElementById('signin-code'); c.focus(); return 1 })()`);
+    await s.send('Input.insertText', { text: ' 012 345' });
+    await evaluate(s, `(()=>{ const b = document.querySelector('#auth-signin-form button[type="submit"]'); b.click(); b.click(); return 1 })()`);
+    await waitForExpr(s, `!document.getElementById('auth-modal').classList.contains('auth-modal--visible')`, { timeout: 6000 });
+    const pasted = await evaluate(s, `window.__mfaCalls.slice()`);
+    t('two-step sign-in: a pasted code with a leading zero signs in on the first submit, and a double click sends it once',
+      JSON.stringify(pasted) === '["-","999999"," 012 345"]', JSON.stringify(pasted));
+    // A code that is already in the field when the form is sent (a password
+    // manager filling it) is used, not dropped.
+    await evaluate(s, `(()=>{ window.__mfaCalls.length = 0; return 1 })()`);
+    await clickSel(s, '#auth-signin-btn', { settle: 600 });
+    await typeInto(s, '#signin-email', 'someone@example.com');
+    await typeInto(s, '#signin-password', 'hunter22');
+    await evaluate(s, `(()=>{ document.getElementById('signin-code').value = '012345'; return 1 })()`);
+    await clickSel(s, '#auth-signin-form button[type="submit"]', { settle: 100 });
+    await waitForExpr(s, `!document.getElementById('auth-modal').classList.contains('auth-modal--visible')`, { timeout: 6000 });
+    t('two-step sign-in: a code already in the field goes with the first submit',
+      JSON.stringify(await evaluate(s, 'window.__mfaCalls.slice()')) === '["012345"]');
+    await evaluate(s, `(()=>{ window.firebaseAuth.signIn = window.__realSignIn; return 1 })()`);
   }
   await interceptNetwork(s, () => null);
 
