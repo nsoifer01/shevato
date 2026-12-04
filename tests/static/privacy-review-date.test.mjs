@@ -173,10 +173,17 @@ function tryGit(args) {
  * checkout, or no git at all), in which case the digest pair above is the only
  * guard.
  */
+// "Now" for a change that has not shipped is the real time, never a test
+// clock: CI's future-clock job moves `Date` a week ahead (shift-clock.mjs),
+// and a pull request that changes the policy does not ship next week because
+// of it. `performance.timeOrigin` is set by the runtime and the preload does
+// not touch it, so this reads the real clock under that job too.
+const realNow = () => Math.round(performance.timeOrigin + performance.now());
+
 function baseVersion() {
   const atHead = tryGit(['show', 'HEAD:privacy.html']);
   if (atHead === null) return null;
-  const notShipped = { shipsAt: Date.now(), shipsFrom: 'now (not on master yet)' };
+  const notShipped = { shipsAt: realNow(), shipsFrom: 'now (not on master yet)' };
   // 1. Uncommitted edits: the working tree against the commit it sits on.
   if (atHead !== html) return { src: atHead, from: 'HEAD (uncommitted changes)', ...notShipped };
   const line = tryGit(['rev-list', '--parents', '-n', '1', 'HEAD']);
