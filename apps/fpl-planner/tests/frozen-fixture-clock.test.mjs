@@ -62,3 +62,23 @@ test('no FPL test asks the lifecycle for a gameweek without saying when', () => 
   }
   assert.deepEqual(offenders, []);
 });
+
+// The weekly future-clock job moves the whole unit estate with this preload,
+// and a harness that runs an app in a vm context reads that context's own
+// Date. On 2026-12-04 the Trip Planner harness saw the real date while its
+// test computed times on the shifted one: two failures no real run can have.
+test('the shifted clock reaches vm contexts, unless the sandbox brings its own Date', async () => {
+  const probe = [
+    "const vm = require('node:vm');",
+    "const out = { main: Date.now(), ctx: vm.runInContext('Date.now()', vm.createContext({})),",
+    "  bare: vm.runInContext('new Date().getTime()', vm.createContext()),",
+    "  own: vm.runInContext('Date.now()', vm.createContext({ Date: { now: () => 7 } })) };",
+    'console.log(JSON.stringify(out));',
+  ].join('\n');
+  const out = await new Promise((resolve, reject) => execFile(process.execPath, ['--import', join(HERE, 'helpers', 'shift-clock.mjs'), '-e', probe], {
+    env: { ...process.env, FAKE_NOW: '2030-01-01T00:00:00Z', NODE_OPTIONS: '', NODE_TEST_CONTEXT: undefined },
+  }, (err, stdout) => (err ? reject(err) : resolve(JSON.parse(stdout)))));
+  const target = Date.parse('2030-01-01T00:00:00Z');
+  for (const key of ['main', 'ctx', 'bare']) assert.ok(Math.abs(out[key] - target) < 60e3, `${key}: ${new Date(out[key]).toISOString()}`);
+  assert.equal(out.own, 7);
+});

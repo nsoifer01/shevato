@@ -199,6 +199,37 @@ test('live mode reads status, headers and directives as served, and names each f
   assert.ok(errors.some((e) => /partials\/header\.html: expected 200 with X-Robots-Tag noindex/.test(e)), errors.join('\n'));
 });
 
+test('live mode asks again after a dropped connection or a 5xx, and reports one that lasts', async () => {
+  const pages = {
+    '/robots.txt': [200, `Sitemap: ${SITE}/sitemap.xml`],
+    '/sitemap.xml': [200, '<sitemapindex></sitemapindex>'],
+    '/partials/header.html': [200, '', { 'x-robots-tag': 'noindex' }],
+    '/home.html': [301, '', { location: '/home' }],
+    '/': [301, '', { location: '/home' }],
+    '/apps/rising-seasons/': [301, '', { location: '/apps/rising-shows/' }],
+  };
+  for (const p of ['/home', '/apps', '/work', '/about', '/contact', '/privacy', '/moadon-alef']) pages[p] = [200, page(p)];
+  const seen = {};
+  const flaky = (failures) => async (url) => {
+    const path = new URL(url).pathname;
+    seen[path] = (seen[path] || 0) + 1;
+    if (path === '/about' && seen[path] <= failures) {
+      if (seen[path] === 1) throw new TypeError('fetch failed');
+      return { status: 503, text: async () => '', headers: { get: () => null } };
+    }
+    const [status, body, headers = {}] = pages[path] || [404, ''];
+    return { status, text: async () => body, headers: { get: (k) => headers[k.toLowerCase()] ?? null } };
+  };
+  const waits = [];
+  const sleep = async (ms) => { waits.push(ms); };
+  assert.deepEqual((await checkLive(SITE, { fetchImpl: flaky(2), sleep })).errors, []);
+  assert.deepEqual(waits, [5000, 15000]);
+  for (const k of Object.keys(seen)) delete seen[k];
+  const { errors } = await checkLive(SITE, { fetchImpl: flaky(9), sleep: async () => {} });
+  assert.ok(errors.some((e) => /^\/about: .*503/.test(e)), errors.join('\n'));
+  assert.equal(seen['/about'], 4, 'one attempt plus one per delay');
+});
+
 test('the real netlify.toml keeps the /partials/* noindex header', () => {
   const toml = readFileSync(new URL('../../netlify.toml', import.meta.url), 'utf8');
   assert.match(toml, /for = "\/partials\/\*"\s*\n\s*\[headers\.values\]\s*\n\s*X-Robots-Tag = "noindex"/);

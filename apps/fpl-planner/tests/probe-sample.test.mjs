@@ -92,7 +92,7 @@ const base = () => ({ routes: { 'bootstrap-static': { body: BOOTSTRAP }, fixture
 function runCli(dir, name, cfg, args, { gapMs = '0', pollMs = '0', clockStepMs = '0' } = {}) {
   const file = join(dir, `${name}.json`);
   writeFileSync(file, JSON.stringify(cfg));
-  const env = { ...process.env, FAKE_FPL: file, FPL_PROBE_UPDATE_POLL_MS: pollMs, CLOCK_STEP_MS: clockStepMs };
+  const env = { ...process.env, FAKE_FPL: file, FPL_PROBE_UPDATE_POLL_MS: pollMs, FPL_PROBE_TRANSIENT_RETRY_MS: '0', CLOCK_STEP_MS: clockStepMs };
   if (gapMs === null) delete env.FPL_PROBE_REQUEST_GAP_MS; else env.FPL_PROBE_REQUEST_GAP_MS = gapMs;
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['--import', PRELOAD, PROBE, '--direct', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -329,7 +329,9 @@ test("FPL's update after a deadline is waited out inside its window, and only th
       assert.ok(!isOk(r.out), name);
       assert.match(r.out, new RegExp(`\\[UPSTREAM\\] the proxy serves entry ${OWNER}: saw entry/${OWNER}`), name);
       assert.doesNotMatch(r.out, /^update /m, `${name} waited for nothing`);
-      assert.equal(ownerReads(r), 4, `${name}: each read asked once`);
+      // A 503 outside the window is a blip until it has failed three times
+      // (TRANSIENT_RETRY_DELAYS_MS); a refusal is never asked again.
+      assert.equal(ownerReads(r), name === 'refused' ? 4 : 4 * 3, `${name}: each read asked ${name === 'refused' ? 'once' : 'three times'}`);
     }
     assert.match(runs.refused.out, /HTTP 403/);
   } finally {
@@ -453,6 +455,24 @@ test('a page past the end of the standings is drawn again below it, boundedly, a
   }
 });
 
+test('one dropped connection, timeout or 5xx outside the update window is asked again, and the run passes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fpl-sample-blip-'));
+  try {
+    const blip = (fail) => ({ ...base(), routes: { 'bootstrap-static': { body: BOOTSTRAP, failFirst: 1, ...fail }, fixtures: { body: FIXTURES } } });
+    const runs = {
+      server: await runCli(dir, 'server', blip({ failStatus: 502, failBody: '<html>502 Bad Gateway</html>' }), ['--now', FETCHED_AT, '--entry', 'none']),
+      twice: await runCli(dir, 'twice', { ...base(), routes: { 'bootstrap-static': { body: BOOTSTRAP, failFirst: 2, failStatus: 503, failBody: 'down' }, fixtures: { body: FIXTURES } } }, ['--now', FETCHED_AT, '--entry', 'none']),
+    };
+    for (const [name, r] of Object.entries(runs)) {
+      assert.equal(r.code, 0, `${name}: ${r.out}`);
+      assert.match(r.out, /transient: bootstrap-static: HTTP 50\d; asked again/, name);
+    }
+    assert.equal(runs.twice.calls.filter((c) => /bootstrap-static/.test(c.url)).length, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('an empty page that says more follow, a page with no results and a refused page stay UPSTREAM failures, never redrawn', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'fpl-sample-bad-page-'));
   try {
@@ -467,7 +487,7 @@ test('an empty page that says more follow, a page with no results and a refused 
     for (const [name, r] of Object.entries(runs)) {
       assert.equal(r.code, 2, `${name}: ${r.out}`);
       assert.ok(!isOk(r.out), name);
-      assert.equal(pagesOf(r).length, 3, `${name}: each page read once, none drawn again`);
+      assert.equal(pagesOf(r).length, name === 'down' ? 3 * 3 : 3, `${name}: each page read ${name === 'down' ? 'three times, a 503 being a blip until then' : 'once'}, none drawn again`);
       assert.doesNotMatch(r.out, /past the end/, name);
       assert.equal(failed(r.out).filter((l) => /\[UPSTREAM\] the overall league's standings page \d+ is served/.test(l)).length, 3, `${name}: ${r.out}`);
     }

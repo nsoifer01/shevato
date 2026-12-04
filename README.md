@@ -481,7 +481,10 @@ Fixing the product bug is a separate change from the test that documents it.
     real-catalogue tests run; `dot` output plus a summary on every run that
     states the totals and names every skipped test), `test-budgets` (the FPL
     Planner's CPU budget files, alone on a runner so they measure the planner
-    and not their neighbours, part of the same `test` verdict), the
+    and not their neighbours, part of the same `test` verdict),
+    `future-clock-shard` (the same estate on a clock eight days ahead, through
+    `apps/fpl-planner/tests/helpers/shift-clock.mjs`, also part of the `test`
+    verdict, so a clock-dependent test fails on its own pull request), the
     `browser-shard` matrix (eight shards) with its `browser` verdict, and the
     `rules-shard` pair with its `rules` verdict (the Arena rules suite and the
     multi-client e2e against the emulators, split across two machines and
@@ -498,6 +501,12 @@ Fixing the product bug is a separate change from the test that documents it.
     FPL tests that need the real season archive (`fpl-archive`: fetched there
     weekly, never on the pull-request path, and the job fails if any of them
     still skips).
+  - A workflow command that reaches a service we do not control (curl, git
+    fetch/push, release uploads, browser and emulator downloads) runs through
+    `scripts/retry.sh` (four attempts, 10/20/30 s apart), and the Node scripts
+    those jobs run retry a dropped connection, timeout or 5xx the same bounded
+    way, so one network blip is not a red run; a failure that lasts still is
+    (`tests/static/ci-network-retry.test.mjs`).
   - Every job runs on a pinned image (`ubuntu-24.04`), never `ubuntu-latest`,
     so an image migration is its own pull request
     (`tests/static/ci-workflow.test.mjs`).

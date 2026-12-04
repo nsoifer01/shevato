@@ -451,7 +451,7 @@ logs (PR #656). What they were:
 | --- | --- | --- | --- |
 | Superseded by a newer push, or cancelled before any work | 8 | `cancel-in-progress` doing its job | not a defect |
 | Real defect on its own pull request | 9 | the gate working (browser, Rising Shows, FPL budgets, privacy date) | not a defect |
-| FPL health probe, proxy served a stale copy | 9 | 11-05 (2 runs), 11-06, 11-09: partial 403s from FPL's edge, in the stored reports. 10-17 (2 runs): one 403 (#616). 10-14 (3 runs): cause never recorded | partial refusals excused once, with proof; not yet seen in production |
+| FPL health probe, proxy served a stale copy | 9 | 11-05 (2 runs), 11-06, 11-09: partial 403s from FPL's edge, in the stored reports. 10-17 (2 runs): one 403 (#616). 10-14 (3 runs): cause never recorded | partial refusals excused once, with proof. Seen again 12-04 (#708) in a run whose other reads were all cache hits, so no proof counted; FPL's own 200 to the run's direct request is proof too since (FPL ledger 56) |
 | Arena emulator e2e | 8 | the multiplayer e2e, removed 2026-10-17 | gone, none since |
 | Refresh blocked by a red required check | 5 | 2 from the 09-13 browser flake, 3 from the real-clock fixture | clock guard below covers the 3 |
 | Coverage job | 4 | budgets compared under instrumentation, one line-coverage floor | fixed 2026-09-14; floor passed the next week |
@@ -463,6 +463,53 @@ logs (PR #656). What they were:
 | Refresh: merge conflict, 6-hour cap on a full rebuild | 2 | one of each, neither repeated | not recurring |
 | A fixture read against the real clock | 1 | FPL ledger row 45 | fixed; `future-clock` below |
 | Gym Tracker unit race | 1 | fixed in 6a00ece1 | none since |
+
+Since then (2026-12-04): the weekly `scheduled` run of 11-30 failed twice over,
+both from changes of the days before. `cross-browser` still ran
+`fetch-data.js` itself, without `RS_DATA_TOKEN`, so it could not read the
+private data release (2026-11-29); every dataset step now goes through
+`.github/actions/rising-shows-dataset`, enforced by
+`ci-rising-shows-dataset.test.mjs`. And three `future-clock` legs failed the
+TMDB refresh tests of 11-28, whose child process pins `Date.now` in a preload
+that the job's `NODE_OPTIONS` clock shift replaced; a child that sets its own
+clock clears `NODE_OPTIONS`, as `frozen-fixture-clock.test.mjs` already did.
+
+The sweep after it (2026-12-04) ran every future-clock leg locally and read
+every network call the workflows make:
+
+- **Two Trip Planner tests would have failed the next weekly run** (+8 days).
+  Not an app bug: the harness runs the app in a `node:vm` context, whose own
+  `Date` stayed on the real clock while the test computed times on the
+  shifted one, a split no real run has. `shift-clock.mjs` now hands every vm
+  context the shifted `Date`. And the weekly job only
+  ever found clock bugs after they merged (FPL ledger 45, 11-30, this), so
+  `ci.yml` `future-clock-shard` runs the estate eight days ahead on every
+  pull request, inside the required `test` verdict.
+- **One network blip was a red run in all of these places.** The refresh workflow's
+  IMDb downloads, `git fetch`/`git push`, release uploads and pull-request
+  creation; Playwright's browser download; the rules job's firebase-tools and
+  emulator-jar download on a cache miss; `seo-live`; `tmdb-age`; the season
+  archive download; the FPL health monitor's GitHub API calls; the GitHub FPL
+  probe; and the bot PR autopilot on a dropped connection, a 429 or a body cut
+  mid-read (its 5xx retry, #664, came after the 11-12 failure). Each now
+  retries a bounded number of times, and a failure that lasts is still red.
+  The release upload of the immutable copy gained `--clobber` (its name
+  carries the run's id, so a retry can only replace its own upload), and the
+  pull request is opened through a check for an open one first, so a retry
+  never opens two.
+- **A Chrome that never opened its DevTools port** failed browser shard 5 on
+  this very pull request (52 s in, "still running" after 30 s, before any
+  suite). `tests/browser/run.mjs` now kills such a launch and tries again, at
+  most three launches, printing each failed one; a third failure is still
+  INFRASTRUCTURE.
+- **`tmdb-age` no longer goes red for doing its job.** It used to fail every
+  run that triggered the production rebuild, so a working safeguard read as a
+  failure. A triggered rebuild is now a warning, and the run is red when the
+  hook is missing or fails, or when data was already expired 8 days ago (every
+  build drops it, so last week's rebuild never landed). `npm ci` goes through
+  `retry.sh` too.
+- **Still red by design:** an FPL refusal the health run cannot excuse (FPL
+  ledger 56), and a failure that outlasts its retries.
 
 Coverage can mark lines run that never ran (2026-11-10). Two unsharded runs
 read `apps/fpl-planner/js/engine/explain.js` at 99.13% and 98.25%: lines 742
@@ -485,8 +532,9 @@ What a future session should keep:
   grew for weeks before any run noticed. `mutation-check.test` fails on the pull
   request that adds too much.
 - **`future-clock` in `scheduled.yml` runs the estate at +8, +35 and +180 days and
-  in both extreme zones**, so a test frozen against the real clock fails there
-  first. Ten date and zone combinations were run on GitHub on 2026-11-09 (7,528
+  in both extreme zones**, so a test frozen against the real clock fails there;
+  since 2026-12-04 every pull request runs the +8 day leg too
+  (`future-clock-shard`). Ten date and zone combinations were run on GitHub on 2026-11-09 (7,528
   tests each, no failures).
 - Browser suites have not gone red on a no-code pull request since 2026-09-17.
 
