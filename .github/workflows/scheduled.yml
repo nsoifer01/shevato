@@ -139,11 +139,13 @@ jobs:
         run: npx playwright install --with-deps firefox webkit
       # The smoke asserts no first-party request 404s, and the Rising Shows
       # finder fetches its index at boot: a missing build prerequisite, not the
-      # engine breakage this job exists to catch.
-      - name: Prepare the Rising Shows dataset
-        run: |
-          npm run fetch:rising-shows-data
-          npm run build:rising-shows:split
+      # engine breakage this job exists to catch. Through the one action: the
+      # data is on a private release that only RS_DATA_TOKEN can read.
+      - name: Rising Shows dataset
+        uses: ./.github/actions/rising-shows-dataset
+        with:
+          data-token: ${{ secrets.RS_DATA_TOKEN }}
+          data-repo: ${{ vars.RS_DATA_REPO }}
       # CROSS_BROWSER_REQUIRE=1 turns the harness's launch-failure SKIP into a
       # failure: without it this job once went green having tested one engine.
       - name: Run cross-browser smoke suite

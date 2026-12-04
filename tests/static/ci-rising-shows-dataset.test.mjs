@@ -27,7 +27,7 @@
 // extracted from the workflow, driven against canned trees with a stubbed npm.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, chmodSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, mkdtempSync, mkdirSync, chmodSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -138,6 +138,22 @@ test('every job that needs the real catalogue prepares it through the one action
   }
   assert.doesNotMatch(read(WORKFLOW), /actions\/cache\/(restore|save)@[^\n]*\n[\s\S]{0,400}rising-shows-dataset-/,
     'no job may carry its own copy of the dataset cache steps');
+});
+
+test('no workflow fetches the dataset except through the action, with the private-release token', () => {
+  // The data has been on a private release since 2026-11-29, which only
+  // RS_DATA_TOKEN can read. The weekly cross-browser job still ran
+  // fetch-data.js itself, without the token, and failed on 2026-11-30.
+  const dir = '.github/workflows';
+  for (const file of readdirSync(join(REPO_ROOT, dir)).filter((f) => /\.ya?ml$/.test(f))) {
+    const yaml = read(`${dir}/${file}`);
+    assert.doesNotMatch(yaml, /^\s*(-\s+)?(run:\s*)?(npm run fetch:rising-shows-data|node \S*fetch-data\.js)/m,
+      `${file} fetches the dataset outside .github/actions/rising-shows-dataset`);
+    for (const m of yaml.matchAll(/uses: \.\/\.github\/actions\/rising-shows-dataset\s*\n((?:\s+.*\n){0,4})/g)) {
+      assert.match(m[1], /data-token: \$\{\{ secrets\.RS_DATA_TOKEN \}\}/, `${file}: the dataset action needs data-token`);
+      assert.match(m[1], /data-repo: \$\{\{ vars\.RS_DATA_REPO \}\}/, `${file}: the dataset action needs data-repo`);
+    }
+  }
 });
 
 test('master keeps the entry warm, because pushes no longer run the shards', () => {
