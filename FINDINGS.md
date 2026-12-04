@@ -497,6 +497,11 @@ every network call the workflows make:
   carries the run's id, so a retry can only replace its own upload), and the
   pull request is opened through a check for an open one first, so a retry
   never opens two.
+- **A Chrome that never opened its DevTools port** failed browser shard 5 on
+  this very pull request (52 s in, "still running" after 30 s, before any
+  suite). `tests/browser/run.mjs` now kills such a launch and tries again, at
+  most three launches, printing each failed one; a third failure is still
+  INFRASTRUCTURE.
 - **Still red by design:** `tmdb-age` exits 3 whenever it triggers the
   production rebuild that drops expired TMDB data; an FPL refusal the health
   run cannot excuse (FPL ledger 56); a failure that outlasts its retries.
