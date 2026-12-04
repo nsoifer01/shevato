@@ -197,6 +197,8 @@ async function readPayload(name, fetchImpl, responses) {
 // When the proxy fails, ask FPL directly so the report says WHICH side broke.
 // One request, only on a failure, with its status and how long it took: a
 // timeout and a fast 503 are different incidents. The body is never read.
+// `answered` (a 2xx) is also the proof that FPL is answering this run, for a
+// refusal the probe may excuse (probe.mjs refusedWhileFplAnswered).
 async function diagnoseUpstream(fetchImpl) {
   // Elapsed time on the monotonic clock: the wall clock can be stepped mid-run.
   const started = performance.now();
@@ -217,9 +219,9 @@ async function diagnoseUpstream(fetchImpl) {
       const body = scrubUpstreamText((await res.text().catch(() => '')).replace(/\s+/g, ' ').trim()).slice(0, 200);
       answer += `${edge ? `, served by ${edge}` : ''}${body ? `, saying "${body}"` : ''}`;
     }
-    return answer;
+    return { text: answer, answered: res.ok };
   } catch (err) {
-    return `FPL itself is unreachable after ${Math.round(performance.now() - started)} ms (${err.message})`;
+    return { text: `FPL itself is unreachable after ${Math.round(performance.now() - started)} ms (${err.message})`, answered: false };
   }
 }
 
@@ -281,15 +283,24 @@ export async function probeProduction({ fetchImpl: rawFetch = fetch, now = new D
       readPayload('fixtures', fetchImpl, responses),
     ]);
   } catch (err) {
-    return { checks: [failure('the proxy serves the FPL payloads', `${err.message}; ${await diagnoseUpstream(rawFetch)}`, 'HTTP 200')], reading: null, lines: transientLines(transient), transient };
+    return { checks: [failure('the proxy serves the FPL payloads', `${err.message}; ${(await diagnoseUpstream(rawFetch)).text}`, 'HTTP 200')], reading: null, lines: transientLines(transient), transient };
   }
   const shape = payloadShapeFailures(bootstrap, fixtures);
   if (shape.length) return { checks: [failure('the payloads have the shape the app reads', shape.join('; '), 'bootstrap and fixtures arrays')], reading: null, lines: transientLines(transient), transient };
   const entry = entryRead ? await entryRead : null;
+  // A STALE answer means the proxy's own call to FPL just failed, and why is
+  // written only to the fpl function's log, which nothing on this plan can
+  // read back (the 14 October 06:41 failure stayed unexplained for that
+  // reason). So FPL is asked once, now, and the answer joins the failed check
+  // and the report, and a 2xx is the proof a refused read may be excused on.
+  // Asked before the checks are judged, every read being in by now. A healthy
+  // run asks FPL nothing.
+  const stale = Object.keys(responses).filter((name) => responses[name].get('x-fpl-stale') === 'true');
+  const diagnosis = stale.length ? await diagnoseUpstream(rawFetch) : null;
   const result = await runProbe({
     // The real entry's squad state is checked; his plan is the GitHub
     // workflow's (see planEntry in scripts/lib/probe.mjs).
-    bootstrap, fixtures, fetchedAt: now, now, source: 'proxy', responses, prev, entry, planEntry: false, allowRefusalWaiver,
+    bootstrap, fixtures, fetchedAt: now, now, source: 'proxy', responses, prev, entry, planEntry: false, allowRefusalWaiver, fplAnswered: !!(diagnosis && diagnosis.answered),
     // What a first-time visitor's browser fetches (js/data/opening-baseline.js).
     loadShipped: async () => {
       const res = await fetchImpl(`${SITE}/apps/fpl-planner/data/opening-baseline.json`, { headers: { Accept: 'application/json' } });
@@ -297,18 +308,11 @@ export async function probeProduction({ fetchImpl: rawFetch = fetch, now = new D
       return res.json();
     },
   });
-  // A STALE answer means the proxy's own call to FPL just failed, and why is
-  // written only to the fpl function's log, which nothing on this plan can
-  // read back (the 14 October 06:41 failure stayed unexplained for that
-  // reason). So FPL is asked once, now, and the answer joins the failed check
-  // and the report. A healthy run asks FPL nothing.
-  const stale = Object.keys(responses).filter((name) => responses[name].get('x-fpl-stale') === 'true');
-  if (stale.length) {
-    const diagnosis = await diagnoseUpstream(rawFetch);
+  if (diagnosis) {
     for (const c of result.checks) {
-      if (c.ok === false && stale.some((name) => c.name === `the proxy serves ${name} fresh and uncached by browsers`)) c.saw = `${c.saw}; ${diagnosis}`;
+      if (c.ok === false && stale.some((name) => c.name === `the proxy serves ${name} fresh and uncached by browsers`)) c.saw = `${c.saw}; ${diagnosis.text}`;
     }
-    result.lines.push('', `upstream        ${diagnosis} (asked directly after the proxy served ${stale.join(' and ')} stale)`);
+    result.lines.push('', `upstream        ${diagnosis.text} (asked directly after the proxy served ${stale.join(' and ')} stale)`);
   }
   result.lines.push(...transientLines(transient));
   // Handed back for the archive check below, which needs the deadlines.

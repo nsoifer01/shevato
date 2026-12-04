@@ -309,11 +309,25 @@ export function checkDist(distDir, ctx, { netlifyToml, today = new Date().toISOS
  * actually serves them, for one page of every category plus known redirects.
  * `fetchImpl` is injectable for tests.
  */
-export async function checkLive(origin, { fetchImpl = fetch, sample = {} } = {}) {
+// A dropped connection, a timeout or a 5xx is asked again after each of these
+// waits before it counts: the weekly seo-live job was red on one blip of
+// about 40 requests, which said nothing about the indexing policy.
+export const LIVE_RETRY_DELAYS_MS = [5000, 15000, 30000];
+export const LIVE_TIMEOUT_MS = 30000;
+
+export async function checkLive(origin, { fetchImpl = fetch, sample = {}, retryDelaysMs = LIVE_RETRY_DELAYS_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const errors = [];
-  const get = async (path, opts = {}) => {
-    const res = await fetchImpl(new URL(path, origin), { redirect: 'manual', ...opts });
+  const once = async (path, opts) => {
+    const res = await fetchImpl(new URL(path, origin), { redirect: 'manual', signal: AbortSignal.timeout(LIVE_TIMEOUT_MS), ...opts });
     return { status: res.status, location: res.headers.get('location'), xrobots: res.headers.get('x-robots-tag') || '', body: opts.method === 'HEAD' ? '' : await res.text() };
+  };
+  const get = async (path, opts = {}) => {
+    for (const delay of [...retryDelaysMs, null]) {
+      let out;
+      try { out = await once(path, opts); } catch (err) { if (delay === null) throw err; }
+      if (out && (out.status < 500 || delay === null)) return out;
+      await sleep(delay);
+    }
   };
   const robots = await get('/robots.txt');
   if (robots.status !== 200 || !/Sitemap:\s*https:\/\/shevato\.com\/sitemap\.xml/i.test(robots.body)) errors.push(`/robots.txt: ${robots.status}, or no Sitemap line`);
@@ -386,4 +400,6 @@ async function cli() {
   process.exit(errors.length ? 1 : 0);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] || '').href) cli();
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
+  cli().catch((err) => { console.error(`[seo-gate] ${err && err.stack ? err.stack : err}`); process.exit(1); });
+}

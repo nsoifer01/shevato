@@ -21,6 +21,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fetchWithRetry } from './lib/archive.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DATA_DIR = path.join(HERE, '..', '.data');
@@ -105,6 +106,26 @@ async function exists(file) {
   }
 }
 
+// One GET through the archive's retrying fetch (four attempts; dropped
+// connections, timeouts and 408/429/5xx are retried): one blip of
+// raw.githubusercontent.com used to fail the weekly fpl-archive-tests job.
+// Returns { status, body }: `body` a Buffer for a 2xx, null for an HTTP
+// failure (a 4xx at once, a 5xx once retries are spent). Throws only when no
+// attempt got an answer at all.
+export async function download(url, { fetchImpl = fetch, sleep } = {}) {
+  try {
+    const { res, body } = await fetchWithRetry(url, {
+      init: { headers: { 'user-agent': 'shevato-fpl-planner/1.0' } },
+      read: async (r) => Buffer.from(await r.arrayBuffer()),
+      fetchImpl, ...(sleep ? { sleep } : {}),
+    });
+    return { status: res.status, body };
+  } catch (err) {
+    if (err.status) return { status: err.status, body: null };
+    throw err;
+  }
+}
+
 export async function fetchSeason(season, { force = false } = {}) {
   const target = seasonPath(season);
   if (!force && (await exists(target))) {
@@ -115,7 +136,7 @@ export async function fetchSeason(season, { force = false } = {}) {
   const url = seasonUrl(season);
   let res;
   try {
-    res = await fetch(url, { headers: { 'user-agent': 'shevato-fpl-planner/1.0' } });
+    res = await download(url);
   } catch (err) {
     throw new Error(
       `Could not reach ${url}\n${err.message}\n\n`
@@ -123,7 +144,7 @@ export async function fetchSeason(season, { force = false } = {}) {
       + '  node apps/fpl-planner/scripts/fetch-history.mjs',
     );
   }
-  if (!res.ok) {
+  if (res.status < 200 || res.status >= 300) {
     throw new Error(
       `Download failed for season ${season}: HTTP ${res.status} from ${url}\n\n`
       + 'That season may not exist in the archive yet. Pick seasons explicitly:\n'
@@ -131,7 +152,7 @@ export async function fetchSeason(season, { force = false } = {}) {
     );
   }
 
-  const body = Buffer.from(await res.arrayBuffer());
+  const body = res.body;
   if (body.length < MIN_PLAUSIBLE_BYTES) {
     throw new Error(
       `Download for season ${season} was only ${body.length} bytes, which is not a season of data.\n`
@@ -164,7 +185,7 @@ export async function fetchIdentity(season, { force = false } = {}) {
   const url = identityUrl(season);
   let res;
   try {
-    res = await fetch(url, { headers: { 'user-agent': 'shevato-fpl-planner/1.0' } });
+    res = await download(url);
   } catch (err) {
     throw new Error(
       `Could not reach ${url}\n${err.message}\n\n`
@@ -172,7 +193,7 @@ export async function fetchIdentity(season, { force = false } = {}) {
       + '  node apps/fpl-planner/scripts/fetch-history.mjs',
     );
   }
-  if (!res.ok) {
+  if (res.status < 200 || res.status >= 300) {
     throw new Error(
       `Identity download failed for season ${season}: HTTP ${res.status} from ${url}\n\n`
       + 'Without players_raw.csv there is no permanent `code` for this season, and a cross-season\n'
@@ -180,7 +201,7 @@ export async function fetchIdentity(season, { force = false } = {}) {
     );
   }
 
-  const body = Buffer.from(await res.arrayBuffer());
+  const body = res.body;
   if (body.length < MIN_PLAUSIBLE_IDENTITY_BYTES) {
     throw new Error(
       `The identity table for ${season} was only ${body.length} bytes, which is not a squad list.\n`

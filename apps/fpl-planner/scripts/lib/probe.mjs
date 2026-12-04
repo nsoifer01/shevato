@@ -243,14 +243,19 @@ export function entryVerdictChecks(e, rules) {
 // runScheduledProbe), so a refusal that lasts is an incident. A real block is
 // red at once: nothing in the run was fetched fresh, so there is no proof FPL
 // was answering. A `miss` the CDN replayed (an Age header) proves nothing about
-// now, so it does not count.
+// now, so it does not count. The run's own direct request to FPL answering 2xx
+// (`fplAnswered`, fpl-health-run.mjs) is the same proof: on 2026-12-04 at 00:41
+// one node refused three reads in under three seconds, every other read was a
+// fresh cache HIT, so no miss proved anything, and FPL answered the direct
+// request 200 in 64 ms (#708).
 export const FPL_REFUSAL_CAUSES = ['refused', 'backoff'];
-export function refusedWhileFplAnswered(headers, responses) {
+export function refusedWhileFplAnswered(headers, responses, { fplAnswered = false } = {}) {
   if (headers.get('x-fpl-stale') !== 'true' || !FPL_REFUSAL_CAUSES.includes(headers.get('x-fpl-upstream'))) return false;
+  if (fplAnswered) return true;
   return Object.values(responses).some((r) => r.get('x-fpl-cache') === 'miss' && r.get('x-fpl-stale') !== 'true' && !(Number(r.get('age')) > 0));
 }
 
-export async function runProbe({ bootstrap, fixtures, fetchedAt, now = null, source, responses = {}, prev = null, loadShipped, entry = null, planEntry = true, allowRefusalWaiver = false }) {
+export async function runProbe({ bootstrap, fixtures, fetchedAt, now = null, source, responses = {}, prev = null, loadShipped, entry = null, planEntry = true, allowRefusalWaiver = false, fplAnswered = false }) {
   const { first, gameState, resolution } = await resolveProbeWorld({ bootstrap, fixtures, fetchedAt, loadShipped });
   const rules = gameState.rules;
 
@@ -542,7 +547,7 @@ export async function runProbe({ bootstrap, fixtures, fetchedAt, now = null, sou
   if (source === 'proxy') {
     const currentEvent = (bootstrap.events.find((e) => e.is_current) || {}).id;
     for (const [name, h] of Object.entries(responses)) {
-      const waive = allowRefusalWaiver && refusedWhileFplAnswered(h, responses);
+      const waive = allowRefusalWaiver && refusedWhileFplAnswered(h, responses, { fplAnswered });
       if (waive) waived.push(name);
       const age = Number(h.get('x-fpl-age-seconds')) + (Number(h.get('age')) || 0);
       const cc = String(h.get('cache-control') || '');

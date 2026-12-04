@@ -61,18 +61,54 @@ test('the live check: inside the limit 0, at 157 days 3 (rebuild), unreadable 1'
   assert.equal((await check('https://shevato.com', { fetchImpl: served(200, age(null)) })).code, 0, 'no TMDB data served');
   assert.equal((await check('https://shevato.com', { fetchImpl: served(404, '') })).code, 1);
   assert.equal((await check('https://shevato.com', { fetchImpl: served(200, 'not json') })).code, 1);
-  assert.equal((await check('https://shevato.com', { fetchImpl: async () => { throw new Error('ENOTFOUND'); } })).code, 1);
+  assert.equal((await check('https://shevato.com', { fetchImpl: async () => { throw new Error('ENOTFOUND'); }, sleep: async () => {} })).code, 1);
 });
 
+test('the production check asks again after a dropped connection or a 5xx, and fails one that lasts', async () => {
+  const body = JSON.stringify({ checkedAt: '2026-11-01T00:00:00Z', oldestFetchedAt: '2026-10-01T00:00:00Z' });
+  let calls = 0;
+  const waits = [];
+  const blips = async () => {
+    calls++;
+    if (calls === 1) throw new TypeError('fetch failed');
+    if (calls === 2) return { status: 502, text: async () => '' };
+    return { status: 200, text: async () => body };
+  };
+  const ok = await check('https://shevato.com', { fetchImpl: blips, nowMs: Date.parse('2026-11-02T00:00:00Z'), sleep: async (ms) => { waits.push(ms); } });
+  assert.equal(ok.code, 0, ok.message);
+  assert.deepEqual(waits, [5000, 15000]);
+  calls = 0;
+  const down = await check('https://shevato.com', { fetchImpl: async () => { calls++; return { status: 503, text: async () => '' }; }, sleep: async () => {} });
+  assert.equal(down.code, 1);
+  assert.match(down.message, /HTTP 503/);
+  assert.equal(calls, 4, 'one attempt plus one per delay');
+});
+
+// What the step does with each exit code is run, not matched, in
+// tests/static/ci-network-retry.test.mjs.
 test('the weekly job runs the check and posts the rebuild hook only on exit 3', () => {
   const yml = fs.readFileSync(path.join(__dirname, '..', '..', '..', '.github', 'workflows', 'scheduled.yml'), 'utf8');
   const job = yml.slice(yml.indexOf('\n  tmdb-age:'));
   assert.match(job, /node apps\/rising-shows\/scripts\/check-live-tmdb-age\.js https:\/\/shevato\.com/);
-  assert.match(job, /if \[ "\$code" = 3 \]; then\s+if \[ -n "\$REBUILD_HOOK" \]; then\s+curl -fsS -X POST/);
-  assert.match(job, /exit "\$code"/, 'a needed rebuild still turns the run red');
+  assert.match(job, /if \[ "\$code" = 3 \]; then[\s\S]*curl -fsS -X POST -d '\{\}' "\$REBUILD_HOOK"[\s\S]*\n          fi\n          exit "\$code"/);
 });
 
 test('every build runs the expiry step right after fetching the data', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'package.json'), 'utf8'));
   assert.match(pkg.scripts['build:site'], /^node apps\/rising-shows\/scripts\/fetch-data\.js && node --max-old-space-size=4096 apps\/rising-shows\/scripts\/enforce-tmdb-expiry\.js && node apps\/rising-shows\/scripts\/build-show-pages\.js/);
+});
+
+test('data expired for a week and a day means last week\'s rebuild never landed: 1, not another quiet 3', async () => {
+  const served = (oldestFetchedAt) => async () => ({ status: 200, text: async () => JSON.stringify({ checkedAt: '2026-11-01T00:00:00Z', oldestFetchedAt }) });
+  // 2026-10-01 + 157 days = 2027-03-07; eight days on is 2027-03-15.
+  const at = (iso) => check('https://shevato.com', { fetchImpl: served('2026-10-01T00:00:00Z'), nowMs: Date.parse(iso) });
+  assert.equal((await at('2027-03-14T23:59:59Z')).code, 3, 'expired under 8 days ago: last week\'s run had nothing to trigger yet');
+  const stuck = await at('2027-03-15T00:00:00Z');
+  assert.equal(stuck.code, 1);
+  assert.match(stuck.message, /did not land/);
+  // A build 10 days ago with data that expired only today is the normal case.
+  assert.equal((await check('https://shevato.com', {
+    fetchImpl: async () => ({ status: 200, text: async () => JSON.stringify({ checkedAt: '2027-02-25T00:00:00Z', oldestFetchedAt: '2026-10-01T00:00:00Z' }) }),
+    nowMs: Date.parse('2027-03-07T00:00:00Z'),
+  })).code, 3);
 });
