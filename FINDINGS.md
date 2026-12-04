@@ -1896,10 +1896,15 @@ ruleset was byte-identical to the repo's (`cbb22281`). Billing is ENABLED
 2026-12-04 without the quota-project header; with it, the call fails because
 that API is off on the project), and "linking a Cloud Billing account to your
 project will auto-upgrade your project to the Blaze pricing plan", so the
-project is on Blaze, not Spark. Whether a budget or alert exists could not be
-read (the Budgets API needs a quota project with it enabled, and enabling an
-API is a change). Read again 2026-12-04 after this round's changes: still
-`FIREBASE_AUTH`, `mfa.state` `DISABLED`.
+project is on Blaze, not Spark.
+
+**Production state after the rollout, 2026-12-04 (owner-authorized, each
+change read back).** `subtype` `IDENTITY_PLATFORM`; TOTP enabled last with
+`adjacentIntervals` 1, SMS MFA off; anonymous sign-in on, automatic clean-up
+of anonymous accounts off; the rules deployed and byte-identical to the
+repo's; the browser key restricted to three APIs; quota overrides and budgets
+as in the README's "Production configuration". The billing account already
+had an account-wide $25 budget (50, 90, 100%), left as it was.
 
 **Usage, read 2026-12-04 (read-only).** Firestore over the last 35 days (Cloud
 Monitoring, daily sums): reads max 719 a day, median 25; writes max 241;
@@ -1913,7 +1918,7 @@ refer to that document more than once"), only for registered sessions without
 a second factor touching `users/{uid}`, so even doubling every read leaves
 over 95% of the no-cost tier. On Blaze, going past a no-cost tier is charged,
 not refused; there is no quota failure mode to design for here, only a cost
-ceiling, which the zero-cost rule says must exist (budget unverified, above).
+ceiling, which the zero-cost rule says must exist (the budgets in the README).
 
 **What Google documents** (firebase.google.com/docs/auth/web/totp-mfa, /docs/auth,
 cloud.google.com/identity-platform/pricing, read 2026-12-03): TOTP needs the
@@ -2099,23 +2104,28 @@ Facts that shape the recommendation:
   increases. Whether it can go lower is not stated.
 - No quota bounds the MAU bill without breaking the site: staying under
   50,000 new accounts a month means about one sign-up a minute, below the
-  measured peak of all calls. A lower "Queries" quota (300 a minute, 50 times
-  the peak) only slows a distributed script, so the exposure after the
+  measured peak of all calls. The "Queries" quota, now 300 a minute (50 times
+  the peak), only slows a distributed script, so the exposure after the
   upgrade is real and is bounded by noticing it: the alert, then the
   emergency switch `client.permissions.disabledUserSignup` (Identity Toolkit
   admin v2 schema: no new accounts "through any of our API methods", which
   stops Arena's anonymous guests too). Today `client.permissions` is empty.
-- Places Text Search (what `tp-places` calls) is at Google's default 50,000 a
-  day with no override; only GetPlace has one (500). The code allows 150 a
-  day public and 300 owner, 850 billed a month, so a 450-a-day override would
-  hold even if the code's counters failed. The Gemini key's project has
-  billing linked, so it is billed on the paid tier when used; the code caps
-  400 turns a day, and the Gemini API is eligible for a spend-cap budget.
+- Places Text Search (what `tp-places` calls) was at Google's default 50,000
+  a day; only GetPlace had an override (500). The code allows 150 a day
+  public and 300 owner, 850 billed a month, so the 450-a-day override set on
+  2026-12-04 holds even if the code's counters fail. The Gemini key's project
+  has billing linked, so it is billed on the paid tier when used; the code
+  caps 400 turns a day, and the $1 monthly spend cap (Gemini is an eligible
+  service) pauses it past that; the key was used 4 times in 30 days.
 
-**API keys, read 2026-12-04 (read-only).** `shevato-site` has three keys.
+**API keys, 2026-12-04.** `shevato-site` has three keys.
 "Browser key (auto created by Firebase)" is the public `apiKey` in
 `firebase-config.js` (compared without printing it): no website restriction,
-26 APIs allowed. The site uses it for Identity Toolkit (sign-in, sign-up,
+26 APIs allowed until it was restricted to three that day. Over the 30 days
+before, every successful call with it was Identity Toolkit (345) or Token
+Service (145); the rest were third parties trying the public key against the
+Gemini API (197), Geocoding (42), Places, Static Maps, Logging and Pub/Sub,
+all already refused (403) by the old list. The site uses it for Identity Toolkit (sign-in, sign-up,
 anonymous, reset and verification emails, MFA, and the MapTap function's
 `accounts:lookup`) and Token Service (refresh). The Firestore web SDK 10.7.1
 never reads `apiKey`, so Firestore traffic does not use the key; Firebase's
