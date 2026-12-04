@@ -735,7 +735,20 @@ test('a dropped connection is retried like a 5xx, and rethrown when the retries 
   assert.equal(calls, 4, 'one attempt plus one per delay');
 });
 
-test('a 4xx answer is never retried', async () => {
+test('a 429 and a body cut off mid-read are retried too', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls++;
+    if (calls === 1) return { ok: false, status: 429, text: async () => '{"message":"rate limited"}' };
+    if (calls === 2) return { ok: true, status: 200, text: async () => { throw new TypeError('terminated'); } };
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+  const api = createApi({ token: 't', repo: REPO, fetchImpl, retryDelaysMs: [1, 1, 1], sleep: async () => {} });
+  assert.deepEqual(await api.request('GET', '/x'), { ok: true });
+  assert.equal(calls, 3);
+});
+
+test('a 4xx answer other than 429 is never retried', async () => {
   for (const status of [403, 404, 422]) {
     const { fetchImpl, calls } = flakyFetch([status]);
     const api = createApi({ token: 't', repo: REPO, fetchImpl, retryDelaysMs: [1, 1, 1], sleep: async () => {} });
