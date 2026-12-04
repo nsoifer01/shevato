@@ -170,7 +170,6 @@ async function main() {
       const FS = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
       const fs = (method, path, token, body) => fetch(`${FS}/${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body && JSON.stringify(body) }).then((r) => r.status);
       const marker = { fields: { requireSecondFactor: { booleanValue: true } } };
-      check('the pre-enrollment ID token cannot create the record', (await fs('POST', `accountSecurity?documentId=${uid}`, before.json.idToken, marker)) === 403);
       check('a real TOTP token creates it', (await fs('POST', `accountSecurity?documentId=${uid}`, session.idToken, marker)) === 200);
       check('the real TOTP token writes the user document', (await fs('PATCH', `users/${uid}`, session.idToken, { fields: { probe: { stringValue: 'totp-live' } } })) === 200);
       check('the pre-enrollment ID token is refused on it', (await fs('GET', `users/${uid}`, before.json.idToken)) === 403);

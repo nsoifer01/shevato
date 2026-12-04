@@ -1,10 +1,10 @@
 {
   "comment": "Firestore rules are NOT deployed by CI, by a Netlify build, or by merging a PR. This file is the repo's record of what has actually been released, so the gap between the two cannot be held silently. tests/static/firestore-rules-deploy.test.mjs enforces it; scripts/firestore-rules-status.mjs prints and updates it.",
-  "digest": "652d55e37edae40e5b99a004424d2e5b9ca178ba276a0f071925bf8f29358af2",
+  "digest": "46bbc89090e759c1c2a4987b73ea7171b9e68739b14a35cd8026289f0bef914d",
   "lastConfirmedDeploy": {
     "digest": "cbb2228169862cd64dfaa7120d230e66dbf3ce26696b8683ed6f3a2a99dec5b7",
     "on": "2026-11-30",
     "how": "npx -y firebase-tools@15.27.0 deploy --only firestore:rules --project shevato-site"
   },
-  "awaitingDeploy": "Two-step verification (TOTP): the accountSecurity/{uid} marker and meetsAccountPolicy on users/{uid}. Until deployed, turning two-step verification on still makes sign-in need a code, but the marker write is refused, so a device signed in from before enrollment keeps reaching synced data. Deploy after the Identity Platform upgrade and TOTP enablement, before or with the merge."
+  "awaitingDeploy": "Two-step verification (TOTP): the accountSecurity/{uid} marker and meetsAccountPolicy on users/{uid}. Until deployed, the Security panel cannot turn two-step verification on: its first step writes the marker, the current rules refuse it, and nothing is enrolled. Deploy after the Identity Platform upgrade and before TOTP is enabled (root README, \"Two-step verification (TOTP)\")."
 }

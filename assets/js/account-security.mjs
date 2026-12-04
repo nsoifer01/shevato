@@ -15,7 +15,8 @@
 // What the server enforces does not depend on this file: firestore.rules
 // (accountSecurity, meetsAccountPolicy) and the MapTap snapshot function.
 
-import { auth } from '../../firebase-config.js';
+import { auth, app, firebaseEmulatorsEnabled } from '../../firebase-config.js';
+import { FIREBASE_EMULATOR_PORTS } from '../../sync-system/firebase-emulator-flag.mjs';
 import { db, firestore } from '../../firebase-firestore.js';
 import {
   multiFactor,
@@ -60,9 +61,9 @@ export async function isDataProtected(uid) {
 }
 
 /**
- * Turn the requirement on. Only a second-factor session may (the rules check
- * the token's claim). Create-only: the rules refuse an update, so an existing
- * marker is left as it is.
+ * Turn the requirement on. Any signed-in owner may (firestore.rules), so it
+ * can go on BEFORE the authenticator does. Create-only: the rules refuse an
+ * update, so an existing marker is left as it is.
  */
 export async function protectData(user) {
   if (await isDataProtected(user.uid)) return;
@@ -93,37 +94,66 @@ export async function finishEnrollment(user, secret, code, name) {
     throw err;
   }
   const names = describeFactors(multiFactor(user).enrolledFactors).map((f) => f.name);
+  // The marker goes on FIRST, so no moment exists with a factor and no
+  // marker: a session from before this one (refused by the rules once the
+  // marker exists) cannot read the data while the tab dies between the two
+  // steps. If the marker cannot be written, nothing is enrolled. If the
+  // enrollment then fails or is abandoned, the data stays locked until an
+  // authenticator is added (the panel says so): closed, not open.
+  await protectData(user);
   await multiFactor(user).enroll(
     TotpMultiFactorGenerator.assertionForEnrollment(secret, digits),
     cleanFactorName(name, names)
   );
-  // The enrollment returned this session a second-factor token, which is what
-  // the marker's create rule asks for. If this write fails the factor is still
-  // on (sign-in needs the code); the panel says so and offers it again.
-  await protectData(user);
+  // Once more after: a removal in another tab may have taken the marker in
+  // between. Best effort; the factor is on either way, and the next page
+  // signed in with a code puts a missing marker back (app-sync-init.js).
+  try { await protectData(user); } catch (_) { /* repaired on the next visit */ }
+}
+
+/**
+ * Delete the marker with an ID token captured before the last factor was
+ * removed. Removing the factor this session signed in with signs it out, so
+ * the SDK has no session left to delete with; the captured token still has
+ * the second-factor claim and the recent sign-in the delete rule asks for, and
+ * Firestore checks a token's signature and expiry, not whether its session
+ * was since revoked. The REST API, because it takes that token directly.
+ */
+async function deleteMarkerWithToken(uid, idToken) {
+  const host = firebaseEmulatorsEnabled
+    ? `http://127.0.0.1:${FIREBASE_EMULATOR_PORTS.firestore}`
+    : 'https://firestore.googleapis.com';
+  const url = `${host}/v1/projects/${app.options.projectId}/databases/(default)/documents/${SECURITY_COLLECTION}/${uid}`;
+  const res = await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${idToken}` } });
+  if (!res.ok) throw new Error(`marker delete refused (${res.status})`);
 }
 
 /**
  * Remove one authenticator. Needs a confirmIdentity() just before. When it is
- * the last one, the marker goes FIRST: after the last factor is removed
- * Firebase signs this session out, and no password-only session can ever
- * remove the marker again (it needs a fresh second factor).
- * @returns {Promise<{signedOut: boolean}>}
+ * the last one, the marker goes AFTER the factor, so an interruption between
+ * the two leaves the data locked (marker, no factor), never open (factor, no
+ * marker). `stillLocked` reports that case: the panel then says how to unlock
+ * (add an authenticator, which opens the data again).
+ * @returns {Promise<{signedOut: boolean, stillLocked: boolean}>}
  */
 export async function removeFactor(user, factorUid) {
   const factors = describeFactors(multiFactor(user).enrolledFactors);
-  if (isLastFactor(factors, factorUid) && await isDataProtected(user.uid)) {
-    await firestore.deleteDoc(markerRef(user.uid));
-  }
+  const last = isLastFactor(factors, factorUid) && await isDataProtected(user.uid);
+  const token = last ? await user.getIdToken() : null;
+  let signedOut = false;
   try {
     await multiFactor(user).unenroll(factorUid);
   } catch (error) {
     // Firebase documents this: removing the factor the session was verified
     // with ends the session. The factor is gone; the user signs in again.
-    if (error && error.code === 'auth/user-token-expired') return { signedOut: true };
-    throw error;
+    if (!(error && error.code === 'auth/user-token-expired')) throw error;
+    signedOut = true;
   }
-  return { signedOut: !auth.currentUser };
+  let stillLocked = false;
+  if (last) {
+    try { await deleteMarkerWithToken(user.uid, token); } catch (_) { stillLocked = true; }
+  }
+  return { signedOut: signedOut || !auth.currentUser, stillLocked };
 }
 
 /* --------------------------------------------------------------------------
@@ -302,6 +332,13 @@ function renderOverview() {
     ]));
   }
 
+  if (!on && s.isProtected === true) {
+    body.append(el('div', { class: `${ROOT_CLASS}__warning`, role: 'note' }, [
+      el('p', { text: 'Your synced data needs two-step verification, but this account has no authenticator, so the data stays locked. ' +
+        'This happens when setting up or removing an authenticator did not finish, or after an account recovery. Add an authenticator below to open it again.' })
+    ]));
+  }
+
   if (!s.emailVerified) {
     body.append(section('Verify your email first', [
       el('p', { text: `Two-step verification needs a verified email address. We will send a link to ${s.email}.` }),
@@ -340,17 +377,20 @@ function renderOverview() {
         ]),
         button('Remove', () => confirmThen(`Remove "${f.name}"`, async (user) => {
           const last = isLastFactor(s.factors, f.uid);
-          const { signedOut } = await removeFactor(user, f.uid);
+          const { signedOut, stillLocked } = await removeFactor(user, f.uid);
+          const offMessage = stillLocked
+            ? 'Two-step verification is off, but your synced data could not be unlocked and stays locked. Sign in with your password and add an authenticator to open it again.'
+            : 'Two-step verification is off.';
           if (signedOut) {
             close();
             window.dispatchEvent(new CustomEvent('shevato:security-signed-out', {
               detail: { message: last
-                ? 'Two-step verification is off. Sign in again with your password.'
+                ? (stillLocked ? offMessage : 'Two-step verification is off. Sign in again with your password.')
                 : `"${f.name}" was removed. Sign in again with one of your other authenticators.` }
             }));
             return;
           }
-          await refresh(last ? 'Two-step verification is off.' : `"${f.name}" was removed.`, 'success');
+          await refresh(last ? offMessage : `"${f.name}" was removed.`, last && stillLocked ? 'error' : 'success');
         }), 'danger')
       ]));
     }
@@ -468,8 +508,8 @@ function renderEnrollment(secret) {
         setStatus(mfaErrorMessage(error), 'error');
         return;
       }
-      // The factor is on; only protecting the data failed.
-      await refresh('Two-step verification is on, but your synced data could not be locked to it yet. Use "Protect my synced data" to try again.', 'error');
+      // The marker goes first, so this is that write failing: nothing was enrolled.
+      setStatus('Could not turn two-step verification on. Check your connection and try again.', 'error');
       return;
     }
     await refresh('Two-step verification is on. You will need a code the next time you sign in on a new device.', 'success');

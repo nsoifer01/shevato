@@ -50,10 +50,13 @@ service cloud.firestore {
     // enrollment working afterwards, and its tokens carry no second factor
     // (measured in the Auth emulator, 2026-12-03).
     //
-    // Only a second-factor session can create the marker, so a password
-    // alone can never turn the requirement on or off. Removing it needs a
-    // second-factor sign-in in the last five minutes, the window this site
-    // uses for every high-risk step. It is never updated, only created and
+    // Any session of the account may create the marker: the Security panel
+    // writes it BEFORE enrolling the authenticator, so an interrupted
+    // enrollment leaves the data locked, never open (a password alone can
+    // only lock the account's data, which it could already delete). Removing
+    // it needs a second-factor sign-in in the last five minutes, the window
+    // this site uses for every high-risk step, so a password alone can never
+    // turn the requirement off. It is never updated, only created and
     // deleted. Accounts without it are unaffected: the extra check costs one
     // document lookup per request for them and none for second-factor
     // sessions, which pass on the claim alone.
@@ -74,7 +77,6 @@ service cloud.firestore {
     match /accountSecurity/{userId} {
       allow get: if isRegistered() && request.auth.uid == userId;
       allow create: if isRegistered() && request.auth.uid == userId
-        && hasSecondFactor()
         && request.resource.data.keys().hasOnly(['requireSecondFactor'])
         && request.resource.data.requireSecondFactor == true;
       allow delete: if isRegistered() && request.auth.uid == userId

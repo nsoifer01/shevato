@@ -354,7 +354,8 @@ export function getAppSyncStatus() {
 const accountSecurityChecked = new Map();
 
 /**
- * Repair an interrupted enrollment or authenticator removal: a session that
+ * Repair a factor left without its record (ensureAccountSecurity says how
+ * that happens): a session that
  * signed in with a second factor, on an account the server says has one,
  * makes sure accountSecurity/{uid} exists (storage-sync-robust.js,
  * ensureAccountSecurity). Sessions without the claim (everyone without

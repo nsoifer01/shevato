@@ -3760,12 +3760,13 @@ export async function eraseAccountSecurity() {
 
 /**
  * Put back a missing two-step record (accountSecurity/{uid}) for an account
- * that has a second factor. Enrolling and writing the record are two
- * requests (account-security.mjs finishEnrollment), and so is removing the
- * last authenticator: a closed tab or a dropped connection between them
- * leaves a factor with no record, which the Firestore rules read as "no
- * second factor needed". Run on every signed-in app page; costs nothing for
- * an account without two-step verification.
+ * that has a second factor. The Security panel orders its two requests so
+ * an interruption leaves a record and no factor (account-security.mjs), but
+ * the account holder can still make the opposite, a factor with no record,
+ * which the Firestore rules read as "no second factor needed": by deleting
+ * the record directly with a recent second-factor sign-in, or by adding and
+ * removing authenticators in two tabs at once. Run on every signed-in app
+ * page; costs nothing for an account without two-step verification.
  *
  * `enrolledCount` is the factor count as the SERVER has it now (the caller
  * reloads the user first). It decides whether to act, never the token: a

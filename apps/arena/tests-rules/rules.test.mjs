@@ -1127,9 +1127,8 @@ if (!setup.ok) {
             assert.equal(await patchDoc(`users/${PAM}`, { triviaProfile: { name: 'P' } }, PAM_PW, [['triviaProfile']], { mustExist: false }), 200);
         });
 
-        test('two-step: a password-only session cannot turn the requirement on (or forge it)', async () => {
-            assert.equal(await createDoc(MARKER, ON, PAM_PW), 403);
-            assert.equal(await getDoc(MARKER, PAM_PW), 404, 'the owner may read whether it is on, even password-only');
+        test('two-step: the owner may read whether it is on, even password-only', async () => {
+            assert.equal(await getDoc(MARKER, PAM_PW), 404);
         });
 
         test('two-step: the marker is owner-only, exactly {requireSecondFactor: true}, never updated or listed', async () => {
@@ -1139,8 +1138,14 @@ if (!setup.ok) {
             assert.equal(await createDoc('accountSecurity/guest1', ON, GUEST_2FA), 403, 'anonymous sessions have no account to protect');
             assert.equal(await createDoc(MARKER, { requireSecondFactor: false }, PAM_2FA), 403);
             assert.equal(await createDoc(MARKER, { requireSecondFactor: true, extra: 1 }, PAM_2FA), 403);
-            assert.equal(await createDoc(MARKER, ON, PAM_2FA), 200, 'a second-factor session turns it on');
+            assert.equal(await createDoc(MARKER, { requireSecondFactor: false }, PAM_PW), 403);
+            // The panel writes it BEFORE enrolling (fail closed), from the
+            // password session the enrollment starts in.
+            assert.equal(await createDoc(MARKER, ON, PAM_PW), 200, 'a password session turns it on before enrolling');
+            assert.equal(await getDoc(DATA, PAM_PW), 403, 'and from that moment its own password session is refused too');
+            assert.equal(await createDoc(MARKER, ON, PAM_2FA), 409, 'already there: create-only');
             assert.equal(await updateDoc(MARKER, ON, PAM_2FA), 403);
+            assert.equal(await updateDoc(MARKER, ON, PAM_PW), 403);
             assert.equal(await listDocs('accountSecurity', PAM_2FA), 403);
             assert.equal(await getDoc(MARKER, BOB_2FA), 403);
         });
