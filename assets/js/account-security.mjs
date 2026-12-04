@@ -33,14 +33,15 @@ import {
   TOTP_ISSUER,
   MAX_FACTORS,
   SECOND_FACTOR_REQUIRED,
-  withSecondFactor,
+  createSecondFactorFlow,
   tokenHasSecondFactor,
   normaliseCode,
   formatSetupKey,
   cleanFactorName,
   describeFactors,
   isLastFactor,
-  mfaErrorMessage
+  mfaErrorMessage,
+  MFA_ERROR_MESSAGES
 } from './account-security-core.mjs';
 
 const SDK = { auth, getMultiFactorResolver, TotpMultiFactorGenerator };
@@ -70,11 +71,15 @@ export async function protectData(user) {
   await firestore.setDoc(markerRef(user.uid), { requireSecondFactor: true });
 }
 
-/** Confirm it is the account holder: password, then code when enrolled. */
-export async function confirmIdentity(user, password, secondFactor) {
-  return withSecondFactor(
+/**
+ * Confirm it is the account holder: password, then code when enrolled. `flow`
+ * is one createSecondFactorFlow() per confirmation, so the challenge from the
+ * password is kept for the code (one request per code, nothing sent twice).
+ */
+export async function confirmIdentity(user, password, secondFactor, flow = createSecondFactorFlow(SDK)) {
+  return flow.run(
+    password,
     () => reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password)),
-    SDK,
     secondFactor
   );
 }
@@ -230,9 +235,50 @@ function close() {
   open.state.secret = null; // the TOTP secret goes with the dialog
   document.removeEventListener('keydown', open.onKey);
   open.root.remove();
-  document.body.classList.remove(`${ROOT_CLASS}-open`);
-  if (open.returnFocus && typeof open.returnFocus.focus === 'function') open.returnFocus.focus();
+  open.release();
+  // The link that opened the panel lived in the sign-out dialog, which is
+  // gone by now: fall back to the account button that opened that dialog.
+  const back = open.returnFocus && open.returnFocus.isConnected ? open.returnFocus : document.getElementById('auth-signout-btn');
+  // preventScroll: giving focus back must not scroll the page away from where it was.
+  if (back && typeof back.focus === 'function') back.focus({ preventScroll: true });
   open = null;
+}
+
+/**
+ * Make the page behind the panel unreachable while it is open, the way the
+ * site's other dialogs do (a body class with overflow hidden, see
+ * firebase-auth.css), plus `inert` on everything else in <body> so neither a
+ * pointer, a touch nor the keyboard reaches it. Returns the undo: only what
+ * this call changed is put back, and the scroll position with it.
+ */
+function isolate(root) {
+  const changed = [];
+  for (const node of Array.from(document.body.children)) {
+    if (node === root || node.hasAttribute('inert')) continue;
+    node.setAttribute('inert', '');
+    changed.push(node);
+  }
+  const x = window.scrollX;
+  const y = window.scrollY;
+  document.body.classList.add(`${ROOT_CLASS}-open`);
+  return () => {
+    for (const node of changed) node.removeAttribute('inert');
+    document.body.classList.remove(`${ROOT_CLASS}-open`);
+    if (window.scrollX !== x || window.scrollY !== y) window.scrollTo(x, y);
+  };
+}
+
+/** Tab and Shift+Tab go round the panel's own controls and never leave it. */
+function keepFocusInside(event) {
+  const items = Array.from(open.root.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+    .filter((n) => !n.disabled && n.getClientRects().length > 0);
+  const active = document.activeElement;
+  const inside = open.root.contains(active);
+  if (!items.length) { event.preventDefault(); return; }
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && (active === first || !inside)) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && (active === last || !inside)) { event.preventDefault(); first.focus(); }
 }
 
 function setStatus(text, kind = 'info') {
@@ -240,6 +286,9 @@ function setStatus(text, kind = 'info') {
   const node = open.root.querySelector(`.${ROOT_CLASS}__status`);
   node.textContent = text || '';
   node.className = `${ROOT_CLASS}__status${text ? ` ${ROOT_CLASS}__status--visible ${ROOT_CLASS}__status--${kind}` : ''}`;
+  // The message sits below the panel's content: bring it into view when the
+  // content is long enough to scroll.
+  if (text && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'nearest' });
 }
 
 async function busy(fn) {
@@ -310,8 +359,9 @@ function renderOverview() {
   const on = s.factors.length > 0;
   body.append(
     el('p', { class: `${ROOT_CLASS}__lead` },
-      'Two-step verification asks for a 6-digit code from an authenticator app when you sign in on a new device or browser. ' +
-      'This device stays signed in, and moving between apps or reloading never asks again.'),
+      'Two-step verification asks for a 6-digit code from an authenticator app each time you sign in. ' +
+      'This browser then stays signed in, also after you close it, so reloading, moving between apps or reopening the browser never asks again. ' +
+      'Signing out ends the session: the next sign-in asks for a code again.'),
     el('p', { class: `${ROOT_CLASS}__state` }, [
       el('strong', { text: 'Status: ' }),
       on ? `On, ${s.factors.length} authenticator${s.factors.length === 1 ? '' : 's'}` : 'Off'
@@ -399,8 +449,8 @@ function renderOverview() {
 
   if (s.emailVerified && s.factors.length < MAX_FACTORS) {
     body.append(el('div', { class: `${ROOT_CLASS}__row` }, [
-      button(on ? 'Add another authenticator' : 'Set up an authenticator app',
-        () => confirmThen(on ? 'Add another authenticator' : 'Turn on two-step verification', async (user) => {
+      button('Set up an authenticator app',
+        () => confirmThen('Turn on two-step verification', async (user) => {
           const secret = await startEnrollment(user);
           renderEnrollment(secret);
         }), 'primary')
@@ -408,9 +458,14 @@ function renderOverview() {
   }
 
   body.append(section('If you lose your phone', [
-    el('p', { text: 'Add a second authenticator now, on another phone, a tablet or a password manager that shows codes. ' +
-      'Either one signs you in. Without a second one, losing your only authenticator means asking us through the contact page ' +
-      'to switch two-step verification off, which we do only once we are sure the account is yours.' }),
+    el('p', { text: 'An account has one authenticator, and a backup device holds that SAME authenticator, not a second one: ' +
+      'when you set it up, scan the QR code on your phone and on a second device (another phone, a tablet or a password manager that shows codes). ' +
+      'Both then show the same codes, and either one signs you in. Removing the authenticator here removes it for every device.' }),
+    on ? el('p', { text: 'To put your existing authenticator on another device, use your authenticator app\u2019s own transfer, export or sync feature if it has one ' +
+      '(for example Google Authenticator\u2019s "Transfer accounts", or an app that syncs, such as 1Password, Authy or Microsoft Authenticator with backup). ' +
+      'Nothing changes here, and Shevato keeps no copy of the setup code, so it cannot show it again. ' +
+      'Only if your app cannot transfer it: remove the authenticator and set it up again, scanning the new QR code on every device you want to use.' }) : null,
+    el('p', { text: 'Losing every device that has it means asking us through the contact page to switch two-step verification off, which we do only once we are sure the account is yours.' }),
     el('p', { text: 'Resetting your password by email does not switch two-step verification off: you still need a code to sign in.' })
   ]));
 
@@ -438,13 +493,16 @@ function confirmThen(title, action) {
   codeField.hidden = true;
   factorField.hidden = true;
   let needsCode = false;
+  // The challenge from the password, kept for the code; a new password starts over.
+  const flow = createSecondFactorFlow(SDK);
+  pw.addEventListener('input', () => flow.cancel());
 
   const submit = () => busy(async () => {
     const user = currentUser();
     if (!user) { close(); return; }
     if (!pw.value) { setStatus('Enter your password.', 'error'); return; }
     try {
-      await confirmIdentity(user, pw.value, needsCode ? { code: code.value, factorUid: factorSelect.value || undefined } : {});
+      await confirmIdentity(user, pw.value, needsCode ? { code: code.value, factorUid: factorSelect.value || undefined } : {}, flow);
     } catch (error) {
       if (error && error.code === SECOND_FACTOR_REQUIRED) {
         needsCode = true;
@@ -455,6 +513,11 @@ function confirmThen(title, action) {
         setTimeout(() => code.focus(), 0);
         return;
       }
+      // A refused code is cleared, with the reason; the challenge stays.
+      if (error && (error.code === 'auth/invalid-verification-code' || error.code === 'auth/missing-verification-code')) {
+        code.value = '';
+        setTimeout(() => code.focus(), 0);
+      }
       setStatus(mfaErrorMessage(error), 'error');
       return;
     }
@@ -464,9 +527,10 @@ function confirmThen(title, action) {
     try {
       await action(currentUser() || user);
     } catch (error) {
-      console.warn('Security step failed:', error && error.code ? error.code : 'error');
-      setStatus(mfaErrorMessage(error), 'error');
-      if (open) renderOverviewSoon();
+      // Back to the overview WITH the reason: refresh() sets the status after
+      // drawing, so the message stays (it used to be wiped by the redraw).
+      if (!MFA_ERROR_MESSAGES[error && error.code]) console.warn('Security step failed:', error && error.code ? error.code : 'error');
+      if (open) await refresh(mfaErrorMessage(error), 'error').catch(() => setStatus(mfaErrorMessage(error), 'error'));
     }
   });
 
@@ -483,10 +547,6 @@ function confirmThen(title, action) {
   ]);
   body.append(form);
   setTimeout(() => pw.focus(), 0);
-}
-
-function renderOverviewSoon() {
-  refresh().catch(() => {});
 }
 
 function renderEnrollment(secret) {
@@ -520,6 +580,7 @@ function renderEnrollment(secret) {
     el('ol', { class: `${ROOT_CLASS}__steps` }, [
       el('li', { text: 'Open an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy or similar) and add an account.' }),
       el('li', { text: 'Scan this QR code. On the same phone, or if scanning does not work, type the setup key instead.' }),
+      el('li', { text: 'Scan it on a second device too (another phone, a tablet or a password manager): that backup holds the same authenticator, so losing one device does not lock you out. This QR code is shown only now; Shevato keeps no copy of it.' }),
       el('li', { text: 'Enter the 6-digit code the app shows.' })
     ]),
     el('div', { class: `${ROOT_CLASS}__qr-wrap` }, [qrSvg(uri)]),
@@ -587,11 +648,15 @@ export async function openSecurityPanel() {
     ])
   ]);
   root.addEventListener('click', (event) => { if (event.target === root && !open?.state.busy) close(); });
-  const onKey = (event) => { if (event.key === 'Escape' && !open?.state.busy) close(); };
+  const onKey = (event) => {
+    if (!open) return;
+    if (event.key === 'Escape' && !open.state.busy) close();
+    else if (event.key === 'Tab') keepFocusInside(event);
+  };
   document.addEventListener('keydown', onKey);
   document.body.append(root);
-  document.body.classList.add(`${ROOT_CLASS}-open`);
-  open = { root, onKey, returnFocus, state: { busy: false, account: null, secret: null } };
+  const release = isolate(root);
+  open = { root, onKey, release, returnFocus, state: { busy: false, account: null, secret: null } };
   try {
     await refresh();
   } catch (error) {

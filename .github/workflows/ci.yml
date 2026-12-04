@@ -490,11 +490,13 @@ jobs:
           #   firebase-config.js, firebase-firestore.js, sync-system/*.js|mjs (not its tests),
           #   assets/js/sync-status.js
           #                          the engine, the SDK wiring and the conflict notice
+          #   assets/js/account-security*.mjs, assets/css/firebase-auth.css
+          #                          the Security panel the two-step scenarios open
           #   tests/sync-emulator/, tests/browser/cdp.mjs|third-party.mjs|vendor/
           #                          the suite, its fixtures, the CDP helpers and the SDK mirror
           #   apps/trip-planner/ index.html, sw.js, js/, css/
           #                          the app the scenarios drive (its docs and tests are not)
-          INPUTS='^(firestore\.rules|firebase\.json|package\.json|\.nvmrc|apps/arena/|\.github/workflows/ci\.yml|firebase-config\.js|firebase-firestore\.js|sync-system/[^/]+\.m?js$|assets/js/sync-status\.js|tests/sync-emulator/|tests/browser/(cdp|third-party)\.mjs$|tests/browser/vendor/|apps/trip-planner/(index\.html|sw\.js|js/|css/))'
+          INPUTS='^(firestore\.rules|firebase\.json|package\.json|\.nvmrc|apps/arena/|\.github/workflows/ci\.yml|firebase-config\.js|firebase-firestore\.js|sync-system/[^/]+\.m?js$|assets/js/sync-status\.js|assets/js/account-security[^/]*\.mjs$|assets/css/firebase-auth\.css|tests/sync-emulator/|tests/browser/(cdp|third-party)\.mjs$|tests/browser/vendor/|apps/trip-planner/(index\.html|sw\.js|js/|css/))'
 
           # The workflow's arena part: everything before `jobs:`, then
           # rules-shard to the end of the file. Compared against the merge

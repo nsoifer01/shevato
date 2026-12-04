@@ -38,7 +38,7 @@ import { gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { newPage, closePage, goto, evaluate, evalAsync, waitForExpr, setOffline, sleep } from '../browser/cdp.mjs';
+import { newPage, closePage, goto, evaluate, evalAsync, waitForExpr, setOffline, sleep, pressKey, setViewport } from '../browser/cdp.mjs';
 import { startEmulator, loadRules } from '../../apps/arena/tests-rules/emulator-harness.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -697,6 +697,101 @@ scenario('two-step verification: every interrupted change fails closed, direct r
   await aRefused('after recovery');
   const again = await enrollSecondFactor(email, password);
   check('after a new authenticator, the data opens again', (await fsGet(DATA, again.secondFactorToken)) === 200);
+});
+
+// The Security panel as a dialog, with the real module and a real emulator
+// account. On PR #710 the page behind it scrolled and took focus (no scroll
+// lock, no inert, no focus trap), a failed step's message was wiped by the
+// redraw, and "Add another authenticator" was offered although Identity
+// Platform holds one TOTP factor per account: every check marked (710) fails
+// on that version.
+scenario('two-step verification: the Security panel is a real dialog, its errors stay visible, and it offers one authenticator', RULES_NEW, async () => {
+  const email = `mfa-panel-${Date.now()}@emulator.test`;
+  const password = 'emulator-only-pass-1';
+  const B = await device('B', `http://127.0.0.1:${PORT_NEW}`);
+  await signIn(B, email, true);
+  const signedIn = await authRest('/v1/accounts:signInWithPassword', { email, password, returnSecureToken: true });
+  const project = claimsOf(signedIn.idToken).aud;
+  await fetch(`${AUTH_REST}/v1/projects/${project}/accounts:update`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+    body: JSON.stringify({ localId: signedIn.localId, emailVerified: true }),
+  });
+  await setViewport(B, 1280, 800);
+  await evaluate(B, `(() => {
+    const spacer = document.createElement('div'); spacer.id = 'bg-spacer'; spacer.style.height = '4000px'; document.body.append(spacer);
+    const btn = document.createElement('button'); btn.id = 'bg-opener'; btn.textContent = 'opener'; document.body.prepend(btn);
+    window.scrollTo(0, 600); btn.focus({ preventScroll: true }); return 1; })()`);
+  const y0 = await evaluate(B, 'Math.round(window.scrollY)');
+  await evalAsync(B, `(async () => { (await import('/assets/js/account-security.mjs')).openSecurityPanel(); return 1; })()`);
+  await until(async () => /Status:/.test(String(await evaluate(B, `(document.querySelector('.security-modal') || {}).textContent || ''`))), 10000, 300);
+
+  const iso = await evaluate(B, `(() => {
+    const root = document.querySelector('.security-modal');
+    const others = [...document.body.children].filter((n) => n !== root);
+    const opener = document.getElementById('bg-opener'); opener.focus();
+    return { overflow: getComputedStyle(document.body).overflow, modal: root.getAttribute('aria-modal'), role: root.getAttribute('role'),
+      inert: others.every((n) => n.hasAttribute('inert')), openerFocusable: document.activeElement === opener };
+  })()`);
+  check('(710) panel open: the page behind does not scroll (body overflow hidden), and is inert', iso.overflow === 'hidden' && iso.inert, JSON.stringify(iso));
+  check('panel open: dialog semantics, and a background control cannot take focus', iso.modal === 'true' && iso.role === 'dialog' && !iso.openerFocusable, JSON.stringify(iso));
+  await B.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 20, y: 400, deltaX: 0, deltaY: 800 });
+  await sleep(400);
+  check('(710) panel open: the wheel over the backdrop does not move the page', (await evaluate(B, 'Math.round(window.scrollY)')) === y0);
+
+  const insideAfter = async (shift, presses) => {
+    const seen = [];
+    for (let i = 0; i < presses; i++) {
+      await pressKey(B, 'Tab', 'Tab', 9, shift ? 8 : 0);
+      seen.push(await evaluate(B, `(() => { const r = document.querySelector('.security-modal'); return !!r && r.contains(document.activeElement); })()`));
+    }
+    return seen;
+  };
+  const focusables = await evaluate(B, `[...document.querySelector('.security-modal').querySelectorAll('button, input, select')].filter((n) => !n.disabled && n.getClientRects().length).length`);
+  const tabs = await insideAfter(false, focusables + 2);
+  const backTabs = await insideAfter(true, focusables + 2);
+  check('(710) Tab and Shift+Tab go round the panel and never leave it', focusables > 1 && tabs.every(Boolean) && backTabs.every(Boolean),
+    `${focusables} controls; tab ${tabs.join('')}; shift ${backTabs.join('')}`);
+
+  // One authenticator per account (Identity Platform). The emulator stands in
+  // for TOTP with SMS for the factor itself.
+  const before = String(await evaluate(B, `document.querySelector('.security-modal').textContent`));
+  check('no authenticator yet: the setup button is there', /Set up an authenticator app/.test(before));
+
+  // A step that fails keeps its message on screen. The emulator does not
+  // implement TOTP, so starting the setup fails like any refused start would.
+  await evaluate(B, `[...document.querySelectorAll('.security-modal button')].find((b) => b.textContent === 'Set up an authenticator app').click(), 1`);
+  await waitForExpr(B, `!!document.getElementById('security-password')`, { timeout: 8000 });
+  check('nested step (password): still isolated', await evaluate(B, `document.body.classList.contains('security-modal-open') && document.getElementById('bg-spacer').hasAttribute('inert')`));
+  await evaluate(B, `(() => { const p = document.getElementById('security-password'); p.value = ${JSON.stringify(password)}; p.form.requestSubmit(); return 1; })()`);
+  await until(async () => /Status:/.test(String(await evaluate(B, `(document.querySelector('.security-modal__body') || {}).textContent || ''`))), 15000, 300);
+  await sleep(1500);
+  const failed = await evaluate(B, `(() => { const st = document.querySelector('.security-modal__status'); return { text: st.textContent, cls: st.className }; })()`);
+  check('(710) a failed setup step shows its reason in the panel, and it stays there', failed.text.length > 10 && /--error/.test(failed.cls), JSON.stringify(failed));
+
+  // The panel's own content scrolls on a small screen, the page does not.
+  await setViewport(B, 390, 600, true);
+  await sleep(300);
+  const inner = await evaluate(B, `(() => { const c = document.querySelector('.security-modal__content'); const before = c.scrollTop; c.scrollTop = 200;
+    return { scrollable: c.scrollHeight > c.clientHeight, moved: c.scrollTop > before }; })()`);
+  check('390 px: the panel scrolls inside itself', inner.scrollable && inner.moved, JSON.stringify(inner));
+  await setViewport(B, 1280, 800);
+
+  // Escape closes it; focus and scroll come back, and nothing is left inert.
+  await pressKey(B, 'Escape', 'Escape', 27);
+  await waitForExpr(B, `!document.querySelector('.security-modal')`, { timeout: 5000 });
+  const after = await evaluate(B, `({ focus: document.activeElement && document.activeElement.id, y: Math.round(window.scrollY),
+    inert: document.querySelectorAll('body > [inert]').length, cls: document.body.classList.contains('security-modal-open') })`);
+  check('Escape closes the panel; focus returns to what opened it, the scroll position is kept, nothing stays inert',
+    after.focus === 'bg-opener' && after.y === y0 && after.inert === 0 && !after.cls, JSON.stringify({ ...after, y0 }));
+
+  // With a factor on, the panel no longer offers a second one.
+  await enrollSecondFactor(email, password);
+  await evalAsync(B, `(async () => { (await import('/assets/js/account-security.mjs')).openSecurityPanel(); return 1; })()`);
+  await until(async () => /Status: ?On/.test(String(await evaluate(B, `(document.querySelector('.security-modal') || {}).textContent || ''`))), 10000, 300);
+  const onText = String(await evaluate(B, `document.querySelector('.security-modal').textContent`));
+  check('(710) with an authenticator on: no "Add another authenticator", and the panel says how to use it on a second device',
+    !/Add another authenticator/.test(onText) && /SAME authenticator, not a second one/.test(onText) && /transfer, export or sync feature/.test(onText), onText.slice(0, 200));
+  await pressKey(B, 'Escape', 'Escape', 27);
 });
 
 async function main() {
