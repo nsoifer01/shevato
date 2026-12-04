@@ -454,7 +454,30 @@ async function startAll() {
   await startBrowser();
 }
 
+// A launch that never opens its DevTools port is killed and tried again, at
+// most this many times in all (2026-12-04): on a GitHub runner one Chrome sat
+// "still running" for 30 s without listening, and the shard failed as
+// INFRASTRUCTURE before any suite ran. Every failed launch is printed.
+const BROWSER_LAUNCH_ATTEMPTS = 3;
+
 async function startBrowser() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await launchBrowserOnce();
+      return;
+    } catch (e) {
+      if (attempt >= BROWSER_LAUNCH_ATTEMPTS) throw new Error(`${e.message} (launch attempt ${attempt} of ${BROWSER_LAUNCH_ATTEMPTS})`);
+      console.error(`\nbrowser launch attempt ${attempt} of ${BROWSER_LAUNCH_ATTEMPTS} failed, trying again: ${e.message}`);
+      const stuck = chrome;
+      chrome = null;
+      try { stuck && stuck.kill('SIGKILL'); } catch {}
+      await waitForExit(stuck, 5000);
+      await waitFor(() => portFree(CDP_PORT), 10000, `port ${CDP_PORT} to free`).catch(() => {});
+    }
+  }
+}
+
+async function launchBrowserOnce() {
   const t0 = Date.now();
   if (profileDir) { try { await rm(profileDir, { recursive: true, force: true }); } catch {} }
   profileDir = await mkdtemp(path.join(tmpdir(), 'shevato-browser-test-'));
