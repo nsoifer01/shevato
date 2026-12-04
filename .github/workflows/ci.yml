@@ -9,7 +9,9 @@ name: ci
 #   +- lint ............ ESLint correctness rules (npm run lint)
 #   +- test-shard x2 ... every node:test file (unit, integration, static),
 #   |  |                 packed by measured cost (scripts/test-shard.mjs)
-#   |  +- test ......... one verdict for both halves
+#   +- future-clock-shard x2  the same estate on a clock eight days ahead
+#   |  +- test ......... one verdict for both halves, the budgets and the
+#   |                    clock-shifted halves
 #   +- browser-shard x8  the CDP browser estate, packed by measured cost
 #   |  +- browser ...... one verdict for the eight shards
 #   +- dataset-cache ... push only: keeps the Rising Shows dataset cache warm
@@ -30,7 +32,7 @@ name: ci
 # `plan`, and every job reads the answer.
 #
 # Nothing here waits on anything it does not need: lint, both test halves, the
-# eight browser shards and the Arena rules suite all start together. On a pull request `plan` is skipped outright
+# clock-shifted halves, the eight browser shards and the Arena rules suite all start together. On a pull request `plan` is skipped outright
 # and costs nothing.
 #
 # WHAT IS NEVER DONE HERE: retries of a failed check, continue-on-error on a
@@ -197,10 +199,47 @@ jobs:
           grep -hoE '(CPU budget compared|transfer search runs|buildPlan runs): [^<]*' budget-tests.junit.xml | sort -u | tee -a "$GITHUB_STEP_SUMMARY"
 
   # One verdict for both halves, under the name branch protection requires.
+  # The unit estate a week ahead, the clock the next weekly `future-clock` run
+  # (scheduled.yml) reads. That job found clock-dependent tests only after they
+  # had merged: FPL ledger row 45, the TMDB refresh tests (2026-11-30) and two
+  # Trip Planner tests (2026-12-04). Here a pull request finds its own. The
+  # preload moves every clock the estate reads, vm contexts included
+  # (apps/fpl-planner/tests/helpers/shift-clock.mjs). Two shards, as the
+  # unit estate; the repository is public, so the cost is two concurrent jobs.
+  future-clock-shard:
+    needs: plan
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.plan.result != 'success' || needs.plan.outputs.run == 'true') }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # privacy-review-date compares the policy with git history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+      - name: Rising Shows dataset
+        uses: ./.github/actions/rising-shows-dataset
+        with:
+          data-token: ${{ secrets.RS_DATA_TOKEN }}
+          data-repo: ${{ vars.RS_DATA_REPO }}
+      - name: Unit estate eight days ahead (share ${{ matrix.shard }})
+        run: |
+          FAKE_NOW=$(date -u -d '+8 days' +%Y-%m-%dT%H:%M:%SZ)
+          export FAKE_NOW
+          export NODE_OPTIONS="--import $GITHUB_WORKSPACE/apps/fpl-planner/tests/helpers/shift-clock.mjs --test-reporter=dot --test-reporter-destination=stdout"
+          echo "the clock reads $FAKE_NOW"
+          node scripts/test-shard.mjs ${{ matrix.shard }}/${{ strategy.job-total }}
+
   # `if: always()` for the same reason as `browser`: a failed or cancelled
   # half must not leave the required check skipped.
   test:
-    needs: [plan, test-shard, test-budgets]
+    needs: [plan, test-shard, test-budgets, future-clock-shard]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -212,18 +251,23 @@ jobs:
           PLAN_RUN: ${{ needs.plan.outputs.run }}
           SHARDS: ${{ needs.test-shard.result }}
           BUDGETS: ${{ needs.test-budgets.result }}
+          FUTURE: ${{ needs.future-clock-shard.result }}
         run: |
           if [ "$EVENT" = push ] && [ "$PLAN" = success ] && [ "$PLAN_RUN" = false ]; then
             echo "this tree already passed the unit estate on its pull request"
             exit 0
           fi
-          echo "test-shard result: $SHARDS; test-budgets result: $BUDGETS"
+          echo "test-shard result: $SHARDS; test-budgets result: $BUDGETS; future-clock-shard result: $FUTURE"
           if [ "$SHARDS" != success ]; then
             echo "::error::the unit estate did not pass (halves: $SHARDS)"
             exit 1
           fi
           if [ "$BUDGETS" != success ]; then
             echo "::error::the CPU budgets did not pass ($BUDGETS)"
+            exit 1
+          fi
+          if [ "$FUTURE" != success ]; then
+            echo "::error::the unit estate eight days ahead did not pass ($FUTURE)"
             exit 1
           fi
 

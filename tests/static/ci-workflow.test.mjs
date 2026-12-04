@@ -137,9 +137,22 @@ test('every workflow job runs on a pinned image, never ubuntu-latest', () => {
 
 test('the CPU budgets run alone on a runner, and the required test verdict depends on them', () => {
   assert.match(J['test-budgets'], /^ {8}run: node scripts\/test-shard\.mjs budgets$/m);
-  assert.match(J.test, /^ {4}needs: \[plan, test-shard, test-budgets\]$/m);
+  assert.match(J.test, /^ {4}needs: \[plan, test-shard, test-budgets, future-clock-shard\]$/m);
   assert.match(J.test, /BUDGETS: \$\{\{ needs\.test-budgets\.result \}\}/);
   assert.match(J.test, /\[ "\$BUDGETS" != success \]/, 'a failed budget job fails the required check');
+});
+
+test('every pull request runs the estate on the next weekly run\'s clock, and the required test verdict depends on it', () => {
+  // The weekly future-clock job found clock-dependent tests only after they
+  // merged (FPL ledger 45, 2026-11-30, 2026-12-04).
+  const job = J['future-clock-shard'];
+  assert.ok(job, 'ci.yml has a future-clock-shard job');
+  assert.match(job, /date -u -d '\+8 days'/);
+  assert.match(job, /--import \$GITHUB_WORKSPACE\/apps\/fpl-planner\/tests\/helpers\/shift-clock\.mjs/);
+  assert.match(job, /node scripts\/test-shard\.mjs \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/);
+  assert.match(job, /uses: \.\/\.github\/actions\/rising-shows-dataset/);
+  assert.match(J.test, /FUTURE: \$\{\{ needs\.future-clock-shard\.result \}\}/);
+  assert.match(J.test, /\[ "\$FUTURE" != success \]/, 'a failed clock-shifted half fails the required check');
 });
 
 test('the weekly run tries the estate at future dates and at both ends of the time zones', () => {
