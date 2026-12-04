@@ -1984,8 +1984,12 @@ scratch probes):
   #710's sign-in, which sent the password again with every code. The site
   showed the throttle as "Sign-in failed. Please try again in a moment."
 - A pending credential (the challenge between the password and the code)
-  survived three wrong codes and about 70 seconds; an unknown or malformed one
-  answers 400 `INVALID_PENDING_TOKEN` (SDK: `auth/invalid-credential`).
+  survived three wrong codes, and a correct code 4 minutes after the password;
+  at 9 minutes it answered 400 `TOTP_CHALLENGE_TIMEOUT : TOTP challenge
+  timeout, provide first factor again.` (SDK: `auth/totp-challenge-timeout`,
+  its generic mapping). An unknown or malformed one answers 400
+  `INVALID_PENDING_TOKEN` (SDK: `auth/invalid-credential`). The lifetime
+  itself is not documented.
 - A refresh token issued BEFORE enrollment still mints ID tokens after it
   (measured twice), although `enroll()`'s reference says sessions are revoked.
   The rules refuse those tokens anyway (the `accountSecurity` record). A
@@ -2089,9 +2093,10 @@ only `mfaPendingCredential` (reset does not bypass MFA), and admin
   to the code, so a code is one request and the password is sent once. PR #710
   re-ran the password with every code, doubling requests while the throttle
   above was counting. A wrong code keeps the challenge; nothing is retried
-  after a refusal; an expired challenge (`invalid-multi-factor-session`,
-  `missing-multi-factor-session`, or `invalid-credential` at the code step) is
-  started again once with the same never-checked code. The resolver lives in
+  after a refusal; an expired challenge (`totp-challenge-timeout`,
+  `invalid-multi-factor-session`, `missing-multi-factor-session`, or
+  `invalid-credential` at the code step) is started again once with the same
+  never-checked code. The resolver lives in
   `firebase-config.js`'s module scope, dropped on success, on closing the
   dialog and on any edit to the email or password. Account deletion keeps the
   stateless `withSecondFactor` (two presses by design). Only error codes are

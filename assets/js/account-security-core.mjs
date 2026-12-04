@@ -189,12 +189,16 @@ const typedSomething = (secondFactor) =>
 
 /**
  * Firebase's answers, AT THE CODE STEP, for a challenge that is no longer
- * valid. A malformed or unknown pending credential answers 400
- * INVALID_PENDING_TOKEN, which the SDK turns into auth/invalid-credential
- * (measured 2026-12-04); the password was already accepted by then, so here
- * that code can only mean the challenge.
+ * valid (measured in production 2026-12-04): a challenge older than a few
+ * minutes (fine at 4, refused at 9) answers 400 TOTP_CHALLENGE_TIMEOUT, which
+ * the SDK passes on as auth/totp-challenge-timeout; a malformed or unknown one
+ * answers INVALID_PENDING_TOKEN, which it turns into auth/invalid-credential.
+ * The password was already accepted by then, so here that can only mean the
+ * challenge.
  */
-export const EXPIRED_CHALLENGE_CODES = Object.freeze(['auth/invalid-multi-factor-session', 'auth/missing-multi-factor-session', 'auth/invalid-credential']);
+export const EXPIRED_CHALLENGE_CODES = Object.freeze([
+  'auth/totp-challenge-timeout', 'auth/invalid-multi-factor-session', 'auth/missing-multi-factor-session', 'auth/invalid-credential'
+]);
 
 /**
  * A sign-in or reauthentication that keeps its challenge between the password

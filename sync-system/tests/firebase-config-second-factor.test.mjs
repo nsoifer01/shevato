@@ -149,6 +149,12 @@ test('sign-in: an expired challenge is started again once with the same, never-c
   sdkFakes().mfa.failNext = ['auth/invalid-credential'];
   assert.equal((await adapter.signIn('a@example.test', 'pw', { code: '246810' })).uid, 'mfa-user');
   assert.equal(sdkFakes().calls.filter((c) => c.startsWith('signIn')).length, 2);
+  // A challenge older than a few minutes: TOTP_CHALLENGE_TIMEOUT.
+  reset();
+  await assert.rejects(adapter.signIn('a@example.test', 'pw'), { code: adapter.secondFactorRequiredCode });
+  sdkFakes().mfa.failNext = ['auth/totp-challenge-timeout'];
+  assert.equal((await adapter.signIn('a@example.test', 'pw', { code: '246810' })).uid, 'mfa-user');
+  assert.equal(sdkFakes().calls.filter((c) => c.startsWith('signIn')).length, 2);
 });
 
 test('sign-in: a different password, or cancelSignIn, starts over from the password', async () => {

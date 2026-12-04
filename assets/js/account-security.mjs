@@ -286,6 +286,9 @@ function setStatus(text, kind = 'info') {
   const node = open.root.querySelector(`.${ROOT_CLASS}__status`);
   node.textContent = text || '';
   node.className = `${ROOT_CLASS}__status${text ? ` ${ROOT_CLASS}__status--visible ${ROOT_CLASS}__status--${kind}` : ''}`;
+  // The message sits below the panel's content: bring it into view when the
+  // content is long enough to scroll.
+  if (text && typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'nearest' });
 }
 
 async function busy(fn) {
