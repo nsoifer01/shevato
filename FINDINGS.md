@@ -451,7 +451,7 @@ logs (PR #656). What they were:
 | --- | --- | --- | --- |
 | Superseded by a newer push, or cancelled before any work | 8 | `cancel-in-progress` doing its job | not a defect |
 | Real defect on its own pull request | 9 | the gate working (browser, Rising Shows, FPL budgets, privacy date) | not a defect |
-| FPL health probe, proxy served a stale copy | 9 | 11-05 (2 runs), 11-06, 11-09: partial 403s from FPL's edge, in the stored reports. 10-17 (2 runs): one 403 (#616). 10-14 (3 runs): cause never recorded | partial refusals excused once, with proof; not yet seen in production |
+| FPL health probe, proxy served a stale copy | 9 | 11-05 (2 runs), 11-06, 11-09: partial 403s from FPL's edge, in the stored reports. 10-17 (2 runs): one 403 (#616). 10-14 (3 runs): cause never recorded | partial refusals excused once, with proof. Seen again 12-04 (#708) in a run whose other reads were all cache hits, so no proof counted; FPL's own 200 to the run's direct request is proof too since (FPL ledger 56) |
 | Arena emulator e2e | 8 | the multiplayer e2e, removed 2026-10-17 | gone, none since |
 | Refresh blocked by a red required check | 5 | 2 from the 09-13 browser flake, 3 from the real-clock fixture | clock guard below covers the 3 |
 | Coverage job | 4 | budgets compared under instrumentation, one line-coverage floor | fixed 2026-09-14; floor passed the next week |
@@ -463,6 +463,16 @@ logs (PR #656). What they were:
 | Refresh: merge conflict, 6-hour cap on a full rebuild | 2 | one of each, neither repeated | not recurring |
 | A fixture read against the real clock | 1 | FPL ledger row 45 | fixed; `future-clock` below |
 | Gym Tracker unit race | 1 | fixed in 6a00ece1 | none since |
+
+Since then (2026-12-04): the weekly `scheduled` run of 11-30 failed twice over,
+both from changes of the days before. `cross-browser` still ran
+`fetch-data.js` itself, without `RS_DATA_TOKEN`, so it could not read the
+private data release (2026-11-29); every dataset step now goes through
+`.github/actions/rising-shows-dataset`, enforced by
+`ci-rising-shows-dataset.test.mjs`. And three `future-clock` legs failed the
+TMDB refresh tests of 11-28, whose child process pins `Date.now` in a preload
+that the job's `NODE_OPTIONS` clock shift replaced; a child that sets its own
+clock clears `NODE_OPTIONS`, as `frozen-fixture-clock.test.mjs` already did.
 
 Coverage can mark lines run that never ran (2026-11-10). Two unsharded runs
 read `apps/fpl-planner/js/engine/explain.js` at 99.13% and 98.25%: lines 742
