@@ -3759,6 +3759,32 @@ export async function eraseAccountSecurity() {
 }
 
 /**
+ * Put back a missing two-step record (accountSecurity/{uid}) for an account
+ * that has a second factor. Enrolling and writing the record are two
+ * requests (account-security.mjs finishEnrollment), and so is removing the
+ * last authenticator: a closed tab or a dropped connection between them
+ * leaves a factor with no record, which the Firestore rules read as "no
+ * second factor needed". Run on every signed-in app page; costs nothing for
+ * an account without two-step verification.
+ *
+ * `enrolledCount` is the factor count as the SERVER has it now (the caller
+ * reloads the user first). It decides whether to act, never the token: a
+ * session from before the last factor was removed still carries the
+ * second-factor claim, and must not lock the account again.
+ * @returns {Promise<boolean>} true when it created the record
+ */
+export async function ensureAccountSecurity(enrolledCount) {
+  const user = auth.currentUser;
+  if (!user || !(Number(enrolledCount) > 0)) return false;
+  const { claims } = await user.getIdTokenResult();
+  if (!claims?.firebase?.sign_in_second_factor) return false;
+  const ref = doc(db, 'accountSecurity', user.uid);
+  if ((await getDoc(ref)).exists()) return false;
+  await setDoc(ref, { requireSecondFactor: true });
+  return true;
+}
+
+/**
  * Collections that hold ARENA identity outside users/{uid}.
  *
  * Mirrors the collection names in apps/arena/js/app.js; the invariant test in

@@ -528,6 +528,98 @@ scenario('two-step verification: a pre-enrollment session is refused by the rule
     /not available for this kind of account/.test(shown) && !/auth\//.test(shown), shown);
 });
 
+// Sign a page in with its SMS second factor through the REAL SDK the page
+// loaded (same URL, so the same module instance and the same auth). The
+// emulator accepts the fake app verifier once app verification is disabled.
+async function signInWithSecondFactorInPage(s, email, password, project) {
+  const sent = await evalAsync(s, `(async () => {
+    const m = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js');
+    const auth = m.getAuth();
+    auth.settings.appVerificationDisabledForTesting = true;
+    try { await m.signInWithEmailAndPassword(auth, ${JSON.stringify(email)}, ${JSON.stringify(password)}); return 'signed in without a factor'; }
+    catch (e) {
+      if (e.code !== 'auth/multi-factor-auth-required') return 'error: ' + e.code;
+      const resolver = m.getMultiFactorResolver(auth, e);
+      const box = document.createElement('div'); box.id = 'mfa-recaptcha-' + Date.now(); document.body.append(box);
+      const verifier = new m.RecaptchaVerifier(auth, box.id, { size: 'invisible' });
+      window.__mfaResolver = resolver;
+      window.__mfaVerification = await new m.PhoneAuthProvider(auth).verifyPhoneNumber({ multiFactorHint: resolver.hints[0], session: resolver.session }, verifier);
+      return 'code sent';
+    }
+  })()`);
+  if (sent !== 'code sent') throw new Error(`${s.label}: second-factor sign-in did not start: ${sent}`);
+  // The emulator's project, as enrollSecondFactor reads it: the token's aud.
+  const codes = await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${project}/verificationCodes`).then((r) => r.json());
+  const code = codes.verificationCodes[codes.verificationCodes.length - 1].code;
+  const done = await evalAsync(s, `(async () => {
+    const m = await import('https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js');
+    try {
+      const cred = m.PhoneAuthProvider.credential(window.__mfaVerification, ${JSON.stringify(code)});
+      await window.__mfaResolver.resolveSignIn(m.PhoneMultiFactorGenerator.assertion(cred));
+      return (await m.getAuth().currentUser.getIdTokenResult()).claims.firebase.sign_in_second_factor || 'no claim';
+    } catch (e) { return 'error: ' + e.code; }
+  })()`);
+  if (done !== 'phone') throw new Error(`${s.label}: second-factor sign-in did not finish: ${done}`);
+}
+
+scenario('two-step verification: interrupted changes are repaired, admin recovery keeps the data locked until a new authenticator', RULES_NEW, async () => {
+  const email = `mfa-repair-${Date.now()}@emulator.test`;
+  const password = 'emulator-only-pass-1';
+  const B = await device('B', `http://127.0.0.1:${PORT_NEW}`);
+  await signIn(B, email, true);
+  if (!(await until(() => idle(B)))) throw new Error('B never finished its first upload');
+  const uid = await evaluate(B, 'window.firebaseAuth.getCurrentUser().uid');
+  const DATA = `users/${uid}/apps/tripPlannerApp`;
+  const MARKER_DOC = `accountSecurity/${uid}`;
+  const stale = await authRest('/v1/accounts:signInWithPassword', { email, password, returnSecureToken: true });
+  const freshStale = async () => (await fetch(`http://127.0.0.1:9099/securetoken.googleapis.com/v1/token?key=${API_KEY}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `grant_type=refresh_token&refresh_token=${stale.refreshToken}`,
+  }).then((r) => r.json())).id_token;
+
+  // 1. Enrollment succeeded, the record write never happened (tab closed).
+  const { secondFactorToken } = await enrollSecondFactor(email, password);
+  check('interrupted enrollment: no record yet', (await fsGet(MARKER_DOC, secondFactorToken)) === 404);
+  check('interrupted enrollment: the gap is real, a pre-enrollment session still reads the data', (await fsGet(DATA, await freshStale())) === 200);
+
+  // 2. The next app page signed in with the code repairs it.
+  await goto(B, `http://127.0.0.1:${PORT_NEW}/apps/trip-planner/?r=${Date.now()}`, { settle: 1200 });
+  await assertIsolated(B);
+  await until(async () => (await evaluate(B, 'window.firebaseAuth && window.firebaseAuth.isSignedIn()')) === false, 20000, 400);
+  await signInWithSecondFactorInPage(B, email, password, claimsOf(secondFactorToken).aud);
+  check('a second-factor page load puts the record back', await until(async () => (await fsGet(MARKER_DOC, secondFactorToken)) === 200, 15000, 500));
+  check('after the repair, the pre-enrollment session is refused', (await fsGet(DATA, await freshStale())) === 403);
+
+  // 3. Removing the last authenticator, interrupted after the record went.
+  const fresh2fa = (await authRest(`/v1/projects/${claimsOf(secondFactorToken).aud}/accounts:lookup`, { localId: [uid] }, { Authorization: 'Bearer owner' })).users[0];
+  const del = await fetch(`${FS_DOCS}/${MARKER_DOC}`, { method: 'DELETE', headers: { Authorization: `Bearer ${secondFactorToken}` } });
+  check('a recent second-factor sign-in may remove the record', del.status === 200, String(del.status));
+  check('the factor is still on (the removal never happened)', (fresh2fa.mfaInfo || []).length === 1);
+  await goto(B, `http://127.0.0.1:${PORT_NEW}/apps/trip-planner/?r=${Date.now()}`, { settle: 1200 });
+  await assertIsolated(B);
+  check('the next page load puts the record back, so the gap does not stay open',
+    await until(async () => (await fsGet(MARKER_DOC, secondFactorToken)) === 200, 15000, 500));
+
+  // 4. Owner-run recovery: every factor removed with the admin API.
+  const project = claimsOf(secondFactorToken).aud;
+  const admin = await fetch(`${AUTH_REST}/v1/projects/${project}/accounts:update`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' }, body: JSON.stringify({ localId: uid, mfa: {} }),
+  });
+  check('admin recovery removes the factors', admin.ok);
+  const afterRecovery = await authRest('/v1/accounts:signInWithPassword', { email, password, returnSecureToken: true });
+  check('after recovery the password signs in again', !!afterRecovery.idToken);
+  check('but the synced data stays locked until a new authenticator', (await fsGet(DATA, afterRecovery.idToken)) === 403);
+  check('and the password-only session cannot remove the record',
+    (await fetch(`${FS_DOCS}/${MARKER_DOC}`, { method: 'DELETE', headers: { Authorization: `Bearer ${afterRecovery.idToken}` } })).status === 403);
+  await goto(B, `http://127.0.0.1:${PORT_NEW}/apps/trip-planner/?r=${Date.now()}`, { settle: 1200 });
+  await sleep(2000, 'repair check with no factors');
+  check('a page still holding an old second-factor session does not recreate anything (record already there, no factors)', (await fsGet(MARKER_DOC, secondFactorToken)) === 200);
+
+  // 5. Re-enrollment after recovery.
+  const { secondFactorToken: again } = await enrollSecondFactor(email, password);
+  check('after setting up a new authenticator, the data opens again', (await fsGet(DATA, again)) === 200);
+  check('every earlier password-only session is still refused', (await fsGet(DATA, await freshStale())) === 403 && (await fsGet(DATA, afterRecovery.idToken)) === 403);
+});
+
 async function main() {
   for (const p of [PORT_NEW, PORT_LEGACY, PORT_FRESH, CDP]) {
     if (!(await portFree(p))) throw new IsolationError(`port ${p} is in use; this run would drive somebody else's server. Set SYNC_EMULATOR_PORT / SYNC_EMULATOR_CDP.`);

@@ -37,7 +37,8 @@ import * as syncEngine from './storage-sync-robust.js';
 import {
   withSecondFactor,
   SECOND_FACTOR_REQUIRED,
-  MFA_ERROR_MESSAGES
+  MFA_ERROR_MESSAGES,
+  tokenHasSecondFactor
 } from '../assets/js/account-security-core.mjs';
 
 // Auth SDK, same pinned URL firebase-config.js uses, so this resolves to the
@@ -50,7 +51,8 @@ import {
   reauthenticateWithCredential,
   EmailAuthProvider,
   getMultiFactorResolver,
-  TotpMultiFactorGenerator
+  TotpMultiFactorGenerator,
+  multiFactor
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
 // Track active syncs
@@ -347,6 +349,35 @@ export function getAppSyncStatus() {
   };
 }
 
+// Accounts whose two-step record was checked on this page from a
+// second-factor session (once each).
+const accountSecurityChecked = new Map();
+
+/**
+ * Repair an interrupted enrollment or authenticator removal: a session that
+ * signed in with a second factor, on an account the server says has one,
+ * makes sure accountSecurity/{uid} exists (storage-sync-robust.js,
+ * ensureAccountSecurity). Sessions without the claim (everyone without
+ * two-step verification) return before any request.
+ */
+export function repairAccountSecurity(user) {
+  if (!user || user.isAnonymous || typeof user.getIdTokenResult !== 'function') return Promise.resolve(false);
+  if (typeof syncEngine.ensureAccountSecurity !== 'function') return Promise.resolve(false);
+  if (accountSecurityChecked.has(user.uid)) return accountSecurityChecked.get(user.uid);
+  const run = (async () => {
+    const { claims } = await user.getIdTokenResult();
+    // Not remembered: the same page may sign in again WITH a code (or enroll
+    // in the Security window), and that session must be checked then.
+    if (!tokenHasSecondFactor(claims)) { accountSecurityChecked.delete(user.uid); return false; }
+    await user.reload();
+    return syncEngine.ensureAccountSecurity(multiFactor(user).enrolledFactors.length);
+  })();
+  accountSecurityChecked.set(user.uid, run);
+  // A failed check (offline, say) runs again on the next auth delivery.
+  run.catch(() => accountSecurityChecked.delete(user.uid));
+  return run;
+}
+
 /**
  * Integration hook - call this from main.js auth state handler
  * This integrates with your existing Firebase Auth system
@@ -369,6 +400,9 @@ export function setupAppSyncIntegration() {
       // Hook into existing auth state changes
       window.firebaseAuth.onAuthStateChange((user) => {
         if (user) {
+          repairAccountSecurity(user).catch((error) => {
+            console.warn('Two-step record check failed:', error?.code || 'unknown');
+          });
           initAppSync().catch(error => {
             console.error('❌ App sync initialization failed:', error);
             // Broadcast so per-app UI (sync-status pill, banner) can show

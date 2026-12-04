@@ -33,6 +33,7 @@ export function eraseRivalNetworkIdentity() { return record('eraseRivalNetworkId
 export function eraseArenaIdentity() { return record('eraseArenaIdentity'); }
 export function eraseScheduledPredictions() { return record('eraseScheduledPredictions'); }
 export function eraseAccountSecurity() { return record('eraseAccountSecurity'); }
+export function ensureAccountSecurity(enrolledCount) { return record('ensureAccountSecurity', enrolledCount); }
 
 // The account boundary (2026-09-12 audit S-5). The latch is modelled as one
 // value on the fakes so a test can see what deletion set and released, and can

@@ -51,7 +51,8 @@ const {
   getSyncNamespaces,
   getSyncedLocalKeys,
   isDeletionConfirmed,
-  DELETE_CONFIRMATION_WORD
+  DELETE_CONFIRMATION_WORD,
+  repairAccountSecurity
 } = await import('../app-sync-init.js');
 
 const APP_SYNC_INIT_SRC = readFileSync(join(REPO_ROOT, 'sync-system/app-sync-init.js'), 'utf8');
@@ -429,4 +430,67 @@ test('a failed deletion leaves the local copy unmarked', async () => {
   const h = setup({ failures: { gymTrackerApp: 'permission-denied' } });
   await deleteAccount({ confirmation: 'DELETE', password: 'pw' });
   assert.equal(h.calls().includes('bumpOwnershipEpochs'), false);
+});
+
+/* -------- 4c. two-step record repair after an interrupted change -------- */
+
+function sessionUser(uid, { secondFactor, order = [] } = {}) {
+  return {
+    uid, isAnonymous: false,
+    async getIdTokenResult() {
+      order.push('token');
+      return { claims: { firebase: secondFactor ? { sign_in_second_factor: 'totp' } : {} } };
+    },
+    async reload() { order.push('reload'); }
+  };
+}
+
+test('two-step repair: a second-factor session reloads the factors, then has the record ensured with the server count', async () => {
+  setup();
+  globalThis.__deletionFakes.enrolledCount = 2;
+  const order = [];
+  await repairAccountSecurity(sessionUser('repair-1', { secondFactor: true, order }));
+  assert.deepEqual(order, ['token', 'reload']);
+  assert.ok(globalThis.__deletionFakes.calls.includes('ensureAccountSecurity:2'));
+});
+
+test('two-step repair: a session without a second factor makes no request at all', async () => {
+  setup();
+  const order = [];
+  assert.equal(await repairAccountSecurity(sessionUser('repair-2', { secondFactor: false, order })), false);
+  assert.deepEqual(order, ['token']);
+  assert.ok(!globalThis.__deletionFakes.calls.some((c) => c.startsWith('ensureAccountSecurity')));
+});
+
+test('two-step repair: anonymous sessions are skipped, and each account is checked once per page', async () => {
+  setup();
+  globalThis.__deletionFakes.enrolledCount = 1;
+  assert.equal(await repairAccountSecurity({ uid: 'anon', isAnonymous: true }), false);
+  const user = sessionUser('repair-3', { secondFactor: true });
+  await repairAccountSecurity(user);
+  await repairAccountSecurity(user);
+  assert.equal(globalThis.__deletionFakes.calls.filter((c) => c.startsWith('ensureAccountSecurity')).length, 1);
+});
+
+test('two-step repair: a failed check runs again on the next sign-in delivery', async () => {
+  setup({ failures: { 1: 'unavailable' } });
+  globalThis.__deletionFakes.enrolledCount = 1;
+  const user = sessionUser('repair-4', { secondFactor: true });
+  await assert.rejects(repairAccountSecurity(user));
+  globalThis.__deletionFakes.failures = {};
+  await repairAccountSecurity(user);
+  assert.equal(globalThis.__deletionFakes.calls.filter((c) => c === 'ensureAccountSecurity:1').length, 2);
+});
+
+test('two-step repair: a page whose session gains its second factor later (sign-in with the code, or enrolling) is checked then', async () => {
+  setup();
+  globalThis.__deletionFakes.enrolledCount = 1;
+  const before = sessionUser('repair-5', { secondFactor: false });
+  assert.equal(await repairAccountSecurity(before), false);
+  await repairAccountSecurity(sessionUser('repair-5', { secondFactor: true }));
+  assert.ok(globalThis.__deletionFakes.calls.includes('ensureAccountSecurity:1'));
+});
+
+test('two-step repair: the auth listener runs it for every signed-in delivery', () => {
+  assert.match(APP_SYNC_INIT_SRC, /if \(user\) \{\s*repairAccountSecurity\(user\)/);
 });

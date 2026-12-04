@@ -55,6 +55,14 @@ export function getMultiFactorResolver(_auth, error) {
   };
 }
 
+// The factors as the server has them: __deletionFakes.enrolledCount, else the
+// mfa fake's factors.
+export function multiFactor(_user) {
+  const state = fakes();
+  const n = state.enrolledCount ?? (state.mfa ? state.mfa.factors.length : 0);
+  return { enrolledFactors: Array.from({ length: n }, (_, i) => ({ uid: `f${i}`, factorId: 'totp' })) };
+}
+
 export async function deleteUser(user) {
   const state = fakes();
   state.calls.push(`deleteUser:${user.uid}`);
