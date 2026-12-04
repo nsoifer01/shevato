@@ -1873,6 +1873,110 @@ hits it (see `apps/arena/FINDINGS.md`). The 30 s dedupe key
 e2e masks it. That file is the arena fixer's; this entry stays until they
 retire it.
 
+## Two-step verification (TOTP), 2026-12-04
+
+What the code is and how to switch it on in production: root README,
+"Two-step verification (TOTP)". This section is what was measured and why
+the design is the shape it is.
+
+**Production state, read 2026-12-03 (GET only).** The Auth config's `subtype`
+is `FIREBASE_AUTH`, i.e. NOT upgraded to Identity Platform, and `mfa.state` is
+`DISABLED`. Email enumeration protection is on, anonymous sign-in is on, and
+there is no password policy and no reCAPTCHA config. The live Firestore
+ruleset was byte-identical to the repo's (`cbb22281`). The billing plan could
+not be read: the Cloud Billing API is disabled on the project, and enabling an
+API was not this task's to do.
+
+**What Google documents** (firebase.google.com/docs/auth/web/totp-mfa, /docs/auth,
+cloud.google.com/identity-platform/pricing, read 2026-12-03): TOTP needs the
+Identity Platform upgrade, the modular web SDK 9.19.1+ (the site pins 10.7.1,
+which exports `TotpMultiFactorGenerator`, `TotpSecret`, `getMultiFactorResolver`)
+and is enabled only through the Admin SDK or the config REST endpoint, not the
+console. "MFA requires email verification." The upgrade "does not require any
+migration". On Spark it brings a 3,000 daily-active-user cap for most
+providers (the pricing page's Spark column says "50K MAUs" instead; the docs
+page is the more specific one). Only SMS is described as billed per message.
+No page states whether the upgrade can be undone.
+
+**The Auth emulator does not implement TOTP** (firebase-tools 15.27.0):
+`mfaEnrollment:start` with `totpEnrollmentInfo` answers `INVALID_ARGUMENT :
+((Missing phoneEnrollmentInfo.))`. It does implement SMS MFA, and an SMS sign-in
+yields the same token claims (`firebase.sign_in_second_factor`,
+`second_factor_identifier`), so `tests/sync-emulator` uses an SMS factor as the
+stand-in. The TOTP code check itself runs only in production; the client code
+that drives it is covered by stubbed-SDK tests and the screens by screenshots
+with a mocked `mfaEnrollment:start` answer.
+
+**A refresh token issued BEFORE enrollment keeps working after it** (emulator,
+twice): it mints ID tokens without `sign_in_second_factor` indefinitely. So
+"Firebase asks for the code" protects new sign-ins only, and the server has to
+refuse password-only tokens of enrolled accounts. Firestore rules cannot see
+enrollment, hence the `accountSecurity/{uid}` marker: created only by a
+second-factor token (so a password cannot set or clear it), deleted only by a
+second-factor sign-in under five minutes old, never updated. The cost is one
+`exists()` read per request for accounts WITHOUT a second factor
+(`hasSecondFactor() ||` short-circuits it for the others). `accounts:lookup`
+does report `mfaInfo` to such a stale token, which is what the MapTap function
+keys on.
+
+**The client check must not be cached per tab.** The first version marked a
+tab "checked" in `sessionStorage`; a tab that checked before the account
+enrolled then never noticed afterwards and sat "signed in" with every sync
+refused. The e2e scenario caught it before it ran. `firebase-config.js` now
+checks on every page load (one `accounts:lookup`, off the critical path, only
+for sessions without the claim).
+
+**Emulator limits on sessions, so these are documented, not verified:** the
+emulator does not revoke refresh tokens on a password reset or a password
+change (a second device's refresh token survived both), while Google's
+manage-sessions page says production does ("major account change"). The
+Security panel's "Changing your password signs out every other device within
+an hour" rests on that documentation; check it once in production. What the
+emulator did show: after a password reset, a password sign-in still returns
+only `mfaPendingCredential` (reset does not bypass MFA), and admin
+`accounts:update` with `"mfa": {}` removes every factor (the recovery path).
+
+**Decisions.**
+- No recovery codes: Firebase has none, and a home-made scheme would be a
+  second way in that bypasses the factor. Recovery is a second authenticator,
+  then owner-run factor removal (README).
+- The stateless code step: `withSecondFactor` re-runs the password step with
+  the code instead of keeping a `MultiFactorResolver` between clicks, so no
+  pending credential is held anywhere. Only error codes are logged: a
+  multi-factor error carries the pending credential in `customData`.
+- No `otpauth://` link or copy button for the secret: the key is shown once
+  in the panel, as text and as the QR code (decoded from a screenshot to
+  confirm it is exactly the SDK's `generateQrCodeUrl`). Nothing about the
+  secret is stored; it is dropped when the step or the dialog ends.
+- Fresh second factor is required for: adding or removing an authenticator,
+  changing the password, deleting the account (all reauthenticate with
+  password plus code), and removing the marker (rules, five minutes). NOT for
+  Gym Tracker's and FPL Planner's per-app "delete cloud data": those remove
+  one app's cloud copy and leave the device's copy, and a session able to
+  call them can already overwrite the same data with ordinary writes, which
+  the brief says must not need re-verification. A freshness rule on deletes
+  would cost a reauth UI in two apps for no protection.
+- The apps' JSON exports (root README, "JSON import and export") read
+  the device's own storage, not the account, so there is nothing for a second
+  factor to guard there.
+- Open risk, by design of optional MFA: someone who knows the password of an
+  account WITHOUT two-step verification (and whose email is verified) can
+  enroll their own authenticator and lock the owner out until owner-run
+  recovery. No Firebase page read on 2026-12-04 documents an email telling the
+  owner a factor was added (the documented action emails are password reset,
+  email-change revocation and verification).
+
+**Not changed, and why it matters:** there are no backups. Firestore
+scheduled backups "require the Blaze pricing plan" and point-in-time recovery
+needs billing enabled (firebase.google.com/docs/firestore/backups and /pitr,
+read 2026-12-04), and the project is run at zero cost, so an account-wide
+delete is final; the devices' own copies are the
+only other copy, and account deletion clears this device's. The protection
+against accidental loss is the deletion gate itself and, since PR #697, the
+revision check on sync writes. Collections outside `users/{uid}` (Arena
+leaderboard and head-to-head, the MapTap network) are NOT under the marker:
+they are social records other players read, not private data.
+
 ## firestore.rules facts
 
 Fixed 2026-08-23 in the audit remediation round. The detail, including the
@@ -1909,6 +2013,11 @@ the site-level summary because the file is shared.
   every other collection under a user keep the plain owner rule. Rules tests:
   `apps/arena/tests-rules/rules.test.mjs`, "sync documents". Deploy order and
   the transition window: "Sync writes are revision-checked" below.
+- **Two-step verification (2026-12-04, NOT deployed when written).**
+  `accountSecurity/{uid}` and `meetsAccountPolicy()` on every rule under
+  `users/{uid}`: "Two-step verification (TOTP)" above. Rules tests: "two-step"
+  in `apps/arena/tests-rules/rules.test.mjs`, plus the emulator-issued-token
+  scenario in `tests/sync-emulator/run.mjs`.
 
 ## Sync writes are revision-checked (PR #697, 2026-11-30)
 

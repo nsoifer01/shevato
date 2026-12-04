@@ -191,6 +191,7 @@ skipped context. Then run `/doc-coverage` from clean master after shipping.
 - Dynamic header/footer injection via the partials system. The mobile menu traps focus and locks body scroll while open; every page, app shells included, has a skip link to a `<main id="main-content">` landmark.
 - Every page links `main.css`, the Raleway stylesheet and `assets/css/firebase-auth.css` directly (no `@import` chain; pinned by `tests/static/stylesheet-chain.test.mjs`).
 - Optional Firebase email/password auth for cross-device sync (apps work fine signed-out via localStorage).
+- Optional two-step verification (TOTP, Firebase Authentication with Identity Platform): a Security panel reached from the sign-out dialog, a code step in sign-in and in account deletion, and server-side enforcement in `firestore.rules` and the MapTap snapshot function. Setup, deploy order, recovery and rollback: "Two-step verification" under Deployment.
 - Account deletion built into the shared auth UI: reauthenticate, then delete every synced app namespace (sourced from `APP_SYNC_CONFIG`, so new apps are covered automatically), the account profile document, the MapTap network identity, local data, and finally the credential. Partial failures are reported honestly; shared Arena rows the rules do not let an owner delete are named in `privacy.html`.
 - Multi-language support (English, Russian, Hebrew) on the separately-branded landing via per-element `lang` attributes and a small switcher.
 - Reference SEO assets under `assets/seo/` (canonical Organization/WebSite JSON-LD plus a per-page metadata checklist).
@@ -608,6 +609,36 @@ Requesting indexing for a specific URL is UI-only. The Search Console API has no
 The one rule that has actually bitten: **never `Disallow` a path the pages themselves load.** Google's renderer obeys robots.txt for subresources, so a `Disallow` on something a page fetches deletes that content from the DOM Google indexes rather than merely hiding a file. `/partials/`, `/sync-system/`, `/firebase-config.js` and four dual-exposed Rising Shows scripts were all blocked that way until 2026-09-04, which cost every page its header and footer navigation in the index. `tests/static/robots-references.test.mjs` now fails on any recurrence.
 
 Firebase: the Auth "authorized domains" list in the Firebase console must keep the canonical apex `shevato.com` alongside the Netlify and `www` hosts (added 2026-08-22); a missing entry fails OAuth and email-link flows silently on the canonical URL.
+
+### Two-step verification (TOTP)
+
+Code: `assets/js/account-security-core.mjs` (pure helpers, tested under node), `assets/js/account-security.mjs` (the Security panel, loaded only when opened), `assets/js/vendor/qrcode-generator.mjs` (MIT QR encoder for the setup code), the sign-in and delete-account code steps in `assets/js/main.js`, `firebase-config.js` (`signIn` second-factor step, and signing out a session from before enrollment), `sync-system/app-sync-init.js` (`deleteAccount`), `firestore.rules` ("Two-step verification") and `netlify/functions/lib/maptap-snapshots.mjs` (`secondFactorSatisfied`). The account-holder view is described in `privacy.html`; the measurements behind the design are in the root `FINDINGS.md`, "Two-step verification".
+
+How it is enforced: enrolling makes Firebase Authentication demand the code on every new sign-in, password reset included. Enrolling also creates `accountSecurity/{uid}`; while it exists, every read and write under `users/{uid}` needs an ID token whose `firebase.sign_in_second_factor` claim is set, which is what refuses a device that stayed signed in from before enrollment. The MapTap snapshot function refuses such a token for any enrolled account.
+
+**Production needs three manual steps, in this order, before the feature works.** Until they are done the Security panel opens, but setting up an authenticator fails with "Two-step verification is not available yet" and nothing else changes.
+
+1. Upgrade the project to Firebase Authentication with Identity Platform (Firebase console, Authentication, Settings). Google documents it as needing no migration. On the Spark plan it adds a cap of 3,000 daily active users for most sign-in methods; TOTP itself is not listed as billed (Identity Platform charges per SMS message, and this site sends none). Treat the upgrade as permanent: no downgrade path is documented.
+2. Enable TOTP. There is no console switch; it is one call to the project configuration endpoint, with the owner's own credentials:
+   ```
+   TOKEN=$(gcloud auth print-access-token)
+   curl -X PATCH -H "Authorization: Bearer $TOKEN" -H 'x-goog-user-project: shevato-site' -H 'Content-Type: application/json' \
+     'https://identitytoolkit.googleapis.com/admin/v2/projects/shevato-site/config?updateMask=mfa' \
+     -d '{"mfa":{"providerConfigs":[{"state":"ENABLED","totpProviderConfig":{"adjacentIntervals":1}}]}}'
+   ```
+   `adjacentIntervals` is how many 30-second windows either side of now are accepted (0 to 10, Google's default 5); 1 is the RFC 6238 recommendation. Read it back with a GET on the same URL. This leaves SMS MFA (`mfa.state`) disabled.
+3. Deploy the rules: `npx -y firebase-tools@15.27.0 deploy --only firestore:rules --project shevato-site`, then `node scripts/firestore-rules-status.mjs --record-deployed`. The change is backward compatible: an account without `accountSecurity/{uid}` is treated exactly as before.
+
+Then merge. Enroll the owner account from the Security panel, add a second authenticator, sign out, and sign back in with a code.
+
+**Recovery when someone loses every authenticator.** There are no recovery codes (Firebase has none, and an invented scheme would be a bypass). The supported path is a second authenticator, which the panel asks for. Failing that, after confirming the request comes from the account holder, the owner removes the factors with the admin API, and the person enrolls again after signing in with their password. Verified against the Auth emulator; the field is Identity Toolkit's `mfa` on `accounts:update`:
+```
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'x-goog-user-project: shevato-site' -H 'Content-Type: application/json' \
+  'https://identitytoolkit.googleapis.com/v1/projects/shevato-site/accounts:update' -d '{"localId":"<uid>","mfa":{}}'
+```
+Their `accountSecurity/{uid}` marker stays, so their synced data stays locked until they enroll again. That is deliberate. Delete it with the Firebase console only if they choose to stay without two-step verification.
+
+**Rollback.** Reverting the client (a revert PR) removes the panel and the code step. Firebase still demands the code from enrolled accounts, and an old client cannot answer it, so before reverting, remove the factors of every enrolled account as above (or the old client's sign-in shows a generic error for them). Rolling the rules back restores password-only access to every account's synced data. Disabling TOTP (the PATCH above with `"state":"DISABLED"`) stops new enrollments; it is not documented what it does to existing ones, so do not rely on it as a rollback.
 
 `netlify.toml` is the ONLY place the site's CSP is defined (no `_headers` file, no `<meta http-equiv>`, no per-app copy). Because it ships as Report-Only, an origin missing from `connect-src` does not break anything, it just logs a console violation, so `tests/static/csp-connect-src.test.mjs` parses that header and fails when first-party client JS fetches an origin the policy does not allow (and when the policy lists one nothing uses). Adding a `fetch()` to a new origin means adding it to `connect-src` and to that test's inventory in the same change.
 

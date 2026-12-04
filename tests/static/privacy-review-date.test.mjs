@@ -63,14 +63,13 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const html = readFileSync(join(REPO_ROOT, 'privacy.html'), 'utf8');
 
 // The two most recent reviews. Append by moving CURRENT down to PREVIOUS.
-const PREVIOUS = { date: '25 October 2026', digest: '5bedfb1680ecb51fd8de980848b3a6adc2fee992e351f8135ba74643c3edcc65' };
+const PREVIOUS = { date: '17 November 2026', digest: 'f661b50700d858d06dfab78cd9ec81710c6f8dbbd2757bdabe28356fa1e24649' };
 const CURRENT = {
-  // MapTap Rivals now saves pre-game prediction snapshots (predicted rounds,
-  // total and place per player id) as a synced key, and its scheduled
-  // prediction function for accounts enabled by hand, its opt-out and its
-  // deletion with the account.
-  date: '17 November 2026',
-  digest: 'f661b50700d858d06dfab78cd9ec81710c6f8dbbd2757bdabe28356fa1e24649',
+  // Optional two-step verification (TOTP): what Firebase Authentication
+  // stores for it, the accountSecurity/{uid} record, the code in account
+  // deletion, and the record's removal with the account.
+  date: '4 December 2026',
+  digest: 'bae1b7ae5f55abcae7da6f20f6c82934d8a59d6cd4ba323cc4b9dffefa1ec923',
 };
 
 /**
