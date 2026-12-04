@@ -59,3 +59,20 @@ test('a waived run is rechecked within the hour, as a red one is', () => {
   assert.deepEqual(slotFor(at, '2026-11-09T18', { ok: true, waived: 2 }), { slot: '2026-11-09T19', recheck: true });
   assert.equal(slotFor(at, '2026-11-09T18', { ok: true, waived: 0 }), null);
 });
+
+test('the 2026-12-04 shape: FPL answered the run directly, so a refusal beside cache hits is partial', () => {
+  // #708: three reads refused in under three seconds, every other read a fresh
+  // cache hit, and FPL answering the run's own direct request 200 in 64 ms.
+  const responses = { 'bootstrap-static': backingOff, picks: refused, fixtures: freshFromCache, entry: freshFromCache };
+  assert.equal(refusedWhileFplAnswered(refused, responses), false, 'cache hits alone prove nothing');
+  assert.equal(refusedWhileFplAnswered(refused, responses, { fplAnswered: true }), true);
+  assert.equal(refusedWhileFplAnswered(backingOff, responses, { fplAnswered: true }), true);
+});
+
+test('a direct answer from FPL never excuses anything but a refusal', () => {
+  for (const cause of ['error', 'refreshing', 'quota', null]) {
+    const h = headers({ 'x-fpl-stale': 'true', ...(cause ? { 'x-fpl-upstream': cause } : {}) });
+    assert.equal(refusedWhileFplAnswered(h, { it: h }, { fplAnswered: true }), false, String(cause));
+  }
+  assert.equal(refusedWhileFplAnswered(freshFromFpl, { entry: freshFromFpl }, { fplAnswered: true }), false);
+});

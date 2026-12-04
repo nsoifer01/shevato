@@ -137,6 +137,22 @@ export const MUTANTS = [
     tests: [T('probe-refusal-waiver')],
     guards: 'A stale copy from an FPL error, our quota or no stated cause is never waived; only an FPL refusal is (2026-11-09, ledger row 48).',
   },
+  {
+    id: 'probe-refusal-waiver-ignores-direct-answer',
+    file: `${APP}/scripts/lib/probe.mjs`,
+    find: '  if (fplAnswered) return true;\n',
+    replace: '',
+    tests: [T('probe-refusal-waiver')],
+    guards: 'FPL answering the run directly proves a refusal partial when every other read was a cache hit (#708, 2026-12-04, ledger row 56).',
+  },
+  {
+    id: 'health-direct-answer-always-proof',
+    file: 'netlify/functions/lib/fpl-health-run.mjs',
+    find: 'fplAnswered: !!(diagnosis && diagnosis.answered),',
+    replace: 'fplAnswered: true,',
+    tests: [NT('fpl-health')],
+    guards: 'Only a 2xx from FPL is proof: FPL refusing the direct request too is a block, red at once (#708, 2026-12-04, ledger row 56).',
+  },
   // ---- transfer-state.js: the free-transfer bank (FPL's five rules). ----
   {
     id: 'ts-chip-week-plus-one',

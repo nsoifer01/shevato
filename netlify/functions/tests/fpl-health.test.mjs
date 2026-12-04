@@ -749,6 +749,26 @@ test('a partial refusal is excused once: the next run still refused fails, and a
   assert.ok(second.failed.some((f) => f.name === `the proxy serves ${TRANSFERS} fresh and uncached by browsers`), JSON.stringify(second.failed));
 });
 
+test('the 2026-12-04 shape: refused reads beside cache hits pass when FPL answers the run directly, and fail when it does not', async () => {
+  // #708 (00:41 UTC): bootstrap and the picks refused, then backing off; every
+  // other read a fresh cache HIT, so no fresh miss proved FPL was answering;
+  // FPL answered the run's own direct request 200 in 64 ms.
+  const stale = (cause) => new Response(JSON.stringify(SAMPLE.bootstrap), { status: 200, headers: { ...healthyHeaders, 'x-fpl-stale': 'true', 'x-fpl-age-seconds': '1445', 'x-fpl-upstream': cause } });
+  const entries = () => entryBodies({ [PICKS]: (n) => (n === 0 ? degraded('refused', { body: REAL_ENTRY.picks }) : degraded('backoff', { body: REAL_ENTRY.picks })) });
+  const run = (fplStatus) => {
+    const proxy = production({ entries: entries(), fplStatus });
+    let reads = 0;
+    return async (url, init) => (url.includes('path=bootstrap-static') ? stale(reads++ === 0 ? 'refused' : 'backoff') : proxy(url, init));
+  };
+  const answered = await runScheduledProbe({ store: memoryStore(), fetchImpl: run(200), now: () => NOW, rereadDelayMs: 0 });
+  assert.equal(answered.ok, true, JSON.stringify(answered.failed));
+  assert.equal(answered.waived, 2);
+  assert.ok(answered.lines.some((l) => /^upstream +FPL itself answered 200 in \d+ ms/.test(l)), answered.lines.join('\n'));
+  const refusedToo = await runScheduledProbe({ store: memoryStore(), fetchImpl: run(403), now: () => NOW, rereadDelayMs: 0 });
+  assert.equal(refusedToo.ok, false, 'FPL refusing the direct request too is a block, red at once');
+  assert.ok(refusedToo.failed.some((f) => f.name === 'the proxy serves bootstrap-static fresh and uncached by browsers' && /FPL itself answered 403/.test(f.saw)), JSON.stringify(refusedToo.failed));
+});
+
 test('an answer degraded for our own reasons is never re-read: no cause, our quota, or a status FPL did not cause', async () => {
   for (const [label, answer] of [
     ['stale with no cause', () => new Response(JSON.stringify(REAL_ENTRY.transfers), { status: 200, headers: { ...healthyHeaders, 'x-fpl-stale': 'true', 'x-fpl-age-seconds': '21600' } })],
