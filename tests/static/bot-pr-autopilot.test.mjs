@@ -718,6 +718,23 @@ test('a 5xx that outlasts every retry still throws with its status', async () =>
   assert.equal(calls.length, 4, 'one attempt plus one per delay');
 });
 
+test('a dropped connection is retried like a 5xx, and rethrown when the retries run out', async () => {
+  let calls = 0;
+  const dropsThenOk = async () => {
+    calls++;
+    if (calls < 3) throw new TypeError('fetch failed');
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  };
+  const api = createApi({ token: 't', repo: REPO, fetchImpl: dropsThenOk, retryDelaysMs: [1, 1, 1], sleep: async () => {} });
+  assert.deepEqual(await api.request('GET', `/repos/${REPO}/pulls/663`), { ok: true });
+  assert.equal(calls, 3);
+  calls = 0;
+  const alwaysDrops = async () => { calls++; throw new TypeError('fetch failed'); };
+  const failing = createApi({ token: 't', repo: REPO, fetchImpl: alwaysDrops, retryDelaysMs: [1, 1, 1], sleep: async () => {} });
+  await assert.rejects(() => failing.request('GET', '/x'), /fetch failed/);
+  assert.equal(calls, 4, 'one attempt plus one per delay');
+});
+
 test('a 4xx answer is never retried', async () => {
   for (const status of [403, 404, 422]) {
     const { fetchImpl, calls } = flakyFetch([status]);

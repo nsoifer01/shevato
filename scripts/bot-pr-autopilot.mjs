@@ -80,7 +80,7 @@ export function failedChecks(checkRuns) {
   return checkRuns.filter((c) => isOurCheck(c) && bad.has(c.conclusion));
 }
 
-// The waits before each retry of a 5xx answer, used by `main`. On 2026-11-12
+// The waits before each retry of a 5xx answer or a dropped connection, used by `main`. On 2026-11-12
 // one `GET /pulls/663 -> 503` killed the refresh run mid-watch: auto-merge
 // still merged #663 a minute later, but the run went red and its head branch
 // was never deleted. createApi defaults to no retries, so every other caller
@@ -106,12 +106,16 @@ export function createApi({
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     };
-    let res = await doFetch(`${base}${path}`, init);
+    // A dropped connection (fetch throwing) is retried like a 5xx, and the
+    // last one is rethrown when every retry is spent.
+    const attempt = () => doFetch(`${base}${path}`, init).catch((err) => ({ thrown: err }));
+    let res = await attempt();
     for (const delay of retryDelaysMs) {
-      if (res.status < 500) break;
+      if (!res.thrown && res.status < 500) break;
       await sleep(delay);
-      res = await doFetch(`${base}${path}`, init);
+      res = await attempt();
     }
+    if (res.thrown) throw res.thrown;
     const text = await res.text();
     let parsed = null;
     if (text) { try { parsed = JSON.parse(text); } catch { parsed = { raw: text }; } }
