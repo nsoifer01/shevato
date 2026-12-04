@@ -1,4 +1,5 @@
-// Genuine TOTP check against a SEPARATE, disposable Firebase project.
+// Genuine TOTP check against Firebase: a disposable project, or production
+// with --allow-production (owner-approved runs only).
 //
 // The Auth emulator has no TOTP (root FINDINGS.md, "Two-step verification"),
 // so every automated two-step test in this repo uses an SMS factor or a
@@ -7,12 +8,22 @@
 // codes with RFC 6238 itself, and prints what Firebase actually does,
 // including the things no Google page states (code replay, revocation).
 //
-// NEVER against production: it creates and deletes accounts, and it refuses
-// shevato-site and the production API key outright. The procedure that sets
-// up the test project (owner-run) is in the root README, "Two-step
-// verification (TOTP)", "Checking real TOTP before production".
+// It creates ONE synthetic account (totp-live-<time>@example.com), never
+// touches any other, and deletes it (and its Firestore documents) at the end.
+// It refuses shevato-site and the production API key unless
+// --allow-production is given; then the key is read from firebase-config.js,
+// never typed or copied. The procedures are in the root README, "Two-step
+// verification (TOTP)".
 //
 //   node tests/totp-live/run.mjs --project <test-project-id> --api-key <its web API key> [--firestore]
+//   node tests/totp-live/run.mjs --project shevato-site --allow-production [--firestore]
+//
+// Timing (measured on production, 2026-12-04, FINDINGS "Two-step
+// verification"): a code is sent a few seconds INTO a fresh window, never at
+// the boundary; once a code for a window has been accepted (enrollment
+// included), codes for that window and every earlier one are refused, so each
+// acceptance check uses a window nothing has used yet. Wrong codes are kept to
+// two: about seven in a row make Firebase answer QUOTA_EXCEEDED for minutes.
 //
 // Admin calls (verify the test email, recovery, cleanup) use the owner's own
 // `gcloud auth print-access-token`. --firestore also checks the rules, which
@@ -60,28 +71,40 @@ export function totp(key, { atMs = Date.now(), periodSec = 30, digits = 6, algor
 }
 
 /** Refuse anything that could be production. Returns the reason, or null. */
-export function refuseProduction({ project, apiKey }) {
+export function refuseProduction({ project, apiKey, allowProduction = false }) {
+  if (allowProduction) {
+    if (project !== PRODUCTION_PROJECT) return `--allow-production is only for ${PRODUCTION_PROJECT}`;
+    return null;
+  }
   if (!project || !apiKey) return 'both --project and --api-key are required';
-  if (project === PRODUCTION_PROJECT) return `refusing ${PRODUCTION_PROJECT}: this script creates accounts`;
+  if (project === PRODUCTION_PROJECT) return `refusing ${PRODUCTION_PROJECT}: this script creates accounts (owner-approved runs add --allow-production)`;
   if (apiKey === PRODUCTION_API_KEY) return 'refusing the production API key: this script creates accounts';
   return null;
 }
 
 function args(argv) {
-  const out = { firestore: false };
+  const out = { firestore: false, allowProduction: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--project') out.project = argv[++i];
     else if (argv[i] === '--api-key') out.apiKey = argv[++i];
     else if (argv[i] === '--firestore') out.firestore = true;
+    else if (argv[i] === '--allow-production') out.allowProduction = true;
   }
   return out;
+}
+
+/** Milliseconds to wait so a code is sent `intoWindowSec` into the next window. */
+export function msUntilFreshWindow(nowMs, periodSec = 30, intoWindowSec = 5) {
+  const period = periodSec * 1000;
+  return period - (nowMs % period) + intoWindowSec * 1000;
 }
 
 async function main() {
   const opt = args(process.argv.slice(2));
   const refusal = refuseProduction(opt);
   if (refusal) { console.error(refusal); process.exit(2); }
-  const { project, apiKey } = opt;
+  const { project } = opt;
+  const apiKey = opt.allowProduction ? PRODUCTION_API_KEY : opt.apiKey;
   const owner = execFileSync('gcloud', ['auth', 'print-access-token'], { encoding: 'utf8' }).trim();
   const ID = 'https://identitytoolkit.googleapis.com';
   const results = [];
@@ -100,11 +123,15 @@ async function main() {
   const refresh = async (rt) => (await fetch(`https://securetoken.googleapis.com/v1/token?key=${apiKey}`, {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(rt)}`,
   }).then((r) => r.json()));
-  const waitForNextWindow = async (periodSec) => {
-    const ms = periodSec * 1000 - (Date.now() % (periodSec * 1000)) + 500;
-    console.log(`     (waiting ${Math.round(ms / 1000)} s for the next code window)`);
+  const windowOf = (periodSec) => Math.floor(Date.now() / 1000 / periodSec);
+  const waitForFreshWindow = async (periodSec) => {
+    const ms = msUntilFreshWindow(Date.now(), periodSec);
+    console.log(`     (waiting ${Math.round(ms / 1000)} s, to a few seconds into the next code window)`);
     await new Promise((r) => setTimeout(r, ms));
   };
+  // Firebase's own throttle, not an application defect: say so plainly.
+  const why = (r) => (errorOf(r) === 'QUOTA_EXCEEDED' || /^QUOTA_EXCEEDED/.test(errorOf(r)))
+    ? `${errorOf(r)} (Firebase's wrong-code throttle, a provider limit: wait about 6 minutes)` : errorOf(r);
 
   const cfg = await fetch(`${ID}/admin/v2/projects/${project}/config`, { headers: { Authorization: `Bearer ${owner}`, 'x-goog-user-project': project } }).then((r) => r.json());
   const totpCfg = ((cfg.mfa && cfg.mfa.providerConfigs) || []).find((p) => p.totpProviderConfig);
@@ -131,6 +158,8 @@ async function main() {
     note('secret parameters', JSON.stringify({ ...params, keyBytes: key.length }));
     const wrongEnroll = await call('/v2/accounts/mfaEnrollment:finalize', { idToken: before.json.idToken, displayName: 'wrong', totpVerificationInfo: { sessionInfo: s.sessionInfo, verificationCode: '000000' === totp(key, params) ? '111111' : '000000' } });
     check('a wrong code does not enroll', !wrongEnroll.ok, errorOf(wrongEnroll));
+    await waitForFreshWindow(params.periodSec);
+    const enrolledWindow = windowOf(params.periodSec);
     const enrolled = await call('/v2/accounts/mfaEnrollment:finalize', { idToken: before.json.idToken, displayName: 'Phone A', totpVerificationInfo: { sessionInfo: s.sessionInfo, verificationCode: totp(key, params) } });
     check('the right code enrolls', enrolled.ok, enrolled.ok ? '' : errorOf(enrolled));
     const enrolledClaims = claims(enrolled.json.idToken).firebase;
@@ -143,26 +172,41 @@ async function main() {
     check('a password sign-in returns no ID token, only a pending credential', !pending.json.idToken && !!pending.json.mfaPendingCredential);
     const factorA = (pending.json.mfaInfo || [])[0] || {};
     check('the pending sign-in lists a TOTP factor', !!factorA.totpInfo, JSON.stringify(factorA).slice(0, 120));
-    const signInWith = async (code, enrollmentId = factorA.mfaEnrollmentId) => {
-      const p = await call('/v1/accounts:signInWithPassword', { email, password, returnSecureToken: true });
-      return call('/v2/accounts/mfaSignIn:finalize', { mfaPendingCredential: p.json.mfaPendingCredential, mfaEnrollmentId: enrollmentId, totpVerificationInfo: { verificationCode: code } });
-    };
-    const wrong = await signInWith(totp(key, { ...params, step: 40 }));
-    check('a wrong code does not sign in', !wrong.ok, errorOf(wrong));
-    const old = await signInWith(totp(key, { ...params, step: -(adjacent + 2) }));
-    check(`a code ${adjacent + 2} windows old (outside adjacentIntervals ${adjacent}) does not sign in`, !old.ok, errorOf(old));
+    const finalize = (p, code, enrollmentId = factorA.mfaEnrollmentId) =>
+      call('/v2/accounts/mfaSignIn:finalize', { mfaPendingCredential: p.json.mfaPendingCredential, mfaEnrollmentId: enrollmentId, totpVerificationInfo: { verificationCode: code } });
+    // Every check below reuses this one pending credential, the way the site
+    // keeps its challenge: one request per code, the password sent once.
+    const near = new Set(Array.from({ length: 2 * adjacent + 7 }, (_, i) => totp(key, { ...params, step: i - adjacent - 3 })));
+    let typo = '000000';
+    for (let n = 135791; near.has(typo); n += 7919) typo = String(n % 10 ** params.digits).padStart(params.digits, '0');
+    const wrong = await finalize(pending, typo);
+    check('a wrong code does not sign in', !wrong.ok && /INVALID_CODE/.test(errorOf(wrong)), why(wrong));
+    // A future window outside adjacentIntervals: refused by the window alone
+    // (no code for it was ever used, so replay protection plays no part).
+    const ahead = await finalize(pending, totp(key, { ...params, step: adjacent + 2 }));
+    check(`a code ${adjacent + 2} windows ahead (outside adjacentIntervals ${adjacent}) does not sign in`, !ahead.ok, why(ahead));
+    let first = { ok: false, json: {} };
     if (adjacent >= 1) {
-      const prev = await signInWith(totp(key, { ...params, step: -1 }));
-      check('the previous window\'s code is accepted (adjacentIntervals >= 1)', prev.ok, prev.ok ? '' : errorOf(prev));
+      // The previous window's code, for a window after the enrollment's, so
+      // it was never used: this checks the window, not replay.
+      while (windowOf(params.periodSec) - 1 <= enrolledWindow) await waitForFreshWindow(params.periodSec);
+      const prev = await finalize(pending, totp(key, { ...params, step: -1 }));
+      check('the previous window\'s code (never used) is accepted (adjacentIntervals >= 1)', prev.ok, prev.ok ? '' : why(prev));
+      if (prev.ok) first = prev;
     }
-    await waitForNextWindow(params.periodSec);
+    // The current code, on a fresh pending credential (the one above is spent
+    // once a code is accepted).
+    const again = await call('/v1/accounts:signInWithPassword', { email, password, returnSecureToken: true });
     const code = totp(key, params);
-    const first = await signInWith(code);
-    check('the current code signs in', first.ok, first.ok ? '' : errorOf(first));
+    const current = await finalize(again, code);
+    check('the current code signs in', current.ok, current.ok ? '' : why(current));
+    if (current.ok) first = current;
     const signedClaims = first.ok ? claims(first.json.idToken).firebase : {};
     note('second-factor token claims', JSON.stringify({ sign_in_second_factor: signedClaims.sign_in_second_factor, second_factor_identifier: signedClaims.second_factor_identifier, sign_in_provider: signedClaims.sign_in_provider }));
-    const replay = await signInWith(code);
-    note('the same code used again in the same window', replay.ok ? 'ACCEPTED (replay possible within the window)' : `refused: ${errorOf(replay)}`);
+    // Replay, on purpose: the code just accepted, again.
+    const replayPending = await call('/v1/accounts:signInWithPassword', { email, password, returnSecureToken: true });
+    const replay = await finalize(replayPending, code);
+    check('replay protection: the code just used is refused when sent again', !replay.ok, replay.ok ? 'ACCEPTED' : why(replay));
     let session = first.json;
 
     // Firestore rules with real TOTP tokens.
@@ -176,20 +220,16 @@ async function main() {
       check('the real TOTP token reads it', (await fs('GET', `users/${uid}`, session.idToken)) === 200);
     }
 
-    // A second authenticator, from the second-factor session.
+    // A second TOTP factor: Identity Platform allows one per account, so a
+    // second device carries the same setup instead (a provider limit).
     const start2 = await call('/v2/accounts/mfaEnrollment:start', { idToken: session.idToken, totpEnrollmentInfo: {} });
-    const key2 = start2.ok ? base32Decode(start2.json.totpSessionInfo.sharedSecretKey) : null;
-    const enrolled2 = start2.ok ? await call('/v2/accounts/mfaEnrollment:finalize', { idToken: session.idToken, displayName: 'Phone B', totpVerificationInfo: { sessionInfo: start2.json.totpSessionInfo.sessionInfo, verificationCode: totp(key2, params) } }) : start2;
-    check('a second authenticator enrolls', enrolled2.ok, enrolled2.ok ? '' : errorOf(enrolled2));
-    if (enrolled2.ok) session = enrolled2.json;
-    const lookup = await call('/accounts:lookup', { localId: [uid] }, { admin: true });
-    const factors = (lookup.json.users && lookup.json.users[0].mfaInfo) || [];
-    check('the account lists two factors', factors.length === 2, String(factors.length));
-    const factorB = factors.find((f) => f.displayName === 'Phone B');
-    await waitForNextWindow(params.periodSec);
-    const viaB = factorB ? await signInWith(totp(key2, params), factorB.mfaEnrollmentId) : { ok: false };
-    check('the second authenticator signs in on its own', viaB.ok, viaB.ok ? '' : errorOf(viaB));
-    if (viaB.ok) session = viaB.json;
+    check('a second TOTP factor is refused by Firebase (SECOND_FACTOR_LIMIT_EXCEEDED, one per account)', !start2.ok && /SECOND_FACTOR_LIMIT_EXCEEDED/.test(errorOf(start2)), errorOf(start2));
+    // The same setup on a second device: the same secret, so the same codes;
+    // either device's code signs in.
+    await waitForFreshWindow(params.periodSec);
+    const secondDevice = await finalize(await call('/v1/accounts:signInWithPassword', { email, password, returnSecureToken: true }), totp(Buffer.from(key), params));
+    check('a second device holding the same setup signs in with its code', secondDevice.ok, secondDevice.ok ? '' : why(secondDevice));
+    if (secondDevice.ok) session = secondDevice.json;
 
     // Password change.
     const newPassword = randomBytes(12).toString('base64url');
@@ -203,7 +243,7 @@ async function main() {
     // Removing a factor.
     const live = changed.ok ? changed.json.idToken : session.idToken;
     const withdrawn = await call('/v2/accounts/mfaEnrollment:withdraw', { idToken: live, mfaEnrollmentId: factorA.mfaEnrollmentId });
-    check('a recent second-factor session removes one authenticator', withdrawn.ok, withdrawn.ok ? '' : errorOf(withdrawn));
+    check('a recent second-factor session removes the authenticator', withdrawn.ok, withdrawn.ok ? '' : errorOf(withdrawn));
 
     // Owner-run recovery.
     const recovered = await call('/accounts:update', { localId: uid, mfa: {} }, { admin: true });
