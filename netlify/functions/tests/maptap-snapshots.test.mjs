@@ -355,3 +355,38 @@ test('uidFromIdToken: a failing or odd lookup is never a user', async () => {
   assert.equal(await uidFromIdToken('short', async () => { throw new Error('must not be called'); }), null);
   assert.equal(SNAPSHOT_STORE, 'maptap-snapshots');
 });
+
+// Two-step verification. The lookup answers the way Google's accounts:lookup
+// does (the Auth emulator returned mfaInfo for an enrolled account even to a
+// token minted from a pre-enrollment refresh token, 2026-12-03); the expected
+// verdicts are the rule written out, not the function's own output.
+function jwt(firebase) {
+  const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  return `${b64u({ alg: 'RS256' })}.${b64u({ sub: 'u1', firebase })}.signature-checked-by-google`;
+}
+const lookupAnswers = (user) => async () => ({ ok: true, json: async () => ({ users: [user] }) });
+const ENROLLED = { localId: 'u1', mfaInfo: [{ mfaEnrollmentId: 'f1', totpInfo: {} }] };
+
+test('uidFromIdToken: an enrolled account needs a token that passed its second factor', async () => {
+  const passwordOnly = jwt({ sign_in_provider: 'password' });
+  const withTotp = jwt({ sign_in_provider: 'password', sign_in_second_factor: 'totp', second_factor_identifier: 'f1' });
+  assert.equal(await uidFromIdToken(passwordOnly, lookupAnswers(ENROLLED)), null, 'pre-enrollment or stolen password session');
+  assert.equal(await uidFromIdToken(withTotp, lookupAnswers(ENROLLED)), 'u1');
+  assert.equal(await uidFromIdToken(jwt({ sign_in_provider: 'password', sign_in_second_factor: '' }), lookupAnswers(ENROLLED)), null);
+  assert.equal(await uidFromIdToken('not.a-valid-payload.x-long-enough', lookupAnswers(ENROLLED)), null, 'an undecodable token is refused');
+});
+
+test('uidFromIdToken: an account without two-step verification is unchanged', async () => {
+  const passwordOnly = jwt({ sign_in_provider: 'password' });
+  assert.equal(await uidFromIdToken(passwordOnly, lookupAnswers({ localId: 'u1' })), 'u1');
+  assert.equal(await uidFromIdToken(passwordOnly, lookupAnswers({ localId: 'u1', mfaInfo: [] })), 'u1');
+});
+
+test('handleSnapshots: a password-only session of an enrolled account cannot delete its data', async () => {
+  const store = memStore();
+  await store.setJSON(rosterKey('u1'), { me: 'x' });
+  const res = await handleSnapshots(req('DELETE', { token: jwt({ sign_in_provider: 'password' }) }),
+    { store, allowlist: 'u1', fetchImpl: lookupAnswers(ENROLLED) });
+  assert.equal(res.status, 401);
+  assert.ok(await store.get(rosterKey('u1')), 'nothing was removed');
+});
