@@ -177,6 +177,26 @@ export function drillStatus(kind, nowIso) {
   throw new Error(`--drill takes failure or recovery, not ${kind}`);
 }
 
+// GitHub's API, asked again after a dropped connection, a 429 or a 5xx, the
+// body read inside the attempt so a connection cut mid-body is retried too.
+// One blip there failed the monitor with exit 2 on a healthy site.
+export const API_RETRY_DELAYS_MS = [5000, 15000, 30000];
+export function retryingApi(api, { delays = API_RETRY_DELAYS_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  return async (path, init) => {
+    for (const delay of [...delays, null]) {
+      try {
+        const res = await api(path, init);
+        const text = await res.text();
+        if ((res.status === 429 || res.status >= 500) && delay !== null) { await sleep(delay); continue; }
+        return new Response(res.status === 204 ? null : text, { status: res.status, headers: res.headers });
+      } catch (err) {
+        if (delay === null) throw err;
+        await sleep(delay);
+      }
+    }
+  };
+}
+
 async function readOnce(url, fetchImpl, sleep) {
   let last = null;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -221,13 +241,13 @@ async function main(argv) {
   // The clock is read after the wait, so staleness is judged as of now.
   const judgedAt = drill ? nowIso : new Date().toISOString();
   const { problems, latest } = assess({ ...reading, nowMs: Date.parse(judgedAt), expectAt });
-  const api = (path, init = {}) => fetch(`https://api.github.com/repos/${repo}${path}`, {
+  const api = retryingApi((path, init = {}) => fetch(`https://api.github.com/repos/${repo}${path}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'shevato-fpl-health',
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
     },
-  });
+  }));
   const runUrl = process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL || 'https://github.com'}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}` : null;
   const mention = process.env.FPL_HEALTH_MENTION || repo.split('/')[0];
   const result = await reconcile({ problems, latest, api, marker: drill ? DRILL_MARKER : MARKER, mention, statusUrl, runUrl, nowIso: judgedAt });

@@ -189,3 +189,40 @@ test('expect_at from the workflow input is used only when it is a time', () => {
   assert.equal(parseExpectAt(undefined), null);
   assert.equal(parseExpectAt('junk'), null);
 });
+
+// One GitHub API blip used to fail the monitor (exit 2) on a healthy site.
+test('the GitHub API is asked again after a dropped connection, a 429 or a 5xx, and a lasting failure still shows', async () => {
+  const { retryingApi } = await import('../scripts/health-monitor.mjs');
+  let calls = 0;
+  const waits = [];
+  const blips = retryingApi(async () => {
+    calls++;
+    if (calls === 1) throw new TypeError('fetch failed');
+    if (calls === 2) return new Response('slow down', { status: 429 });
+    if (calls === 3) return new Response('', { status: 502 });
+    return new Response('[{"number":1}]', { status: 200 });
+  }, { sleep: async (ms) => { waits.push(ms); } });
+  const res = await blips('/issues');
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), [{ number: 1 }]);
+  assert.deepEqual(waits, [5000, 15000, 30000]);
+
+  calls = 0;
+  const down = retryingApi(async () => { calls++; return new Response('', { status: 503 }); }, { sleep: async () => {} });
+  assert.equal((await down('/issues')).status, 503);
+  assert.equal(calls, 4, 'one attempt plus one per delay');
+
+  const refused = retryingApi(async () => { calls++; return new Response('{}', { status: 404 }); }, { sleep: async () => {} });
+  calls = 0;
+  assert.equal((await refused('/issues/9')).status, 404);
+  assert.equal(calls, 1, 'a 4xx other than 429 is an answer');
+
+  const gone = retryingApi(async () => { throw new TypeError('fetch failed'); }, { sleep: async () => {} });
+  await assert.rejects(gone('/issues'), /fetch failed/);
+});
+
+test('the monitor reaches GitHub only through the retrying wrapper', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../scripts/health-monitor.mjs', import.meta.url), 'utf8');
+  assert.match(src, /const api = retryingApi\(\(path, init = \{\}\) => fetch\(`https:\/\/api\.github\.com\/repos\//);
+});
