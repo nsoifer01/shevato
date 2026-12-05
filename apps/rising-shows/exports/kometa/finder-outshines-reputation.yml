@@ -14,8 +14,8 @@ collections:
     collection_order: release
     sync_mode: sync
     tmdb_show:
-      - 65988
       - 44606
+      - 65988
       - 48860
       - 71914
       - 1403

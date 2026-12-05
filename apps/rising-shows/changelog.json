@@ -1,6 +1,272 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-05T15:50:58.758Z",
+      "totals": {
+        "seasons": 68238,
+        "delta": 23
+      },
+      "shapeCounts": {
+        "rebound": 9866,
+        "big-finale": 11948,
+        "u-shaped": 2688,
+        "rollercoaster": 13576,
+        "mid-peak": 4389,
+        "consistent": 2569,
+        "bad-finale": 4393,
+        "front-loaded": 3121,
+        "slow-burn": 4018,
+        "declining": 1670,
+        "saved-best-for-last": 1382,
+        "shape-drift": 1403,
+        "rising": 2394
+      },
+      "shapeDeltas": {
+        "big-finale": -5,
+        "u-shaped": -3,
+        "rollercoaster": -5,
+        "mid-peak": 1,
+        "consistent": 2,
+        "bad-finale": 2,
+        "front-loaded": 4,
+        "slow-burn": -1,
+        "declining": 5,
+        "saved-best-for-last": -4,
+        "shape-drift": -2,
+        "rising": 6
+      },
+      "added": [
+        {
+          "seriesId": "tt12004706",
+          "title": "Panchayat",
+          "season": 5,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt36475261",
+          "title": "Pride and Prejudice",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt51582259",
+          "title": "Animation vs.",
+          "season": 1,
+          "seasonYear": 2015
+        },
+        {
+          "seriesId": "tt0764947",
+          "title": "Germany's Next Topmodel",
+          "season": 3,
+          "seasonYear": 2008
+        },
+        {
+          "seriesId": "tt39345575",
+          "title": "Den ofrivillige tomten",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt36981604",
+          "title": "Die Düsteren",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0206512",
+          "title": "SpongeBob SquarePants",
+          "season": 18,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt50986405",
+          "title": "World War II: Behind Enemy Lines",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt3612510",
+          "title": "AniMat's Reviews",
+          "season": 7,
+          "seasonYear": 2016
+        },
+        {
+          "seriesId": "tt0065323",
+          "title": "NFL Monday Night Football",
+          "season": 57,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt28519332",
+          "title": "The Ruling Class",
+          "season": 1,
+          "seasonYear": 2023
+        },
+        {
+          "seriesId": "tt35995459",
+          "title": "Hotel Inhumans",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt50366235",
+          "title": "Salish's 12 Games of Christmas",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt1726408",
+          "title": "La chicharra",
+          "season": 1,
+          "seasonYear": 1979
+        },
+        {
+          "seriesId": "tt1745739",
+          "title": "Las Fierbinti",
+          "season": 27,
+          "seasonYear": 2025
+        },
+        {
+          "seriesId": "tt1745739",
+          "title": "Las Fierbinti",
+          "season": 28,
+          "seasonYear": 2025
+        },
+        {
+          "seriesId": "tt13722586",
+          "title": "Haminations",
+          "season": 1,
+          "seasonYear": 2017
+        },
+        {
+          "seriesId": "tt17011496",
+          "title": "The Secret Score",
+          "season": 1,
+          "seasonYear": 2024
+        },
+        {
+          "seriesId": "tt3648822",
+          "title": "AniMat's Classic Reviews",
+          "season": 2,
+          "seasonYear": 2014
+        },
+        {
+          "seriesId": "tt38942161",
+          "title": "Westend Girl",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39309223",
+          "title": "Shakedown",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt50828583",
+          "title": "What a Boss Wants",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt9042194",
+          "title": "Tonttu Toljanterin tuhmaikä",
+          "season": 1,
+          "seasonYear": 2011
+        }
+      ],
+      "removed": [],
+      "ratingSwings": [
+        {
+          "seriesId": "tt0094473",
+          "title": "Paradise",
+          "season": 2,
+          "from": 8.8,
+          "to": 7.25,
+          "delta": -1.55
+        },
+        {
+          "seriesId": "tt0094473",
+          "title": "Paradise",
+          "season": 3,
+          "from": 8.57,
+          "to": 7.03,
+          "delta": -1.54
+        },
+        {
+          "seriesId": "tt0094473",
+          "title": "Paradise",
+          "season": 1,
+          "from": 8.45,
+          "to": 7.52,
+          "delta": -0.93
+        },
+        {
+          "seriesId": "tt38987259",
+          "title": "You Are the One I Love",
+          "season": 2,
+          "from": 9.6,
+          "to": 8.8,
+          "delta": -0.8
+        },
+        {
+          "seriesId": "tt21055596",
+          "title": "A Vida Pela Frente",
+          "season": 1,
+          "from": 6.67,
+          "to": 7.43,
+          "delta": 0.76
+        },
+        {
+          "seriesId": "tt31408266",
+          "title": "Love Is Blind: Habibi",
+          "season": 2,
+          "from": 4.94,
+          "to": 4.22,
+          "delta": -0.72
+        },
+        {
+          "seriesId": "tt27760834",
+          "title": "Amores inesperados",
+          "season": 1,
+          "from": 7.63,
+          "to": 6.94,
+          "delta": -0.69
+        },
+        {
+          "seriesId": "tt7146326",
+          "title": "The Family Business",
+          "season": 6,
+          "from": 8.26,
+          "to": 7.58,
+          "delta": -0.68
+        },
+        {
+          "seriesId": "tt14524878",
+          "title": "The Defender",
+          "season": 4,
+          "from": 7.18,
+          "to": 7.8,
+          "delta": 0.62
+        },
+        {
+          "seriesId": "tt0184175",
+          "title": "The Woody Woodpecker Show",
+          "season": 1,
+          "from": 5.73,
+          "to": 6.34,
+          "delta": 0.61
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 22404,
+        "avgRating": 1072,
+        "shapes": 171,
+        "seriesRating": 354,
+        "episodeCount": 92
+      }
+    },
+    {
       "builtAt": "2026-12-04T15:04:53.990Z",
       "totals": {
         "seasons": 68215,
@@ -6908,275 +7174,6 @@
         "shapes": 221,
         "seriesRating": 338,
         "episodeCount": 82,
-        "poster": 1,
-        "overview": 2
-      }
-    },
-    {
-      "builtAt": "2026-11-06T14:15:58.079Z",
-      "totals": {
-        "seasons": 67753,
-        "delta": 9
-      },
-      "shapeCounts": {
-        "rebound": 9791,
-        "big-finale": 11870,
-        "u-shaped": 2656,
-        "rollercoaster": 13524,
-        "mid-peak": 4385,
-        "consistent": 2544,
-        "bad-finale": 4371,
-        "front-loaded": 3091,
-        "slow-burn": 3986,
-        "declining": 1643,
-        "saved-best-for-last": 1381,
-        "shape-drift": 1396,
-        "rising": 2383
-      },
-      "shapeDeltas": {
-        "rebound": 8,
-        "big-finale": 6,
-        "u-shaped": 3,
-        "rollercoaster": 9,
-        "mid-peak": 4,
-        "bad-finale": -2,
-        "front-loaded": 1,
-        "slow-burn": -4,
-        "declining": 1,
-        "saved-best-for-last": -2,
-        "shape-drift": 3,
-        "rising": 2
-      },
-      "added": [
-        {
-          "seriesId": "tt30291387",
-          "title": "All's Fair",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt43681696",
-          "title": "Taken: Natalee Holloway",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt15715850",
-          "title": "The Greatest",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0332960",
-          "title": "Nikolaj og Julie",
-          "season": 3,
-          "seasonYear": 2003
-        },
-        {
-          "seriesId": "tt44840674",
-          "title": "Extraordinary Attorney Minami",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0853228",
-          "title": "Nynne",
-          "season": 1,
-          "seasonYear": 2006
-        },
-        {
-          "seriesId": "tt14524878",
-          "title": "The Defender",
-          "season": 4,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt37449924",
-          "title": "Fazbear and Friends - Shorts",
-          "season": 1,
-          "seasonYear": 2021
-        },
-        {
-          "seriesId": "tt2059031",
-          "title": "Scaredy Squirrel",
-          "season": 2,
-          "seasonYear": 2012
-        },
-        {
-          "seriesId": "tt2059031",
-          "title": "Scaredy Squirrel",
-          "season": 3,
-          "seasonYear": 2013
-        },
-        {
-          "seriesId": "tt16434950",
-          "title": "The Honest Realtor",
-          "season": 2,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt31513912",
-          "title": "Cleopatra's Secret Tomb",
-          "season": 1,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt40649134",
-          "title": "Le Charles",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt38747743",
-          "title": "Titans of the Cold War",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt39518375",
-          "title": "2026-2027 UEFA Champions League",
-          "season": 9,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt48138370",
-          "title": "USA 1960-1980: La révolution conservatrice",
-          "season": 1,
-          "seasonYear": 2026
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 3,
-          "seasonYear": 2015
-        },
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 13,
-          "seasonYear": 2021
-        },
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 15,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 16,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 18,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 20,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt4267324",
-          "title": "Variety Studio: Actors on Actors",
-          "season": 22,
-          "seasonYear": 2025
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt14402938",
-          "title": "Tesla Note",
-          "season": 1,
-          "from": 7.69,
-          "to": 6.61,
-          "delta": -1.08
-        },
-        {
-          "seriesId": "tt0287196",
-          "title": "Big Brother",
-          "season": 17,
-          "from": 7.37,
-          "to": 6.52,
-          "delta": -0.85
-        },
-        {
-          "seriesId": "tt3385730",
-          "title": "Wangan Midnight",
-          "season": 1,
-          "from": 8.27,
-          "to": 7.55,
-          "delta": -0.72
-        },
-        {
-          "seriesId": "tt38946984",
-          "title": "Still Flipping Out",
-          "season": 1,
-          "from": 6.68,
-          "to": 6.04,
-          "delta": -0.64
-        },
-        {
-          "seriesId": "tt2059031",
-          "title": "Scaredy Squirrel",
-          "season": 1,
-          "from": 7.58,
-          "to": 8.21,
-          "delta": 0.63
-        },
-        {
-          "seriesId": "tt15811920",
-          "title": "Futsal Boys!!!!!",
-          "season": 1,
-          "from": 7.75,
-          "to": 7.14,
-          "delta": -0.61
-        },
-        {
-          "seriesId": "tt26735683",
-          "title": "Toxic",
-          "season": 2,
-          "from": 5.16,
-          "to": 5.75,
-          "delta": 0.59
-        },
-        {
-          "seriesId": "tt45854934",
-          "title": "The Gift of Deceit",
-          "season": 1,
-          "from": 6.12,
-          "to": 6.65,
-          "delta": 0.53
-        },
-        {
-          "seriesId": "tt15128074",
-          "title": "Legend of Mana: The Teardrop Crystal",
-          "season": 1,
-          "from": 6.61,
-          "to": 6.08,
-          "delta": -0.53
-        },
-        {
-          "seriesId": "tt49702110",
-          "title": "Matargashti",
-          "season": 1,
-          "from": 6.38,
-          "to": 5.9,
-          "delta": -0.48
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 18350,
-        "avgRating": 1158,
-        "seriesRating": 295,
-        "shapes": 189,
-        "episodeCount": 103,
         "poster": 1,
         "overview": 2
       }
