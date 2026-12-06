@@ -95,6 +95,12 @@ first content PR" for SEO work that belonged in #694, although
 `feedback_all_work_in_one_pr` had said this since 2026-09-05; that is why it is
 written here.
 
+The rule prevents fragmenting OPEN work. It is never a reason to leave a defect
+unfixed: once a task's PR has merged, a defect found afterwards (including in
+post-merge verification) is fixed immediately in a new PR, without asking. On
+2026-12-06 a session called a matching defect found after #714 merged a "known
+limitation" and cited this rule; the owner corrected it.
+
 ## Third-party data and services: zero cost (owner rule, binding)
 
 Set by the owner on 2026-11-29, permanent; refined the same day. Shevato's apps

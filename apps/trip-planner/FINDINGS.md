@@ -89,13 +89,101 @@ sentence: `No close match on Google`, `Too general to look up`, and `Not found
 on Google` only for an empty search. API failures were never shown this way:
 `unavailable` answers are not cached and read "Rating unavailable".
 
+**Correction (2026-12-06).** The tests above first used the address the
+owner's Maps PAGE shows. The API returns a different one (next section), so
+"every area the row can send" was not proven for the real data, and a row
+filed under "Ao Nang" was in fact still refused after #714 merged.
+
 **Remaining limits.** A tagline with no separator (`Growth Club Ice Bath
-Sauna`) is still scored over the whole name and refused. A query locality is
-only recognised when the candidate's own address spells it the same way.
-Accepting on the head means a query naming only a brand (`Starbucks Phuket`)
-accepts `Starbucks - Patong`, which Google ranked first in that area, where
-the same name without a separator (`Starbucks Patong`, 1 of 2 words) is still
-refused. The area gate still applies to both.
+Sauna`) is still scored over the whole name and refused. Accepting on the head
+means a query naming only a brand (`Starbucks Phuket`) accepts `Starbucks -
+Patong`, which Google ranked first in that area, where the same name without a
+separator (`Starbucks Patong`, 1 of 2 words) is still refused. The area gate
+still applies to both.
+
+## Name variants and the area hierarchy (2026-12-06)
+
+**The reports.** After #714 deployed, production still refused three kinds of
+row (read from the `trip-planner-places` ID cache, where every refusal is
+stored with its judge version):
+- `Growth Club Ao Nang Krabi` with the row's city `Ao Nang` (low_confidence);
+- `Gold's Gym Hamamatsucho Tokyo` and `Gold's Gym Hamamatsucho` (a real row,
+  low_confidence under j2);
+- `InterContinental Tokyo Shinagawa`, refused on 2026-12-01 under j1.
+
+**Google's own data, not the Maps page.** A temporary draft deploy of master's
+function, with one line returning the Details fields it already reads, showed
+(then the deploy was deleted):
+- Growth Club's `formattedAddress` is `1380 Village No. 2, Ao Nang
+  Subdistrict, 1380, Subdistrict, ตำบล อ่าวนาง อำเภอเมืองกระบี่ กระบี่ 81000,
+  Thailand`, and its locality, district and province components are Thai
+  script (`languageCode: "th"`), although the request sends `languageCode=en`.
+  Google has no English names for them; its Maps page shows English anyway.
+  So no address field the API returns contains "Krabi" in Latin letters, and
+  the query word `krabi` read as a second business name.
+- Gold's Gym's Google name is `Gold's Gym Hamamatsu-cho, Tokyo` (same place
+  ID as the refused rows); the row says `Hamamatsucho`. One word split by a
+  hyphen became two tokens that matched nothing.
+- The InterContinental's current name is `InterContinental Tokyo Shinagawa by
+  IHG` and it resolves (ok, verified) with no change. Its cache keys include
+  `... ex the strings` and older `the strings by intercontinental tokyo` rows
+  with the same place ID, so the hotel was renamed. The Dec 1 refusal is
+  consistent with Google still showing the former name; that name on Dec 1 is
+  inferred, not observed. Under the former name the gate scored 2/4 because
+  `by` counted as a name word.
+
+**Fix (JUDGE_VERSION j3).**
+- `alignCompounds` (tp-places-match): up to three adjacent tokens whose
+  concatenation is a token on the other side are merged into it, and whole
+  names are also compared with spaces removed. Only spellings that exist on
+  the other side merge, so `Hamamatsucho` vs `Harajuku` still refuses.
+- `by` joins the connector words (`Courtyard by Marriott`, `... by IHG`).
+- **Area hierarchy.** The client's Nominatim geocode (English,
+  `addressdetails=1`) now keeps `admin` (district, province and so on; for
+  `Ao Nang`: `Mueang Krabi District`, `Krabi Province`). `placeLookupFor`
+  sends them, plus the day's city when the row names another place, as
+  `areaNames`; the name gate reads them as search hints like the city. They
+  are never sent to Google and not part of the cache key; the refusal
+  signature carries a 12-character hash of them, so a refusal reached without
+  them is re-judged once they arrive. A geocode cached before `admin` existed
+  is refreshed once (queued, one a second) by the first lookup batch that
+  names that city.
+- Guards that still refuse: chain siblings, a different branch whose city is
+  in the hierarchy (`Starbucks Kata` vs `Starbucks - Patong` with `Phuket
+  Province` as a hint), joined words that spell nothing on the other side.
+
+**Limits.** With no area at all (only context-free one-off lookups send
+none), an address that names its province only in a non-Latin script cannot
+tell the gate the query's province word is a place, so it refuses. A locality
+the query names that is BELOW the row's city, absent from a non-Latin
+address, and not one of the trip's own place names is still unknown.
+
+## Item notes keep their structure (2026-12-06)
+
+**Report.** A gym ranking pasted into an item's notes (sections `#1 GOLD'S GYM
+HAMAMATSUCHO TOKYO`, `- Distance: ...` fields with wrapped lines, a
+`Directions:` list of long Maps URLs) showed as one wall of text.
+
+**Root cause (rendering only).** Storage, the JSON import (`sanitizeItem`),
+the agenda import (`clampStr(...).trim()`) and the edit form all keep every
+`\n`. The row printed the text through `linkify` into a `<span>` with no
+`white-space` rule, so HTML collapsed every line break and blank line.
+
+**Fix.** `parseNote` (trip-logic, pure data) wraps `parseMarkdown` and adds the
+plain-text habits people type: an unindented `#1 ...` line or a line whose lead
+(before any parenthesis) is in capitals is a section heading; a short line
+ending in a colon labels what follows; `Label: value` at a line or list-item
+start shows a bold label; a bare URL shows as what it opens (`describeLink`:
+`Directions to <destination> (<mode>)`, `<query> on Google Maps`, or the host
+and path), with the full URL as target and tooltip. `noteHtml` (app.js)
+escapes every string, and only http(s) links exist in the parse. Emphasis no
+longer pairs across lines (found visually: `window.__x` on two lines lost its
+underscores). `isLongDetails` also clamps notes of more than four lines. The
+styles are pinned under `.trip-planner-app .det-text`, because main.css gives
+`p`/`ul` 2rem margins, lists no bullets and `b`/`strong` a #555 that vanishes
+on the dark surface. Stored notes are never rewritten. Pinned by
+`apps/trip-planner/tests/item-notes.test.js` (the owner's note verbatim as a
+fixture).
 
 ## A whole agenda in one paste (2026-11-29)
 
