@@ -617,6 +617,12 @@ function clampQuery(item) {
   if (meal) out.meal = meal;
   // Only `true` asks for a rating; anything else is a lookup without one.
   if (item.ratings === true) out.ratings = true;
+  // The area's own place hierarchy from the client's geocoder ("Mueang Krabi
+  // District", "Krabi Province"), read by the name gate as search hints.
+  if (Array.isArray(item.areaNames)) {
+    const names = item.areaNames.map(v => str(v, 80)).filter(Boolean).slice(0, 8);
+    if (names.length) out.areaNames = names;
+  }
   return out;
 }
 
