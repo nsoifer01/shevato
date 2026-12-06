@@ -7489,9 +7489,27 @@ const TripLogic = (() => {
         resolved: false,
       };
     }
+    // Google DID return a place here; the app's name check refused it. Saying
+    // "Not found" beside a Maps link that opens a result is the 2026-12-05
+    // owner report's second half.
+    if (reason === 'low_confidence') {
+      return {
+        text: 'No close match on Google',
+        why: 'Google\'s closest result has a different name, so the app could not be sure it is this place and shows no rating. The Google Maps link beside it searches for it.',
+        resolved: false,
+      };
+    }
+    // No lookup was made at all: the query names a kind of place.
+    if (reason === 'generic_query') {
+      return {
+        text: 'Too general to look up',
+        why: 'This names a kind of place rather than one business, so it was not looked up on Google. The Google Maps link beside it searches for it.',
+        resolved: false,
+      };
+    }
     return {
       text: 'Not found on Google',
-      why: 'No place matched this name closely enough to attach a rating with confidence. The Google Maps link beside it still searches for it.',
+      why: 'Google Maps search returned no place for this name. The Google Maps link beside it still searches for it.',
       resolved: false,
     };
   }

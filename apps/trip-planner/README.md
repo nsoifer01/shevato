@@ -247,7 +247,7 @@ the network.
 | `matchConfidence` | is this the same **business**? | `no_match / low_confidence` |
 | `typeMismatch` | is it the same **kind of thing**? | `no_match / type_mismatch` |
 
-`matchConfidence` also refuses a **chain sibling**: when the returned name and the query EACH carry an identifying word the other lacks (`Coral Lagoon Hotel -FASHION- Kata Beach` against the same chain's `-POP-` property 350 m up the same beach), they are two businesses rather than one described at two lengths, and no geographic check can separate neighbours. One-sided extras still pass (`Nabezo Shinjuku` -> `Nabezo Shinjuku Sanchome`), and the query's own city is excluded from that judgement, because a `mapsQuery` carries the city as a search HINT rather than as part of the name - which is what keeps `Royce' Chocolate Tokyo Station` a question for the GEOGRAPHIC gate below rather than the name one.
+`matchConfidence` also refuses a **chain sibling**: when the returned name and the query EACH carry an identifying word the other lacks (`Coral Lagoon Hotel -FASHION- Kata Beach` against the same chain's `-POP-` property 350 m up the same beach), they are two businesses rather than one described at two lengths, and no geographic check can separate neighbours. One-sided extras still pass (`Nabezo Shinjuku` -> `Nabezo Shinjuku Sanchome`), and the query's own city is excluded from that judgement, because a `mapsQuery` carries the city as a search HINT rather than as part of the name - which is what keeps `Royce' Chocolate Tokyo Station` a question for the GEOGRAPHIC gate below rather than the name one. A query word the candidate's own address contains (`Ao Nang` in `Growth Club Ao Nang Krabi`) is excluded the same way, on the query side only. A Google name with a tagline after a spaced separator (`growth club - ice bath & sauna`) is matched on the part before it when the query names all of that part's words; the sibling check still reads the whole name first.
 | `verifyArea` | is it the branch in **this itinerary's area**? | `no_match / wrong_area` |
 
 `typeMismatch` is what stops **proximity deciding identity**. Asked for
@@ -363,7 +363,9 @@ side links at the same entity instead of re-searching a name.
 | a real business, in another city | `Different city` | Verify on Google Maps |
 | a real business of the wrong kind (a tour desk named after the place) | `Different kind of place` | Verify on Google Maps |
 | rated, but with no link we may show it with | `Rating unavailable` | Verify on Google Maps |
-| nothing matched the name | `Not found on Google` | Verify on Google Maps |
+| Google returned a place, but its name is too different to be sure | `No close match on Google` | Verify on Google Maps |
+| Google Maps search returned nothing | `Not found on Google` | Verify on Google Maps |
+| the row names a kind of place, so nothing was looked up | `Too general to look up` | Verify on Google Maps |
 
 The first three rows all mean the place WAS identified, and the row's saved
 place ID says so - which is why a resolved place never reads as "not found",
