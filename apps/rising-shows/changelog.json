@@ -1,6 +1,237 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-06T15:43:41.068Z",
+      "totals": {
+        "seasons": 68255,
+        "delta": 17
+      },
+      "shapeCounts": {
+        "rebound": 9866,
+        "big-finale": 11945,
+        "u-shaped": 2687,
+        "rollercoaster": 13578,
+        "mid-peak": 4393,
+        "consistent": 2567,
+        "bad-finale": 4392,
+        "front-loaded": 3123,
+        "slow-burn": 4020,
+        "declining": 1669,
+        "saved-best-for-last": 1385,
+        "shape-drift": 1408,
+        "rising": 2393
+      },
+      "shapeDeltas": {
+        "big-finale": -3,
+        "u-shaped": -1,
+        "rollercoaster": 2,
+        "mid-peak": 4,
+        "consistent": -2,
+        "bad-finale": -1,
+        "front-loaded": 2,
+        "slow-burn": 2,
+        "declining": -1,
+        "saved-best-for-last": 3,
+        "shape-drift": 5,
+        "rising": -1
+      },
+      "added": [
+        {
+          "seriesId": "tt11041332",
+          "title": "Yellowjackets",
+          "season": 4,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt28756872",
+          "title": "All the Love Our Hearts Carry",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt36277692",
+          "title": "Pokémon the Series: Sun & Moon: Where Are You Going, Eevee?",
+          "season": 1,
+          "seasonYear": 2018
+        },
+        {
+          "seriesId": "tt14379784",
+          "title": "The Devil's Hour",
+          "season": 3,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0238781",
+          "title": "Eurotrash",
+          "season": 1,
+          "seasonYear": 1993
+        },
+        {
+          "seriesId": "tt9335658",
+          "title": "Holiday Wars",
+          "season": 1,
+          "seasonYear": 2018
+        },
+        {
+          "seriesId": "tt50164002",
+          "title": "The Substitute",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt51407561",
+          "title": "I nissernes tjeneste",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt44917894",
+          "title": "Le Mystère de la Chambre Jaune",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt52666949",
+          "title": "Den Store Julefortælling",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0385384",
+          "title": "Caméra Café Canada",
+          "season": 1,
+          "seasonYear": 2002
+        },
+        {
+          "seriesId": "tt1547346",
+          "title": "Rosins Restaurants - Ein Sternekoch räumt auf!",
+          "season": 7,
+          "seasonYear": 2014
+        },
+        {
+          "seriesId": "tt1547617",
+          "title": "Oh My God! Again?",
+          "season": 1,
+          "seasonYear": 2008
+        },
+        {
+          "seriesId": "tt1547617",
+          "title": "Oh My God! Again?",
+          "season": 2,
+          "seasonYear": 2009
+        },
+        {
+          "seriesId": "tt26695490",
+          "title": "Somebody's Hiding Something",
+          "season": 3,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt44998092",
+          "title": "Fokus",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt50986623",
+          "title": "Octopus",
+          "season": 1,
+          "seasonYear": 2026
+        }
+      ],
+      "removed": [],
+      "ratingSwings": [
+        {
+          "seriesId": "tt0302199",
+          "title": "Sweet Life",
+          "season": 1,
+          "from": 6.76,
+          "to": 5.82,
+          "delta": -0.94
+        },
+        {
+          "seriesId": "tt0268789",
+          "title": "The Chris Isaak Show",
+          "season": 3,
+          "from": 7.54,
+          "to": 8.38,
+          "delta": 0.84
+        },
+        {
+          "seriesId": "tt34599590",
+          "title": "The Later Daters",
+          "season": 1,
+          "from": 6.81,
+          "to": 7.45,
+          "delta": 0.64
+        },
+        {
+          "seriesId": "tt1343808",
+          "title": "Biblical Mysteries Explained",
+          "season": 1,
+          "from": 6.73,
+          "to": 6.1,
+          "delta": -0.63
+        },
+        {
+          "seriesId": "tt0248644",
+          "title": "The Immortal",
+          "season": 1,
+          "from": 4.38,
+          "to": 4.98,
+          "delta": 0.6
+        },
+        {
+          "seriesId": "tt0268789",
+          "title": "The Chris Isaak Show",
+          "season": 2,
+          "from": 7.15,
+          "to": 7.71,
+          "delta": 0.56
+        },
+        {
+          "seriesId": "tt0115286",
+          "title": "Never Mind the Buzzcocks",
+          "season": 33,
+          "from": 7.43,
+          "to": 6.96,
+          "delta": -0.47
+        },
+        {
+          "seriesId": "tt0115286",
+          "title": "Never Mind the Buzzcocks",
+          "season": 32,
+          "from": 7.64,
+          "to": 7.19,
+          "delta": -0.45
+        },
+        {
+          "seriesId": "tt38885478",
+          "title": "Win the Mall",
+          "season": 1,
+          "from": 6.11,
+          "to": 5.68,
+          "delta": -0.43
+        },
+        {
+          "seriesId": "tt36475261",
+          "title": "Pride and Prejudice",
+          "season": 1,
+          "from": 5.83,
+          "to": 6.25,
+          "delta": 0.42
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 21641,
+        "avgRating": 1118,
+        "episodeCount": 103,
+        "shapes": 162,
+        "seriesRating": 334,
+        "poster": 1
+      }
+    },
+    {
       "builtAt": "2026-12-05T15:50:58.758Z",
       "totals": {
         "seasons": 68238,
@@ -6901,281 +7132,6 @@
         "poster": 5,
         "episodeCount": 99,
         "overview": 3
-      }
-    },
-    {
-      "builtAt": "2026-11-07T12:59:31.297Z",
-      "totals": {
-        "seasons": 67773,
-        "delta": 20
-      },
-      "shapeCounts": {
-        "rebound": 9798,
-        "big-finale": 11869,
-        "u-shaped": 2657,
-        "rollercoaster": 13531,
-        "mid-peak": 4386,
-        "consistent": 2542,
-        "bad-finale": 4368,
-        "front-loaded": 3091,
-        "slow-burn": 3989,
-        "declining": 1644,
-        "saved-best-for-last": 1380,
-        "shape-drift": 1395,
-        "rising": 2382
-      },
-      "shapeDeltas": {
-        "rebound": 7,
-        "big-finale": -1,
-        "u-shaped": 1,
-        "rollercoaster": 7,
-        "mid-peak": 1,
-        "consistent": -2,
-        "bad-finale": -3,
-        "slow-burn": 3,
-        "declining": 1,
-        "saved-best-for-last": -1,
-        "shape-drift": -1,
-        "rising": -1
-      },
-      "added": [
-        {
-          "seriesId": "tt27995113",
-          "title": "Black Doves",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt8532412",
-          "title": "Damaged",
-          "season": 2,
-          "seasonYear": 2019
-        },
-        {
-          "seriesId": "tt0247134",
-          "title": "Cursed",
-          "season": 1,
-          "seasonYear": 2000
-        },
-        {
-          "seriesId": "tt0118356",
-          "title": "Jenny",
-          "season": 1,
-          "seasonYear": 1997
-        },
-        {
-          "seriesId": "tt0068033",
-          "title": "Alcock and Gander",
-          "season": 1,
-          "seasonYear": 1972
-        },
-        {
-          "seriesId": "tt2334429",
-          "title": "The Voice",
-          "season": 5,
-          "seasonYear": 2016
-        },
-        {
-          "seriesId": "tt40450811",
-          "title": "Crime of love",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt2334429",
-          "title": "The Voice",
-          "season": 9,
-          "seasonYear": 2020
-        },
-        {
-          "seriesId": "tt2334429",
-          "title": "The Voice",
-          "season": 11,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt29011445",
-          "title": "Where's Wanda?",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt27760834",
-          "title": "Amores inesperados",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt37469215",
-          "title": "Teach Me, Touch Me",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt47743462",
-          "title": "Love Always",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt5146640",
-          "title": "Irate the 80's",
-          "season": 2,
-          "seasonYear": 2014
-        },
-        {
-          "seriesId": "tt2334429",
-          "title": "The Voice",
-          "season": 13,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt13434040",
-          "title": "Top Chef Amateurs",
-          "season": 1,
-          "seasonYear": 2021
-        },
-        {
-          "seriesId": "tt15302838",
-          "title": "My Mother's Penguins",
-          "season": 2,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt28234493",
-          "title": "Untold",
-          "season": 2,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt33085825",
-          "title": "Libera",
-          "season": 1,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt35240064",
-          "title": "Ostfriesenkrimis",
-          "season": 2,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt35665810",
-          "title": "The Flight Attendant Murders",
-          "season": 1,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt0407456",
-          "title": "Uchastok",
-          "season": 1,
-          "seasonYear": 2003
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt11541884",
-          "title": "Damaged 2",
-          "season": 1,
-          "seasonYear": 2020
-        },
-        {
-          "seriesId": "tt1945805",
-          "title": "Marvel Anime",
-          "season": 3,
-          "seasonYear": 2011
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt37594662",
-          "title": "Bakaiti",
-          "season": 2,
-          "from": 7.3,
-          "to": 6.66,
-          "delta": -0.64
-        },
-        {
-          "seriesId": "tt49702110",
-          "title": "Matargashti",
-          "season": 1,
-          "from": 5.9,
-          "to": 5.3,
-          "delta": -0.6
-        },
-        {
-          "seriesId": "tt0078711",
-          "title": "Working Stiffs",
-          "season": 1,
-          "from": 5.88,
-          "to": 5.3,
-          "delta": -0.58
-        },
-        {
-          "seriesId": "tt38411336",
-          "title": "Halef: Köklerin Çagrisi",
-          "season": 2,
-          "from": 6.04,
-          "to": 6.58,
-          "delta": 0.54
-        },
-        {
-          "seriesId": "tt2334429",
-          "title": "The Voice",
-          "season": 6,
-          "from": 6.44,
-          "to": 6.94,
-          "delta": 0.5
-        },
-        {
-          "seriesId": "tt2334429",
-          "title": "The Voice",
-          "season": 7,
-          "from": 6.87,
-          "to": 7.35,
-          "delta": 0.48
-        },
-        {
-          "seriesId": "tt16233524",
-          "title": "Univer. 10 let spustya",
-          "season": 1,
-          "from": 5.78,
-          "to": 6.23,
-          "delta": 0.45
-        },
-        {
-          "seriesId": "tt27755929",
-          "title": "Blood Red - Under the Moonlight",
-          "season": 2,
-          "from": 9.63,
-          "to": 9.18,
-          "delta": -0.45
-        },
-        {
-          "seriesId": "tt45854934",
-          "title": "The Gift of Deceit",
-          "season": 1,
-          "from": 6.65,
-          "to": 7.08,
-          "delta": 0.43
-        },
-        {
-          "seriesId": "tt27687545",
-          "title": "Gen Z",
-          "season": 1,
-          "from": 9.01,
-          "to": 9.41,
-          "delta": 0.4
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 18839,
-        "avgRating": 1334,
-        "shapes": 221,
-        "seriesRating": 338,
-        "episodeCount": 82,
-        "poster": 1,
-        "overview": 2
       }
     }
   ]
