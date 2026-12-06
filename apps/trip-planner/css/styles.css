@@ -475,6 +475,27 @@
   }
   .det-more:hover { text-decoration: underline; box-shadow: none; }
   .det-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  /* an item's notes keep the structure the traveller wrote (noteHtml in
+     app.js): paragraphs, section headings, labelled fields and lists. Pinned
+     under the root class because main.css gives p/ul 2rem margins, lists no
+     bullets and b/strong a #555 that vanishes on this surface. */
+  .trip-planner-app .det-text > :first-child { margin-top: 0; }
+  .trip-planner-app .det-text > :last-child { margin-bottom: 0; }
+  .trip-planner-app .det-text .note-p { margin: 0 0 6px; }
+  .trip-planner-app .det-text .note-h {
+    margin: 10px 0 3px; color: var(--text); font-weight: 800; font-size: 13px; line-height: 1.35;
+  }
+  .trip-planner-app .det-text .note-sub { margin: 8px 0 2px; color: var(--text); font-weight: 700; }
+  .trip-planner-app .det-text .note-list { margin: 0 0 6px; padding-left: 18px; list-style: disc; }
+  .trip-planner-app .det-text ol.note-list { list-style: decimal; }
+  .trip-planner-app .det-text .note-list li { margin: 2px 0; padding-left: 0; }
+  .trip-planner-app .det-text .note-label,
+  .trip-planner-app .det-text strong { color: var(--text); font-weight: 700; }
+  .trip-planner-app .det-text .note-quote {
+    margin: 0 0 6px; padding: 0 0 0 9px; border-left: 2px solid var(--border); font-style: normal;
+  }
+  .trip-planner-app .det-text .note-code { margin: 0 0 6px; white-space: pre-wrap; font-size: 12px; }
+  .trip-planner-app .det-text code { margin: 0; padding: 0 4px; font-size: 12px; background: var(--gray-soft); border-color: var(--border); }
   /* the combined Maps+rating link is an ACTION, so it reads as a chip, not as a
      blue word in a sentence (see also the !important colour pins further down) */
   .c-details .tp-maps-link {

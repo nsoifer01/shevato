@@ -124,7 +124,7 @@ export const REJECT_TTL_MS = 7 * 86400000;
 // shown refusals the current code would not have reached, for up to a week.
 // Comment-only edits are ignored by that hash, so the commentary this repo runs
 // on can be rewritten freely.
-export const JUDGE_VERSION = 'j2';
+export const JUDGE_VERSION = 'j3';
 
 import {
   isGenericQuery, matchConfidence, normalizeQuery,
@@ -136,6 +136,7 @@ import {
 // client re-runs the same function on the same normalized hours when the answer
 // arrives, so this filter is a saving (it stops a round handing back a shut
 // restaurant) and never a source of truth.
+import { createHash } from 'node:crypto';
 import TripLogic from '../../../apps/trip-planner/js/trip-logic.js';
 
 function fresh(entry, ttl, now) {
@@ -190,7 +191,13 @@ export function rejectionSignature(area, meal) {
     ? `${area.point.lat.toFixed(1)},${area.point.lon.toFixed(1)}`
     : '';
   const r = area && Number.isFinite(area.radiusKm) ? Math.round(area.radiusKm) : '';
-  return `${JUDGE_VERSION}|${m}|${p}|${r}`;
+  // The area's hint names change what the name gate may read as a locality,
+  // so a refusal reached without them is not a refusal with them.
+  // Hashed, so the stored verdict holds no readable copy of them.
+  const n = area && Array.isArray(area.names) && area.names.length
+    ? '|' + createHash('sha256').update(area.names.map(normalizeQuery).sort().join(';')).digest('hex').slice(0, 12)
+    : '';
+  return `${JUDGE_VERSION}|${m}|${p}|${r}${n}`;
 }
 
 // A CACHE KEY HOLDS MORE THAN ONE VERDICT, because a venue is asked about in

@@ -16,7 +16,7 @@
 // venue. A query made only of these can never identify one business, so it is
 // rejected before any upstream call is made.
 const GENERIC_TOKENS = new Set([
-  'a', 'an', 'and', 'at', 'for', 'in', 'near', 'nearby', 'of', 'on', 'or', 'the', 'to', 'with',
+  'a', 'an', 'and', 'at', 'by', 'for', 'in', 'near', 'nearby', 'of', 'on', 'or', 'the', 'to', 'with',
   'breakfast', 'brunch', 'lunch', 'dinner', 'supper', 'snack', 'snacks', 'drinks', 'drink',
   'coffee', 'tea', 'dessert', 'desserts', 'street', 'food', 'meal', 'takeaway', 'takeout',
   'restaurant', 'restaurants', 'cafe', 'cafes', 'coffeeshop', 'bar', 'bars', 'pub', 'pubs',
@@ -70,14 +70,46 @@ export function isGenericQuery(s) {
 // The words an AREA contributes to a query, which are search hints rather than
 // part of the venue's name. "Kata Beach" in a mapsQuery says WHERE to look; it
 // does not claim the business is called that.
+//
+// `area.names` are the rest of the area's own place hierarchy as the client's
+// geocoder states it ("Ao Nang" -> "Mueang Krabi District", "Krabi Province").
+// A query names its area at any level ("Growth Club Ao Nang Krabi" on a row
+// filed under Ao Nang), and Google cannot always confirm the level it used:
+// for this place the API returns the district and province in Thai script
+// even with languageCode=en (measured 2026-12-06), so "Krabi" was read as a
+// second business name.
 function areaWords(area) {
   const out = new Set();
   if (!area || typeof area !== 'object') return out;
-  for (const v of [area.city, area.country]) {
+  const names = Array.isArray(area.names) ? area.names : [];
+  for (const v of [area.city, area.country, ...names]) {
     for (const w of tokens(v)) out.add(w);
   }
   return out;
 }
+
+// SPELLING VARIANTS OF ONE NAME (owner report, 2026-12-06). Google names a
+// gym "Gold's Gym Hamamatsu-cho, Tokyo" and the itinerary row says
+// "Hamamatsucho": the same word split by a hyphen, which tokenizing turns into
+// two words that match nothing. Up to three adjacent tokens of `list` whose
+// concatenation is a token of `other` are merged into that token, so both
+// sides compare the same word. Only a span that spells an EXISTING token of
+// the other side is merged; nothing is guessed.
+function alignCompounds(list, other) {
+  const set = other instanceof Set ? other : new Set(other);
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    let merged = false;
+    for (let n = 3; n >= 2 && !merged; n--) {
+      if (i + n > list.length) continue;
+      const joined = list.slice(i, i + n).join('');
+      if (set.has(joined)) { out.push(joined); i += n - 1; merged = true; }
+    }
+    if (!merged) out.push(list[i]);
+  }
+  return out;
+}
+const isDistinctive = t => t.length > 1 && !GENERIC_TOKENS.has(t) && !/^\d+$/.test(t);
 
 // True when each name carries an identifying word the other lacks. See the
 // note in matchConfidence: this is the chain-sibling signal.
@@ -90,9 +122,14 @@ function areaWords(area) {
 // query for "Starbucks Kata" (Kata is not in the Patong branch's address).
 export function hasCompetingDiscriminator(query, placeName, area, address) {
   const skip = areaWords(area);
-  const inAddress = new Set(tokens(address));
-  const qTok = distinctiveTokens(query).filter(t => !skip.has(t) && !inAddress.has(t));
-  const pTok = distinctiveTokens(placeName).filter(t => !skip.has(t));
+  const addrRaw = tokens(address);
+  const placeRaw = tokens(placeName);
+  // Each side is aligned against the other (and the query also against the
+  // address), so "hamamatsucho" and "hamamatsu cho" are one word here.
+  const qAligned = alignCompounds(tokens(query), [...placeRaw, ...addrRaw]);
+  const inAddress = new Set(alignCompounds(addrRaw, qAligned));
+  const qTok = qAligned.filter(isDistinctive).filter(t => !skip.has(t) && !inAddress.has(t));
+  const pTok = alignCompounds(placeRaw, qAligned).filter(isDistinctive).filter(t => !skip.has(t));
   if (!qTok.length || !pTok.length) return false;
   const qSet = new Set(qTok), pSet = new Set(pTok);
   const placeAdds = pTok.some(t => !qSet.has(t));
@@ -113,10 +150,15 @@ export function matchConfidence(query, placeName, area, address) {
   // Whole-name containment covers scripts we cannot tokenize on whitespace
   // (Japanese, Chinese, Korean) and exact hits like "teamLab Planets TOKYO".
   if (q.includes(p) || p.includes(q)) return { score: 1, confident: true };
+  // The same test with the spaces taken out, for a name whose only difference
+  // is where a word breaks ("hamamatsucho" / "hamamatsu-cho").
+  const qs = q.replace(/ /g, ''), ps = p.replace(/ /g, '');
+  if (qs.includes(ps) || ps.includes(qs)) return { score: 1, confident: true };
 
-  const pTokens = distinctiveTokens(placeName);
+  const qRaw = tokens(query);
+  const pTokens = alignCompounds(tokens(placeName), qRaw).filter(isDistinctive);
   if (!pTokens.length) return { score: 0, confident: false };
-  const qSet = new Set(tokens(query));
+  const qSet = new Set(alignCompounds(qRaw, tokens(placeName)));
 
   // COMPETING DISCRIMINATORS (owner report, 2026-09-05, found while verifying
   // the fix above against production).
@@ -159,7 +201,7 @@ export function matchConfidence(query, placeName, area, address) {
   // business ("Starbucks Kata" -> "Starbucks - Patong") is still refused.
   const head = String(placeName || '').split(/\s+[-–—|·]\s+|:\s+/)[0];
   if (head !== String(placeName || '')) {
-    const hTokens = distinctiveTokens(head);
+    const hTokens = alignCompounds(tokens(head), qRaw).filter(isDistinctive);
     if (hTokens.length && hTokens.every(t => qSet.has(t))) return { score: 1, confident: true };
   }
 
@@ -467,7 +509,13 @@ export function normalizeArea(raw) {
   const city = str(a.city, 80);
   const country = str(a.country, 80);
   if (!point && !city && !country) return null;
-  return { city, country, point, radiusKm };
+  const out = { city, country, point, radiusKm };
+  // The area's own hierarchy, as search hints only (see areaWords). Bounded,
+  // because the body is attacker-controlled.
+  const names = (Array.isArray(a.areaNames) ? a.areaNames : Array.isArray(a.names) ? a.names : [])
+    .map(v => str(v, 80)).filter(Boolean).slice(0, 8);
+  if (names.length) out.names = names;
+  return out;
 }
 
 // Does this address text account for the expected city (or, failing that, the
