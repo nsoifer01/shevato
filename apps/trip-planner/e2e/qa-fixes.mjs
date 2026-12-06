@@ -568,10 +568,11 @@ export async function run({ base, cdpPort }) {
         mapsLinkShown: !!(el.nextElementSibling && el.nextElementSibling.getBoundingClientRect().height > 0) })})()`);
     // The state's WORDING changed on 2026-09-05 (placeStateLabel): "No rating
     // match" was one sentence for four different answers, and this mock's
-    // refusal is `low_confidence` - nothing on Google matched the name - which
-    // now says so in its own words.
+    // refusal is `low_confidence` - Google returned a place whose name the
+    // gate refused - which says so in its own words (since 2026-12-05 not
+    // "Not found on Google", which is reserved for an empty search).
     await t('TP-08: a refused match renders an explicit neutral state instead of nothing',
-      settled !== false && /Not found on Google/.test(state), state.slice(0, 200), s);
+      settled !== false && /No close match on Google/.test(state), state.slice(0, 200), s);
     await t('TP-08: the refused slot is not marked as holding a rating',
       !/has-rating/.test(state), state.slice(0, 200), s);
     await t('TP-08: so the Google Maps link beside it survives',

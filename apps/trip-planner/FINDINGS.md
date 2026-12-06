@@ -42,6 +42,61 @@ then running `node apps/trip-planner/scripts/update-asset-pins.mjs` in the same
 change.
 
 
+## "Not found on Google" beside a link that finds it (2026-12-05)
+
+**The report.** The agenda row "growth club - ice bath & sauna" (Krabi) read
+"Not found on Google", while its Maps link, a search for `Growth Club Ao Nang
+Krabi`, opened the right business (5.0, 709 reviews, Ao Nang).
+
+**Evidence.** One live POST to production `tp-places` (ratings off) with that
+query and city Krabi answered `no_match / low_confidence`; the same request
+spelled with Google's display name answered `ok`, place
+`ChIJ9S9RKbOVUTARYZ3foplW4Cs`, name `growth club - ice bath & sauna`, address
+in Ao Nang. So the search worked and the NAME GATE refused Google's answer.
+The candidate ID behind the first refusal is not in the response, so "Text
+Search returned this same place" rests on the Maps link opening it, not on a
+logged ID. Running `matchConfidence` on that name reproduces the refusal for
+every area the row can send (Krabi, Ao Nang, none), for two reasons:
+
+1. **Competing discriminator.** The query adds `ao nang` (a locality, but not
+   the area city, so not stripped), the name adds `ice bath sauna`, so the
+   chain-sibling rule refused it.
+2. **Score over the whole name.** Even without (1), the query covers 2 of the
+   name's 5 words (0.4, below the 0.5 bar). Google names often carry a tagline
+   after a separator, and the query names the business, not the tagline.
+
+**Systemic, not isolated.** Any place whose Google name is `Brand - what it
+does` and whose row query is `Brand <locality>` fails the same way, by code.
+Nothing about Krabi or this business is special.
+
+**Fix (JUDGE_VERSION j2).** `matchConfidence` now takes the candidate's address
+(`addressTextOf`): a QUERY word the address contains is a locality hint, not a
+competing name (query side only, so `Starbucks - Patong` still contradicts
+`Starbucks Kata`). And a name with a spaced separator (` - `, ` – `, ` — `,
+` | `, ` · `, `: `) is matched on its head when the query names ALL of the
+head's distinctive words; the competing check still runs on the whole name
+first. A hyphen inside a name (`-POP-`) is not a separator. The j2 bump
+retires the stored j1 refusal for this query on deploy; the client's answers
+are in memory only, so a reload re-asks. Pinned by
+`netlify/functions/tests/tp-places-descriptor-name.test.mjs` (the exact case,
+each separator, and five refusals that must survive: chain sibling, partial
+head, other branch, locality not in the address, one shared word).
+
+**The label was wrong too.** `placeStateLabel` printed "Not found on Google"
+for `low_confidence` (Google returned a place we refused) and `generic_query`
+(no lookup was made), as well as for `not_found`. Each now has its own
+sentence: `No close match on Google`, `Too general to look up`, and `Not found
+on Google` only for an empty search. API failures were never shown this way:
+`unavailable` answers are not cached and read "Rating unavailable".
+
+**Remaining limits.** A tagline with no separator (`Growth Club Ice Bath
+Sauna`) is still scored over the whole name and refused. A query locality is
+only recognised when the candidate's own address spells it the same way.
+Accepting on the head means a query naming only a brand (`Starbucks Phuket`)
+accepts `Starbucks - Patong`, which Google ranked first in that area, where
+the same name without a separator (`Starbucks Patong`, 1 of 2 words) is still
+refused. The area gate still applies to both.
+
 ## A whole agenda in one paste (2026-11-29)
 
 **What production did.** "Add the AI's reply" (`handleAssistPaste`) ran
