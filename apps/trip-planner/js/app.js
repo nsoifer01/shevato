@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 93;
+  const TP_BUILD = 94;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -109,7 +109,7 @@
     validateItem, coverageGaps, tripStats, overlappingTrips, DATE_MIN, DATE_MAX, isDateInRange,
     isIslandPlace, seaCrossing, distKm, validCoord, flagEmoji, compass, fmtDur, modeOptions,
     routeBadges, routeFlags, routeTips, routeLinks, modeLink, ROUTE_HONESTY,
-    classifyGeoMatch, geoMatchNote, GEO_MATCH_RANK, GEO_MATCH_TEXT,
+    classifyGeoMatch, geoMatchNote, GEO_MATCH_RANK, GEO_MATCH_TEXT, geoAdminNames,
     foldPlace, rankPlaceResults,
     HOTEL_TAGS, rankHotelResults, rankVenueResults, VENUE_EXCLUDE_KEYS,
     airportIndex, airportLabel, airportDetail, searchAirports,
@@ -137,7 +137,7 @@
     agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
     packDetailsForStorage, unpackDetailsFromStorage, textHash,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
-    buildPlanRequest, groupProposals, linkifySegments, parseMarkdown,
+    buildPlanRequest, groupProposals, linkifySegments, parseMarkdown, parseNote,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
     // the one place identity every surface resolves through, plus the record
     // it becomes once a place is verified and saved (see placeLookupFor)
@@ -1205,7 +1205,22 @@
       city,
       country: geoCountryName(own) || geoCountryName(city),
       resolvePoint: name => areaPointFor(name, city, items, date),
+      resolveAreaNames: name => areaNamesFor(name, city),
     };
+  }
+  // CACHE-ONLY, like resolvePoint: the hierarchy the geocoder recorded for the
+  // lookup's city, and, when the row names a different place than its day,
+  // the day's city and its hierarchy too ("Ao Nang" on a Krabi day).
+  function areaNamesFor(name, dayCity) {
+    const own = (geoCache[String(name || '').trim().toLowerCase()] || {}).admin;
+    const out = Array.isArray(own) ? [...own] : [];
+    const day = String(dayCity || '').trim();
+    if (day && day.toLowerCase() !== String(name || '').trim().toLowerCase()) {
+      out.push(day);
+      const dayAdmin = (geoCache[day.toLowerCase()] || {}).admin;
+      if (Array.isArray(dayAdmin)) out.push(...dayAdmin);
+    }
+    return out;
   }
 
   // THE COORDINATE THE AREA GATE JUDGES WITH. The rules and the reasons live
@@ -1248,15 +1263,38 @@
   const $ = sel => document.querySelector(sel);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  // Any http(s) URL sitting in free text becomes a real anchor. linkifySegments
-  // returns PURE DATA, so every segment is escaped here: item text is
-  // traveller/AI supplied and must never reach innerHTML unescaped.
-  function linkify(text) {
-    return linkifySegments(text)
-      .map(seg => seg.href
-        ? `<a href="${esc(seg.href)}" target="_blank" rel="noopener">${esc(seg.href)}</a>`
-        : esc(seg.text))
-      .join('');
+  // An item's notes, with the structure the traveller wrote (parseNote). Every
+  // string is escaped here and only http(s) targets exist in the parse, so a
+  // note can format text but never inject markup or a script URL.
+  function noteInlineHtml(nodes) {
+    return (nodes || []).map(n => {
+      switch (n.type) {
+        case 'text': return esc(n.text);
+        case 'br': return '<br>';
+        case 'label': return `<b class="note-label">${esc(n.text)}</b>`;
+        case 'strong': return `<strong>${noteInlineHtml(n.children)}</strong>`;
+        case 'em': return `<em>${noteInlineHtml(n.children)}</em>`;
+        case 'code': return `<code>${esc(n.text)}</code>`;
+        case 'link': return `<a href="${esc(n.href)}" target="_blank" rel="noopener" title="${esc(n.href)}">${noteInlineHtml(n.children)}</a>`;
+        default: return '';
+      }
+    }).join('');
+  }
+  function noteHtml(text) {
+    return parseNote(text).map(b => {
+      if (b.type === 'code') return `<pre class="note-code"><code>${esc(b.text)}</code></pre>`;
+      if (b.type === 'list') {
+        const tag = b.ordered ? 'ol' : 'ul';
+        const start = b.ordered && b.start > 1 ? ` start="${Number(b.start)}"` : '';
+        return `<${tag} class="note-list"${start}>${b.items.map(i => `<li>${noteInlineHtml(i.inline)}</li>`).join('')}</${tag}>`;
+      }
+      if (b.type === 'heading') {
+        const lvl = b.level <= 3 ? 'h' : 'sub';
+        return `<p class="note-${lvl}" role="heading" aria-level="${Math.min(6, Math.max(3, b.level + 1))}">${noteInlineHtml(b.inline)}</p>`;
+      }
+      if (b.type === 'quote') return `<blockquote class="note-quote">${noteInlineHtml(b.inline)}</blockquote>`;
+      return `<p class="note-p">${noteInlineHtml(b.inline)}</p>`;
+    }).join('');
   }
   function mapsLinkHtml(q, label = '📍 Open in Google Maps') {
     return q ? `<a class="assist-maps-link" href="${esc(mapsSearchUrl(q))}" target="_blank" rel="noopener">${esc(label)}</a>` : '';
@@ -2791,7 +2829,7 @@
 
   // details text with live links, plus the item's own Maps link. mapsQuery is a
   // real field now: older items that carry the link inside details still get a
-  // clickable anchor from linkify, with no migration.
+  // clickable anchor from noteHtml, with no migration.
   // A long paragraph is clamped to a few lines behind a toggle: the text is all
   // there for a screen reader and for Ctrl+F, it just stops making one item as
   // tall as the four around it.
@@ -2800,7 +2838,7 @@
     if (it.details) {
       const long = isLongDetails(it.details);
       parts.push(`<div class="det-body${long ? ' is-clamped' : ''}">`
-        + `<span class="det-text">${linkify(it.details)}</span>`
+        + `<div class="det-text">${noteHtml(it.details)}</div>`
         + (long ? `<button type="button" class="det-more" data-act="more" aria-expanded="false">Show more</button>` : '')
         + `</div>`);
     }
@@ -6733,6 +6771,22 @@
       pumpGeo();
     });
   }
+  // An entry geocoded before `admin` existed has no hierarchy for place
+  // lookups. Fetch it once, the same queued one-a-second way as any geocode;
+  // an entry that already has it (or a picked place) answers at once.
+  function geoRefreshAdmin(place) {
+    const key = String(place || '').trim().toLowerCase();
+    const hit = key && geoCache[key];
+    if (!hit || Array.isArray(hit.admin) || geoFailedRecently(key)) return Promise.resolve(hit || null);
+    return new Promise(resolve => {
+      const pending = geoPending.get(key);
+      if (pending) { pending.resolves.push(resolve); return; }
+      const job = { place: String(place).trim(), key, resolves: [resolve], refresh: true };
+      geoPending.set(key, job);
+      geoQueue.push(job);
+      pumpGeo();
+    });
+  }
   function pumpGeo() {
     if (geoBusy || !geoQueue.length) return;
     geoBusy = true;
@@ -6768,8 +6822,13 @@
             // what OSM says the place IS (place=island is the one the route
             // dialog reads); older cache entries lack it and fall back to names
             kind: cands[0].kind,
+            // the larger areas it sits in, for place lookups (resolveAreaNames)
+            admin: geoAdminNames(row.address, job.place),
           };
-          geoCache[job.key] = hit;
+          // A refresh only ADDS the hierarchy to an entry that predates it: the
+          // coordinate and confidence other features already read stay put.
+          const prev = job.refresh && geoCache[job.key];
+          geoCache[job.key] = prev ? { ...prev, admin: hit.admin } : hit;
           // Bounded like the venue cache (which has a TTL and a 300 cap):
           // this one grew forever, every route-dialog experiment included, on
           // the same localStorage budget save() runs out of. Entries carry no
@@ -6779,6 +6838,10 @@
           for (const old of geoKeys.slice(0, Math.max(0, geoKeys.length - 500))) delete geoCache[old];
           try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
           settle({ ok: true, ...hit });
+        } else if (job.refresh && geoCache[job.key]) {
+          geoCache[job.key] = { ...geoCache[job.key], admin: [] };
+          try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
+          settle({ ok: true, ...geoCache[job.key] });
         } else {
           geoMisses.add(job.key);
           settle({ ok: false, reason: 'notfound' });
@@ -8137,6 +8200,7 @@
     geoCache[key] = {
       lat: row.lat, lon: row.lon, name: row.value,
       cc: row.cc, country: row.country, conf: 'confident',
+      admin: row.region && String(row.region).trim().toLowerCase() !== key ? [String(row.region).trim()] : [],
     };
     geoMisses.delete(key);
     try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
@@ -8258,6 +8322,7 @@
     geoCache[key] = {
       lat: row.lat, lon: row.lon, name: row.value,
       cc: row.cc, country: row.country, conf: 'confident',
+      admin: row.region && String(row.region).trim().toLowerCase() !== key ? [String(row.region).trim()] : [],
     };
     geoMisses.delete(key);
     try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
@@ -11054,10 +11119,34 @@
     return body;
   }
 
+  // A city geocoded before the hierarchy was recorded has none to send, so the
+  // first batch that names it fetches it (once, persisted, bounded by the same
+  // wait the assistant's area warm-up uses) and adds it to the requests.
+  async function withAreaHierarchy(queries) {
+    const rows = (queries || []).filter(q => q && typeof q === 'object' && typeof q.city === 'string');
+    const stale = [...new Set(rows.map(q => q.city.trim().toLowerCase()))]
+      .filter(c => c.length > 2 && geoCache[c] && !Array.isArray(geoCache[c].admin)).slice(0, 3);
+    if (!stale.length || !navigator.onLine) return;
+    await Promise.race([
+      Promise.all(stale.map(c => geoRefreshAdmin(c).catch(() => null))),
+      new Promise(r => setTimeout(r, AREA_POINT_WAIT_MS)),
+    ]);
+    for (const q of rows) {
+      const city = q.city.trim().toLowerCase();
+      if (!stale.includes(city)) continue;
+      const admin = (geoCache[city] || {}).admin;
+      if (!Array.isArray(admin) || !admin.length) continue;
+      const names = [...(Array.isArray(q.areaNames) ? q.areaNames : []), ...admin]
+        .filter((n, i, all) => n.toLowerCase() !== city && all.findIndex(m => m.toLowerCase() === n.toLowerCase()) === i);
+      q.areaNames = names.slice(0, 8);
+    }
+  }
+
   // The queue's one transport. Returns the SHAPE the queue reasons about
   // (served / switched off / retry later), never a Response: every decision
   // about what a status means is made here, once.
   async function sendPlacesBatch(queries) {
+    await withAreaHierarchy(queries);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 12000);
     let res;
@@ -11965,12 +12054,14 @@
   }
 
   function warmAreaPoints(lookups) {
-    const cities = [...new Set((lookups || [])
+    const all = [...new Set((lookups || [])
       .map(l => String((l && l.area && l.area.city) || '').trim())
-      .filter(c => c.length > 2 && !cityPoint(c)))].slice(0, 3);
-    if (!cities.length || !navigator.onLine) return Promise.resolve();
+      .filter(c => c.length > 2))];
+    const cities = all.filter(c => !cityPoint(c)).slice(0, 3);
+    const stale = all.filter(c => { const h = geoCache[c.toLowerCase()]; return h && !Array.isArray(h.admin); }).slice(0, 3);
+    if ((!cities.length && !stale.length) || !navigator.onLine) return Promise.resolve();
     return Promise.race([
-      Promise.all(cities.map(c => geocode(c).catch(() => null))),
+      Promise.all([...cities.map(c => geocode(c).catch(() => null)), ...stale.map(c => geoRefreshAdmin(c).catch(() => null))]),
       new Promise(r => setTimeout(r, AREA_POINT_WAIT_MS)),
     ]).then(() => { /* whatever landed is in geoCache; the rest stay unchecked */ });
   }

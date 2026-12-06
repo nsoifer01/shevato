@@ -1089,6 +1089,24 @@ const TripLogic = (() => {
     };
   }
 
+  // The administrative chain a Nominatim result (addressdetails=1) gives for a
+  // place, most local first, without the name itself, the country or the
+  // postcode: "Ao Nang" -> ["Mueang Krabi District", "Krabi Province"]. Kept
+  // with the geocode so a place lookup can tell the server which larger areas
+  // the traveller's city sits in (placeLookupFor, resolveAreaNames).
+  const GEO_ADMIN_FIELDS = ['suburb', 'quarter', 'village', 'town', 'city', 'municipality',
+    'county', 'state_district', 'state', 'province', 'region', 'island', 'archipelago'];
+  function geoAdminNames(address, ownName) {
+    const a = address && typeof address === 'object' ? address : {};
+    const own = foldPlace(ownName);
+    const out = [];
+    for (const f of GEO_ADMIN_FIELDS) {
+      const v = typeof a[f] === 'string' ? a[f].trim().slice(0, 80) : '';
+      if (v && foldPlace(v) !== own && !out.some(x => foldPlace(x) === foldPlace(v))) out.push(v);
+    }
+    return out.slice(0, 8);
+  }
+
   // In a TYPEAHEAD an exact match is weak evidence: the query is a half-typed
   // word, so "tok" matches the village of Tok, Alaska (pop 1,258) exactly and
   // Tokyo (pop 9.7M) only as a prefix. An earlier draft scored exactness far
@@ -7348,7 +7366,12 @@ const TripLogic = (() => {
   // "Show more" toggle. The threshold lives here so the renderer and the tests
   // agree on which rows get a toggle at all.
   const LONG_DETAILS_CHARS = 180;
-  function isLongDetails(text) { return String(text == null ? '' : text).length > LONG_DETAILS_CHARS; }
+  // Lines count too: a note of eight short lines is as tall as a long paragraph.
+  const LONG_DETAILS_LINES = 4;
+  function isLongDetails(text) {
+    const t = String(text == null ? '' : text);
+    return t.length > LONG_DETAILS_CHARS || t.split('\n').length > LONG_DETAILS_LINES;
+  }
 
   // ---------- money: a guess and a price are different fields ----------
   // `cost` is a number the traveller typed. `estCost` is a number the assistant
@@ -7937,6 +7960,18 @@ const TripLogic = (() => {
         lon: point && validCoord(point.lat, point.lon) ? Number(point.lon) : null,
       }
       : null;
+    // The area's own hierarchy ("Ao Nang" -> "Mueang Krabi District", "Krabi
+    // Province"), a CACHE-ONLY read like resolvePoint. The server reads these
+    // as search hints, so a query naming the province is not refused as
+    // naming a second business. Not part of the key.
+    if (area && city && typeof c.resolveAreaNames === 'function') {
+      const names = c.resolveAreaNames(city);
+      const own = foldPlace(city);
+      const list = Array.isArray(names)
+        ? [...new Set(names.map(v => String(v == null ? '' : v).trim()).filter(v => v && foldPlace(v) !== own))].slice(0, 8)
+        : [];
+      if (list.length) area.names = list;
+    }
     // The meal slot rides along but is deliberately NOT part of the key: it is
     // context for the resolver's type gate ("this query is asking for somewhere
     // to eat"), not part of the place's identity. Putting it in the key would
@@ -8031,6 +8066,7 @@ const TripLogic = (() => {
       if (a.city) req.city = a.city;
       if (a.country) req.country = a.country;
       if (validCoord(a.lat, a.lon)) { req.lat = Number(a.lat); req.lon = Number(a.lon); }
+      if (Array.isArray(a.names) && a.names.length) req.areaNames = a.names.slice(0, 8);
     }
     return req;
   }
@@ -8929,8 +8965,10 @@ const TripLogic = (() => {
         const start = i + marker.length;
         const close = mdFindClose(src, start, marker);
         const inner = close > start ? src.slice(start, close) : '';
-        // Whitespace-hugging markers are arithmetic or decoration, not emphasis.
-        if (inner && !/^\s/.test(inner) && !/\s$/.test(inner)) {
+        // Whitespace-hugging markers are arithmetic or decoration, not emphasis,
+        // and a pair on two different lines is two stray characters (a note's
+        // "window.__x" on one line and "__init__" on the next lost both pairs).
+        if (inner && !/^\s/.test(inner) && !/\s$/.test(inner) && !inner.includes('\n')) {
           out.push({ type: marker.length === 2 ? 'strong' : 'em', children: parseMarkdownInline(inner) });
           i = close + marker.length; continue;
         }
@@ -8946,6 +8984,121 @@ const TripLogic = (() => {
   const MD_QUOTE_RE = /^ {0,3}>[ \t]?(.*)$/;
   const MD_UL_RE = /^\s*[-*+][ \t]+(.*)$/;
   const MD_OL_RE = /^\s*(\d{1,9})[.)][ \t]+(.*)$/;
+
+  // ---------- item notes: the structure the traveller wrote ----------
+  // OWNER REPORT, 2026-12-06. A gym note pasted into an item's details
+  // ("#1 GOLD'S GYM HAMAMATSUCHO TOKYO", "- Distance: ...", wrapped lines, two
+  // sections, a list of directions links) rendered as one wall of text: the
+  // stored text kept every line break, but the row printed it as inline HTML,
+  // which collapses them. Notes are now parsed into blocks. Markdown works as
+  // Markdown; on top of it, the plain-text habits people actually type:
+  //   - an unindented line that is a ranked entry ("#1 ...") or whose lead
+  //     (before any parenthesis) is in capitals is a section heading;
+  //   - a short line ending in a colon ("Directions:") labels what follows;
+  //   - "Label: value" at the start of a line or list item shows its label;
+  //   - a bare URL is shown as what it opens (describeLink), never as itself.
+  // Pure data, like parseMarkdown: the renderer escapes every string.
+  function isNoteHeadingLine(line) {
+    if (!line || /^\s/.test(line)) return false;
+    const t = line.trim();
+    if (!t || t.length > 140 || MD_UL_RE.test(line) || MD_OL_RE.test(line)) return false;
+    if (/https?:\/\//i.test(t)) return false;
+    if (/^#\d+[ \t]+\S/.test(t)) return true;
+    const lead = t.split('(')[0];
+    const letters = lead.replace(/[^A-Za-z]/g, '');
+    if (letters.length < 4) return false;
+    const words = lead.split(/\s+/).filter(w => /[A-Za-z]/.test(w)).length;
+    return words >= 2 && letters.replace(/[^A-Z]/g, '').length / letters.length >= 0.8;
+  }
+  function isNoteLabelLine(line) {
+    if (!line || /^\s/.test(line)) return false;
+    const t = line.trim();
+    return /^[A-Za-z][^:]{0,38}:$/.test(t) && t.split(/\s+/).length <= 4;
+  }
+  const NOTE_LABEL_RE = /^([A-Z#][^:\n]{0,38}?):[ \t]+(?=\S|$)/;
+  function labelInline(nodes) {
+    const out = [];
+    let lineStart = true;
+    for (const n of nodes) {
+      if (lineStart && n.type === 'text') {
+        const m = NOTE_LABEL_RE.exec(n.text);
+        if (m && m[1].trim().split(/\s+/).length <= 6) {
+          out.push({ type: 'label', text: m[1] + ':' });
+          out.push({ type: 'text', text: ' ' + n.text.slice(m[0].length) });
+          lineStart = false;
+          continue;
+        }
+      }
+      if (n.type === 'link' && n.children.length === 1 && n.children[0].type === 'text' && n.children[0].text === n.href) {
+        out.push({ type: 'link', href: n.href, children: [{ type: 'text', text: describeLink(n.href) }], bare: true });
+      } else if (n.children) {
+        out.push({ ...n, children: labelInline(n.children).map(c => (c.type === 'label' ? { type: 'text', text: c.text } : c)) });
+      } else {
+        out.push(n);
+      }
+      lineStart = n.type === 'br';
+    }
+    return out;
+  }
+  function parseNote(text) {
+    const lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
+    const blocks = [];
+    let chunk = [];
+    let fence = '';
+    const flush = () => {
+      if (chunk.length) blocks.push(...parseMarkdown(chunk.join('\n')));
+      chunk = [];
+    };
+    for (const line of lines) {
+      const f = MD_FENCE_RE.exec(line);
+      if (f) fence = fence ? (line.trim().startsWith(fence) ? '' : fence) : f[1];
+      if (!fence && !f && isNoteHeadingLine(line)) {
+        flush();
+        blocks.push({ type: 'heading', level: 3, inline: parseMarkdownInline(line.trim()) });
+        continue;
+      }
+      if (!fence && !f && isNoteLabelLine(line)) {
+        flush();
+        blocks.push({ type: 'heading', level: 4, inline: [{ type: 'text', text: line.trim() }] });
+        continue;
+      }
+      chunk.push(line);
+    }
+    flush();
+    return blocks.map(b => {
+      if (b.type === 'list') return { ...b, items: b.items.map(it => ({ inline: labelInline(it.inline) })) };
+      if (b.type === 'paragraph' || b.type === 'quote') return { ...b, inline: labelInline(b.inline) };
+      if (b.type === 'heading') return { ...b, inline: labelInline(b.inline).map(c => (c.type === 'label' ? { type: 'text', text: c.text } : c)) };
+      return b;
+    });
+  }
+
+  // What a URL OPENS, in words, so a note shows "Directions to Gold's Gym
+  // Hamamatsucho Tokyo (transit)" rather than 300 characters of query string.
+  // The full URL stays the link's target and its tooltip.
+  function describeLink(url) {
+    let u;
+    try { u = new URL(String(url)); } catch { return String(url == null ? '' : url); }
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    const first = s => String(s || '').split(',')[0].trim();
+    const googleMaps = (/^google\.[a-z.]+$/.test(host) && u.pathname.startsWith('/maps'))
+      || host === 'maps.google.com' || host === 'maps.app.goo.gl';
+    if (googleMaps) {
+      const p = u.searchParams;
+      if (u.pathname.startsWith('/maps/dir')) {
+        const segs = u.pathname.split('/').slice(3).filter(Boolean).map(x => { try { return decodeURIComponent(x.replace(/\+/g, ' ')); } catch { return x; } });
+        const dest = first(p.get('destination') || segs[segs.length - 1] || '');
+        const mode = (p.get('travelmode') || '').toLowerCase();
+        return 'Directions' + (dest && !dest.startsWith('@') ? ' to ' + dest : '') + (/^(walking|driving|transit|bicycling|two-wheeler)$/.test(mode) ? ` (${mode})` : '');
+      }
+      const q = first(p.get('query') || p.get('q') || '');
+      if (q && !/^place_id:/i.test(q)) return q + ' on Google Maps';
+      return 'Open in Google Maps';
+    }
+    const path = u.pathname.replace(/\/+$/, '');
+    const label = host + (path || '');
+    return label.length > 48 ? label.slice(0, 47) + '\u2026' : label;
+  }
 
   function parseMarkdown(text) {
     const lines = String(text == null ? '' : text).replace(/\r\n?/g, '\n').split('\n');
@@ -12222,7 +12375,7 @@ const TripLogic = (() => {
     ISLANDISH, ISLAND_NAMES, isIslandPlace, FERRY_MAX_KM, NO_LAND_LINK, seaCrossing, distKm, flagEmoji, compass, fmtDur, modeOptions,
     modeCost, modeCo2, routeBadges, corridorFacts, routeFlags, routeTips,
     routeLinks, modeLink, ROUTE_HONESTY,
-    classifyGeoMatch, geoInputIsQualified, geoMatchNote,
+    classifyGeoMatch, geoInputIsQualified, geoMatchNote, geoAdminNames,
     GEO_RIVAL_GAP, GEO_WEAK_IMPORTANCE, GEO_SETTLEMENT_KINDS, GEO_MATCH_RANK, GEO_MATCH_TEXT,
     foldPlace, normalizePlaceRow, placeScore, rankPlaceResults, PLACE_FEATURE_RE, PLACE_POP_WEIGHT, PLACE_PREFIX_BONUS, PLACE_EXACT_BONUS,
     HOTEL_TAGS, normalizeHotelRow, hotelScore, rankHotelResults,
@@ -12267,7 +12420,7 @@ const TripLogic = (() => {
     assistOptionRules, assistOriginNote, PLAN_MEAL_OPTIONS, PLAN_ACTIVITY_OPTIONS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments,
-    parseMarkdown, parseMarkdownInline,
+    parseMarkdown, parseMarkdownInline, parseNote, describeLink,
     normalizePlaceQuery, placeCacheKey, placeAreaKey, planPlacesLookup, placesCacheUpdates,
     placeLookupFor, placeLookupRequest, asPlaceLookup, placeIdentity,
     areaAnchorFor, TRUSTED_GEO_CONF,

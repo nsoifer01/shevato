@@ -89,8 +89,11 @@ export function gateFingerprint() {
 // fromDetails; no gate decides anything differently, so JUDGE_VERSION stays.
 // a4c7cc86 (2026-12-05): matchConfidence reads the candidate's address and a
 // descriptor tail ("growth club - ice bath & sauna"); verdicts change, so j2.
-const PINNED_GATES = 'a4c7cc86054546f8';
-const PINNED_VERSION = 'j2';
+// fd6af713 (2026-12-06): the name gate aligns split spellings
+// ("hamamatsu-cho" / "hamamatsucho") and reads the area's hierarchy names as
+// search hints, and "by" joins the connector words; verdicts change, so j3.
+const PINNED_GATES = 'fd6af713c25dcb7f';
+const PINNED_VERSION = 'j3';
 
 test('a gate cannot change without JUDGE_VERSION changing with it', () => {
   const actual = gateFingerprint();

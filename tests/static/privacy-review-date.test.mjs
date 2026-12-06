@@ -63,13 +63,13 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const html = readFileSync(join(REPO_ROOT, 'privacy.html'), 'utf8');
 
 // The two most recent reviews. Append by moving CURRENT down to PREVIOUS.
-const PREVIOUS = { date: '17 November 2026', digest: 'f661b50700d858d06dfab78cd9ec81710c6f8dbbd2757bdabe28356fa1e24649' };
+const PREVIOUS = { date: '4 December 2026', digest: 'bae1b7ae5f55abcae7da6f20f6c82934d8a59d6cd4ba323cc4b9dffefa1ec923' };
 const CURRENT = {
-  // Optional two-step verification (TOTP): what Firebase Authentication
-  // stores for it, the accountSecurity/{uid} record, the code in account
-  // deletion, and the record's removal with the account.
-  date: '4 December 2026',
-  digest: 'bae1b7ae5f55abcae7da6f20f6c82934d8a59d6cd4ba323cc4b9dffefa1ec923',
+  // Trip Planner venue lookups: the larger areas of the item's city
+  // (district, province, the day's city) reach our function as search hints
+  // and are not passed to Google.
+  date: '6 December 2026',
+  digest: 'd2e1d884b836737d64c59ee746dd3c5f36f899b8f22c51f9c6bc4234451164eb',
 };
 
 /**
