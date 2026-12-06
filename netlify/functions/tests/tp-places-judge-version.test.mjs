@@ -87,8 +87,10 @@ export function gateFingerprint() {
 // Bump BOTH of these together whenever a gate changes what it decides.
 // 68fbff61 (2026-11-30): judge() passes the opt-in rating flag through to
 // fromDetails; no gate decides anything differently, so JUDGE_VERSION stays.
-const PINNED_GATES = '68fbff618e9f926f';
-const PINNED_VERSION = 'j1';
+// a4c7cc86 (2026-12-05): matchConfidence reads the candidate's address and a
+// descriptor tail ("growth club - ice bath & sauna"); verdicts change, so j2.
+const PINNED_GATES = 'a4c7cc86054546f8';
+const PINNED_VERSION = 'j2';
 
 test('a gate cannot change without JUDGE_VERSION changing with it', () => {
   const actual = gateFingerprint();
