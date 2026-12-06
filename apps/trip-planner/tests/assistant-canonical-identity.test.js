@@ -283,14 +283,17 @@ test('INVARIANT: a resolved place never reads as "we could not find this"', () =
   assert.equal(unconfirmed.resolved, true);
 });
 
-test('the four unresolved answers are four different sentences', () => {
+test('the unresolved answers are different sentences', () => {
   const say = (reason, extra = {}) => L.placeStateLabel({ status: 'no_match', reason, ...extra });
   assert.equal(say('wrong_area').text, 'Different city');
   assert.equal(say('type_mismatch').text, 'Different kind of place');
   assert.equal(say('unattributable').text, 'Rating unavailable');
-  assert.equal(say('low_confidence').text, 'Not found on Google');
+  // A name-gate refusal is not "not found": Google returned a place (owner
+  // report 2026-12-05), and a category query was never looked up at all.
+  assert.equal(say('low_confidence').text, 'No close match on Google');
   assert.equal(say('not_found').text, 'Not found on Google');
-  for (const r of ['wrong_area', 'type_mismatch', 'unattributable', 'low_confidence', 'not_found']) {
+  assert.equal(say('generic_query').text, 'Too general to look up');
+  for (const r of ['wrong_area', 'type_mismatch', 'unattributable', 'low_confidence', 'not_found', 'generic_query']) {
     assert.equal(say(r).resolved, false);
     assert.ok(say(r).why.length > 20, 'each state explains itself on hover');
   }

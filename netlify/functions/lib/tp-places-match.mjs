@@ -81,9 +81,17 @@ function areaWords(area) {
 
 // True when each name carries an identifying word the other lacks. See the
 // note in matchConfidence: this is the chain-sibling signal.
-export function hasCompetingDiscriminator(query, placeName, area) {
+//
+// `address` is the candidate's own address text (addressTextOf). A QUERY word
+// that the candidate's address contains is a locality the query used as a
+// search hint ("Growth Club Ao Nang Krabi" -> an address in "Ao Nang"), not a
+// name competing with the place's own. Only the query side is stripped: the
+// place's name words always count, so "Starbucks - Patong" still contradicts a
+// query for "Starbucks Kata" (Kata is not in the Patong branch's address).
+export function hasCompetingDiscriminator(query, placeName, area, address) {
   const skip = areaWords(area);
-  const qTok = distinctiveTokens(query).filter(t => !skip.has(t));
+  const inAddress = new Set(tokens(address));
+  const qTok = distinctiveTokens(query).filter(t => !skip.has(t) && !inAddress.has(t));
   const pTok = distinctiveTokens(placeName).filter(t => !skip.has(t));
   if (!qTok.length || !pTok.length) return false;
   const qSet = new Set(qTok), pSet = new Set(pTok);
@@ -97,7 +105,7 @@ export function hasCompetingDiscriminator(query, placeName, area) {
 // usually longer (it carries city, cuisine and neighbourhood as search hints),
 // so scoring over the query would punish a perfect match. A returned place
 // whose own name is mostly absent from the query is a different business.
-export function matchConfidence(query, placeName, area) {
+export function matchConfidence(query, placeName, area, address) {
   const q = normalizeQuery(query);
   const p = normalizeQuery(placeName);
   if (!q || !p) return { score: 0, confident: false };
@@ -136,8 +144,23 @@ export function matchConfidence(query, placeName, area) {
   // discriminator - that is what stops "Royce' Chocolate Tokyo Station" being
   // read as contradicting "ROYCE' Chocolate World" over the word "Tokyo". That
   // one is a WRONG BRANCH, and the geographic gate is what answers it.
-  if (hasCompetingDiscriminator(query, placeName, area)) {
+  if (hasCompetingDiscriminator(query, placeName, area, address)) {
     return { score: 0, confident: false, reason: 'competing_discriminator' };
+  }
+
+  // A DESCRIPTOR TAIL (owner report, 2026-12-05). Businesses put what they do
+  // after a spaced separator in their Google name: "growth club - ice bath &
+  // sauna". The query names the business, not its tagline ("Growth Club Ao
+  // Nang Krabi"), so scored over the whole name it reached 2/5 and was refused
+  // although Google's own top hit was the right place. The part before the
+  // first spaced separator is the name; when the query accounts for ALL of its
+  // distinctive words, that is a match. The competing-discriminator check above
+  // has already run on the whole name, so a query naming a different branch or
+  // business ("Starbucks Kata" -> "Starbucks - Patong") is still refused.
+  const head = String(placeName || '').split(/\s+[-–—|·]\s+|:\s+/)[0];
+  if (head !== String(placeName || '')) {
+    const hTokens = distinctiveTokens(head);
+    if (hTokens.length && hTokens.every(t => qSet.has(t))) return { score: 1, confident: true };
   }
 
   const hits = pTokens.filter(t => qSet.has(t)).length;

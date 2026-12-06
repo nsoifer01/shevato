@@ -124,7 +124,7 @@ export const REJECT_TTL_MS = 7 * 86400000;
 // shown refusals the current code would not have reached, for up to a week.
 // Comment-only edits are ignored by that hash, so the commentary this repo runs
 // on can be rewritten freely.
-export const JUDGE_VERSION = 'j1';
+export const JUDGE_VERSION = 'j2';
 
 import {
   isGenericQuery, matchConfidence, normalizeQuery,
@@ -433,8 +433,10 @@ function refineQuery(query, area) {
 function judge(query, place, placeId, area, meal, withRating) {
   const name = (place && place.name) || '';
   // The area rides along so a city named in the query is read as the search
-  // hint it is, never as a discriminator competing with the place's own name.
-  const { score, confident } = matchConfidence(query, name, area);
+  // hint it is, never as a discriminator competing with the place's own name,
+  // and the place's own address for the same reason (a locality the query
+  // names and the address confirms is a hint too).
+  const { score, confident } = matchConfidence(query, name, area, addressTextOf(place));
   if (!confident) {
     return {
       rejectedOnArea: false, unconfirmed: false, area: null, rejected: true,

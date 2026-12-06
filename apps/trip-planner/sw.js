@@ -47,7 +47,7 @@ const ESSENTIAL_URLS = [
   './',
   './index.html',
   './css/styles.css?v=72',
-  './js/trip-logic.js?v=62',
+  './js/trip-logic.js?v=63',
   './js/app.js?v=93',
   '../../assets/css/main.css',
   // The shared auth modal's stylesheet. index.html links it unconditionally,
