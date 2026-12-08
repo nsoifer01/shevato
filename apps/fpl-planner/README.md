@@ -1507,7 +1507,8 @@ the history (`transient`). An answer degraded for our own reasons (no header,
 the check as before. Two more checks close the run:
 "FPL has not refused the proxy for long since the last run" reads the proxy's
 refusal record (below) and fails on an episode of 30 minutes or more, printing
-shorter ones in the report, and "the run finishes well inside Netlify's
+shorter ones in the report; it skips refusals the previous run already judged
+(stored as `refusalSeen`), so one episode is reported once, and "the run finishes well inside Netlify's
 30-second limit" fails past 24 seconds, so a run drifting towards the kill says
 so while it can still store a result. Since the follow-up audit (2026-10-16): each proxy answer is held
 to the freshness its own path is allowed (`freshLimitSeconds`: a finished

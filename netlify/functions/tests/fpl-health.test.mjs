@@ -532,6 +532,54 @@ test('a long refusal by FPL since the last run fails the run with what FPL said;
   assert.equal(REFUSAL_ALERT_MINUTES, 30);
 });
 
+// 2026-12-08: a 60-minute refusal episode ended one second into the 07:41
+// run, drawn by that run's own fetch. The run reported it, and the 08:41 run
+// reported it again because it judged from the 07:41 run's start, keeping a
+// recovered probe red for another hour.
+test('a refusal the previous run already judged is not reported again, a later one still is', async () => {
+  const name = 'FPL has not refused the proxy for long since the last run';
+  const plus = (ms) => new Date(Date.parse(NOW) + ms).toISOString();
+  const episode = (lastMs) => ({
+    firstAt: plus(-60 * 60e3), at: plus(lastMs), until: plus(lastMs + 120e3), count: 4, path: 'fixtures', status: 403,
+  });
+  const refusalOf = (r) => r.checks.find((c) => c.name === name);
+  // Two runs an hour apart over one store; the proxy's record holds `second` during the later run.
+  const twoRuns = async (first, second, beforeSecond = (s) => s) => {
+    const store = memoryStore();
+    const proxyStore = memoryStore();
+    proxyStore.map.set(REFUSAL_KEY, first);
+    const one = await runScheduledProbe({ store, fetchImpl: production(), now: () => NOW, proxyStore });
+    beforeSecond(store);
+    if (second) proxyStore.map.set(REFUSAL_KEY, second);
+    const two = await runScheduledProbe({ store, fetchImpl: production(), now: () => plus(3600e3), proxyStore });
+    return { one, two };
+  };
+
+  // The incident: the last refusal is stamped a second after the first run started.
+  const drawn = await twoRuns(episode(1000));
+  assert.equal(refusalOf(drawn.one).ok, false, 'the first run reports the 60-minute episode');
+  assert.equal(refusalOf(drawn.two).ok, true, 'the second run does not report it again');
+  assert.ok(!drawn.two.lines.some((l) => l.startsWith('refused ')));
+  assert.equal(drawn.one.refusalSeen, plus(1000));
+
+  // The same episode refused again after the first run: still an incident.
+  const continued = await twoRuns(episode(1000), episode(30 * 60e3));
+  assert.equal(refusalOf(continued.two).ok, false);
+
+  // A result stored before refusalSeen existed falls back to the run's start.
+  const legacy = await twoRuns(episode(-1000), episode(1000), (store) => {
+    const latest = store.map.get('latest');
+    delete latest.refusalSeen;
+    store.map.set('latest', latest);
+  });
+  assert.equal(refusalOf(legacy.two).ok, false, 'a refusal after the legacy run\'s start is still judged');
+
+  // No record: nothing to remember.
+  const none = await twoRuns(null);
+  assert.equal(none.one.refusalSeen, null);
+  assert.equal(refusalOf(none.two).ok, true);
+});
+
 test('a run near Netlify\'s 30-second kill fails while it can still say so', async () => {
   assert.equal(SLOW_RUN_MS, 24e3);
   const name = 'the run finishes well inside Netlify\'s 30-second limit';
