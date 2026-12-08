@@ -371,11 +371,16 @@ export async function runScheduledProbe({ store, fetchImpl = fetch, now = () => 
       result.checks.push(failure(name, `could not read the staged archive: ${err && err.message}`, 'a readable fpl-archive manifest'));
     }
   }
+  // The last refusal this run judged, stored so the next run skips it. The
+  // run's start is not enough (2026-12-08): the run's own fetches come after
+  // it, so a refusal they drew was judged here and again an hour later.
+  let refusalSeen = null;
   if (proxyStore) {
     const name = 'FPL has not refused the proxy for long since the last run';
     try {
       const refusal = await proxyStore.get(REFUSAL_KEY, { type: 'json' });
-      const check = refusalCheck(refusal, before && before.at, at);
+      const check = refusalCheck(refusal, judgedUpTo(before), at);
+      if (refusal && typeof refusal.at === 'string') refusalSeen = refusal.at;
       result.checks.push(check.ok ? { name, ok: true } : failure(name, check.saw, `no refusal episode of ${REFUSAL_ALERT_MINUTES} minutes or more`));
       if (check.line) result.lines.push('', check.line);
     } catch (err) {
@@ -411,6 +416,7 @@ export async function runScheduledProbe({ store, fetchImpl = fetch, now = () => 
     // slow run's waiting from its work. Diagnostic only, judged by nothing;
     // null when no plan was built.
     plan: result.planTiming || null,
+    refusalSeen,
   };
 
   await store.setJSON('latest', latest);
@@ -441,6 +447,17 @@ export async function runScheduledProbe({ store, fetchImpl = fetch, now = () => 
     await store.setJSON('latest', latest);
   }
   return latest;
+}
+
+/**
+ * How far the previous run judged the refusal record: its start, or the last
+ * refusal it read if that is later (one its own fetches drew).
+ */
+export function judgedUpTo(before) {
+  if (!before) return null;
+  const at = Date.parse(before.at);
+  const seen = Date.parse(before.refusalSeen);
+  return Number.isFinite(seen) && !(seen <= at) ? before.refusalSeen : before.at;
 }
 
 /**
