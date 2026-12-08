@@ -1,6 +1,245 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-08T18:22:21.369Z",
+      "totals": {
+        "seasons": 68280,
+        "delta": 16
+      },
+      "shapeCounts": {
+        "rebound": 9865,
+        "big-finale": 11947,
+        "u-shaped": 2687,
+        "rollercoaster": 13579,
+        "mid-peak": 4392,
+        "consistent": 2572,
+        "bad-finale": 4391,
+        "front-loaded": 3125,
+        "slow-burn": 4015,
+        "declining": 1670,
+        "saved-best-for-last": 1391,
+        "shape-drift": 1410,
+        "rising": 2393
+      },
+      "shapeDeltas": {
+        "rebound": -4,
+        "big-finale": -1,
+        "u-shaped": 2,
+        "rollercoaster": -1,
+        "mid-peak": 1,
+        "consistent": 3,
+        "bad-finale": -3,
+        "front-loaded": 4,
+        "slow-burn": 1,
+        "declining": -1,
+        "saved-best-for-last": 2,
+        "rising": 3
+      },
+      "added": [
+        {
+          "seriesId": "tt50688819",
+          "title": "Oobah: Scams for a Better Tomorrow",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0849236",
+          "title": "Mr. Meaty",
+          "season": 2,
+          "seasonYear": 2008
+        },
+        {
+          "seriesId": "tt0352110",
+          "title": "TV Burp",
+          "season": 6,
+          "seasonYear": 2006
+        },
+        {
+          "seriesId": "tt9817298",
+          "title": "Selling Sunset",
+          "season": 10,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt11950864",
+          "title": "Astrid",
+          "season": 7,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0442722",
+          "title": "The Doodlebops",
+          "season": 3,
+          "seasonYear": 2007
+        },
+        {
+          "seriesId": "tt4191600",
+          "title": "Bulbulay",
+          "season": 1,
+          "seasonYear": 2009
+        },
+        {
+          "seriesId": "tt27139477",
+          "title": "Sengalam",
+          "season": 1,
+          "seasonYear": 2023
+        },
+        {
+          "seriesId": "tt33079585",
+          "title": "Bas Pedala",
+          "season": 1,
+          "seasonYear": 2018
+        },
+        {
+          "seriesId": "tt32840267",
+          "title": "Maffia",
+          "season": 1,
+          "seasonYear": 2025
+        },
+        {
+          "seriesId": "tt2327804",
+          "title": "Kids React",
+          "season": 9,
+          "seasonYear": 2018
+        },
+        {
+          "seriesId": "tt40856820",
+          "title": "Chaar Yaar",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt41496092",
+          "title": "Dhai Chaal",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt5037290",
+          "title": "Celia",
+          "season": 1,
+          "seasonYear": 2015
+        },
+        {
+          "seriesId": "tt52843444",
+          "title": "The Death Ward",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt38734657",
+          "title": "River of No Return",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt4941794",
+          "title": "Clear Lakes 44",
+          "season": 1,
+          "seasonYear": 2015
+        }
+      ],
+      "removed": [
+        {
+          "seriesId": "tt1365047",
+          "title": "Who Do You Think You Are?",
+          "season": 12,
+          "seasonYear": 2022
+        }
+      ],
+      "ratingSwings": [
+        {
+          "seriesId": "tt0212662",
+          "title": "Get Real",
+          "season": 1,
+          "from": 3.75,
+          "to": 4.64,
+          "delta": 0.89
+        },
+        {
+          "seriesId": "tt7144054",
+          "title": "Aurore",
+          "season": 1,
+          "from": 5.8,
+          "to": 6.57,
+          "delta": 0.77
+        },
+        {
+          "seriesId": "tt15561184",
+          "title": "Kuthukku Pathu",
+          "season": 1,
+          "from": 8.89,
+          "to": 8.14,
+          "delta": -0.75
+        },
+        {
+          "seriesId": "tt15163764",
+          "title": "Akash Vaani",
+          "season": 1,
+          "from": 7.37,
+          "to": 6.76,
+          "delta": -0.61
+        },
+        {
+          "seriesId": "tt43728785",
+          "title": "Collect & Praise",
+          "season": 1,
+          "from": 4.57,
+          "to": 5.08,
+          "delta": 0.51
+        },
+        {
+          "seriesId": "tt0295064",
+          "title": "Always Greener",
+          "season": 2,
+          "from": 8.75,
+          "to": 8.24,
+          "delta": -0.51
+        },
+        {
+          "seriesId": "tt12127974",
+          "title": "Locked",
+          "season": 1,
+          "from": 7.36,
+          "to": 6.9,
+          "delta": -0.46
+        },
+        {
+          "seriesId": "tt33049571",
+          "title": "Nemlizade",
+          "season": 6,
+          "from": 7.17,
+          "to": 7.6,
+          "delta": 0.43
+        },
+        {
+          "seriesId": "tt10042058",
+          "title": "Fittrat",
+          "season": 1,
+          "from": 8.48,
+          "to": 8.06,
+          "delta": -0.42
+        },
+        {
+          "seriesId": "tt14494422",
+          "title": "When Nature Calls",
+          "season": 1,
+          "from": 6.05,
+          "to": 5.63,
+          "delta": -0.42
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 22780,
+        "avgRating": 1299,
+        "shapes": 204,
+        "seriesRating": 329,
+        "episodeCount": 101,
+        "poster": 4,
+        "overview": 1
+      }
+    },
+    {
       "builtAt": "2026-12-07T19:09:19.283Z",
       "totals": {
         "seasons": 68264,
@@ -6807,284 +7046,6 @@
         "shapes": 214,
         "episodeCount": 113,
         "seriesRating": 238
-      }
-    },
-    {
-      "builtAt": "2026-11-09T15:52:25.069Z",
-      "totals": {
-        "seasons": 67805,
-        "delta": 17
-      },
-      "shapeCounts": {
-        "rebound": 9812,
-        "big-finale": 11877,
-        "u-shaped": 2652,
-        "rollercoaster": 13512,
-        "mid-peak": 4390,
-        "consistent": 2539,
-        "bad-finale": 4373,
-        "front-loaded": 3089,
-        "slow-burn": 3997,
-        "declining": 1642,
-        "saved-best-for-last": 1378,
-        "shape-drift": 1395,
-        "rising": 2389
-      },
-      "shapeDeltas": {
-        "rebound": 6,
-        "big-finale": 7,
-        "u-shaped": -5,
-        "rollercoaster": -7,
-        "mid-peak": 2,
-        "consistent": 2,
-        "bad-finale": 9,
-        "slow-burn": 11,
-        "declining": 3,
-        "shape-drift": -3,
-        "rising": 4
-      },
-      "added": [
-        {
-          "seriesId": "tt39943756",
-          "title": "Campus Drivers",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0272379",
-          "title": "Edgemont",
-          "season": 3,
-          "seasonYear": 2002
-        },
-        {
-          "seriesId": "tt0272379",
-          "title": "Edgemont",
-          "season": 5,
-          "seasonYear": 2005
-        },
-        {
-          "seriesId": "tt0212699",
-          "title": "Thirty-Minute Theatre",
-          "season": 6,
-          "seasonYear": 1970
-        },
-        {
-          "seriesId": "tt0214375",
-          "title": "Tennessee Tuxedo and His Tales",
-          "season": 2,
-          "seasonYear": 1965
-        },
-        {
-          "seriesId": "tt0363319",
-          "title": "The Lives of Benjamin Franklin",
-          "season": 1,
-          "seasonYear": 1974
-        },
-        {
-          "seriesId": "tt0445882",
-          "title": "The Koala Brothers",
-          "season": 2,
-          "seasonYear": 2004
-        },
-        {
-          "seriesId": "tt1747437",
-          "title": "Ring of Honor Wrestling",
-          "season": 18,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt30292502",
-          "title": "Aussie Shore",
-          "season": 1,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt13071910",
-          "title": "Monsterquest Specials",
-          "season": 1,
-          "seasonYear": 2020
-        },
-        {
-          "seriesId": "tt2249420",
-          "title": "Gabriela",
-          "season": 1,
-          "seasonYear": 2012
-        },
-        {
-          "seriesId": "tt30858486",
-          "title": "Spillet",
-          "season": 5,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt37762350",
-          "title": "Under Siege",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0477217",
-          "title": "Gooische vrouwen",
-          "season": 8,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt11477720",
-          "title": "Hellums kro",
-          "season": 1,
-          "seasonYear": 2019
-        },
-        {
-          "seriesId": "tt18561228",
-          "title": "Serigala Terakhir",
-          "season": 1,
-          "seasonYear": 2020
-        },
-        {
-          "seriesId": "tt28862450",
-          "title": "Förrädarna",
-          "season": 6,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt38027690",
-          "title": "Sin City Rehab",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt39372772",
-          "title": "Rehab",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt41262472",
-          "title": "Help! I Bought It at Auction with Sarah Beeny",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt43436801",
-          "title": "Don't Ask Why",
-          "season": 1,
-          "seasonYear": 2025
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt0096636",
-          "title": "Live with Kelly and Mark",
-          "season": 26,
-          "seasonYear": 2014
-        },
-        {
-          "seriesId": "tt6556992",
-          "title": "Hot Ones",
-          "season": 31,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt1547617",
-          "title": "Oh My God! Again?",
-          "season": 1,
-          "seasonYear": 2008
-        },
-        {
-          "seriesId": "tt1547617",
-          "title": "Oh My God! Again?",
-          "season": 2,
-          "seasonYear": 2009
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt0418383",
-          "title": "Dr. 90210",
-          "season": 5,
-          "from": 9.02,
-          "to": 7.96,
-          "delta": -1.06
-        },
-        {
-          "seriesId": "tt21248022",
-          "title": "Iyanu",
-          "season": 2,
-          "from": 7.72,
-          "to": 6.92,
-          "delta": -0.8
-        },
-        {
-          "seriesId": "tt36413441",
-          "title": "Breendonk",
-          "season": 1,
-          "from": 8.24,
-          "to": 7.5,
-          "delta": -0.74
-        },
-        {
-          "seriesId": "tt0317803",
-          "title": "Kamenskaya - 1",
-          "season": 4,
-          "from": 7.67,
-          "to": 8.22,
-          "delta": 0.55
-        },
-        {
-          "seriesId": "tt11609990",
-          "title": "Deewangi",
-          "season": 1,
-          "from": 6.32,
-          "to": 5.78,
-          "delta": -0.54
-        },
-        {
-          "seriesId": "tt34934110",
-          "title": "Love Upon a Time",
-          "season": 1,
-          "from": 9.38,
-          "to": 8.93,
-          "delta": -0.45
-        },
-        {
-          "seriesId": "tt35926686",
-          "title": "It Gets Worse",
-          "season": 1,
-          "from": 6.15,
-          "to": 6.55,
-          "delta": 0.4
-        },
-        {
-          "seriesId": "tt0377291",
-          "title": "Yhdeksän miehen saappaat",
-          "season": 1,
-          "from": 6.08,
-          "to": 6.47,
-          "delta": 0.39
-        },
-        {
-          "seriesId": "tt43697602",
-          "title": "Black Sea, My Love",
-          "season": 1,
-          "from": 9.73,
-          "to": 9.35,
-          "delta": -0.38
-        },
-        {
-          "seriesId": "tt31921149",
-          "title": "30 Days of Lust",
-          "season": 1,
-          "from": 6.75,
-          "to": 7.13,
-          "delta": 0.38
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 21739,
-        "avgRating": 1270,
-        "shapes": 208,
-        "episodeCount": 90,
-        "seriesRating": 295
       }
     }
   ]
