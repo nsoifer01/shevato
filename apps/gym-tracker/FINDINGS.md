@@ -800,19 +800,25 @@ answer before it holds the answer; the note is the status alone, with no
 timestamp, because nothing needs to know when the question first came up.
 
 **Open: a units-migration boot where `app.js` never runs (issue #676).** A
-different failure of the same checks, not the race above: in 3 of 34 full
-six-shard parallel runs (2026-11-16) a boot loaded `index.html` under the
-service worker, ran the async sync modules and fired load, but `window.gymApp`
-never appeared and no console error was logged beyond the harness's GTM
-refusal. CPU slowness, a module missing from the precache and a failed module
-download through the worker were each measured and do not fit. A truncated
-`index.html` (the `app.js` tag is 12 lines from the end) fits every
-observation and reproduces the symptom when served on purpose, but is
-unproven. It never reproduced outside the full parallel run (0 of 35 focused
-runs). `e2e/boot-diagnostic.mjs` records any such boot in this suite (a
-`GYM-BOOT-DIAG` line plus a JSON file in `.screenshots/gym-boot-diag/`, which
-CI uploads with a failed shard); read that report before changing the service
-worker or the harness.
+different failure of the same checks, not the race above. Rare and local only:
+3 of 34 full six-shard parallel runs on 2026-11-16, 1 of 13 on 2026-12-08,
+never in CI. A boot loads `index.html` under the service worker, runs the async
+sync modules and fires load, but `window.gymApp` never appears and no console
+error is logged beyond the harness's GTM refusal. The one report captured so
+far (2026-12-08, `gym-units G`) settles part of it: the document arrived whole
+(`app.js` tag present, ends in `</html>`), so the truncated-document hypothesis
+is out for that boot; there was no reload; and one module in `app.js`'s graph,
+`js/utils/import-sanitize.js`, served from the gym caches, ended
+`net::ERR_ABORTED` and never finished. The worker's stale-while-revalidate
+overwriting an entry while the page reads it does not cause that: a minimal
+worker forcing exactly that overwrite mid-read returned 40 of 40 whole bodies
+by `fetch()` and by module `import()` (Chromium 158). Slowness and a module
+missing from the precache were ruled out on 2026-11-16. Unknown: whether the
+renderer or the worker cancelled the request. `e2e/boot-diagnostic.mjs`
+records any such boot (a `GYM-BOOT-DIAG` line plus a JSON file in
+`.screenshots/gym-boot-diag/`, which CI uploads with a failed shard); read that
+request's `FAILED ... canceled=` event first, and keep the JSON until it has
+been read, before changing the service worker or the harness.
 
 **Profiles the race already damaged cannot be identified, and that was
 checked, not assumed (2026-09-14).** The old reconciler turned unanswered legacy
