@@ -17,7 +17,9 @@
 // geocode cache, with a note whose city matches the stop before it and one
 // whose city does not, and checks the legitimate rows (stays, activities, a
 // return-to-hotel leg, between-city transport, an activity that genuinely
-// cannot be located) still behave as before.
+// cannot be located) still behave as before. Block C covers the assistant's
+// cards (a suggested note is not a stop either), and block D the one list that
+// is NOT a route and must keep counting a note's Location: visa destinations.
 //
 // The expected values are not read from the app: leg counts, labels and route
 // stops follow from the fixture by the rule, and distances are computed here
@@ -25,9 +27,10 @@
 import {
   recorder, freshIds, item, trip, dbOf, iso,
   openApp, tpErrors, closePage, evaluate, waitForExpr, clickSel,
-  switchView, menuAct, escape, pressKey,
+  switchView, menuAct, escape, pressKey, setValue,
 } from './helpers.mjs';
 import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
+import TripLogic from '../js/trip-logic.js';
 
 const EARTH_KM = 6371;
 const rad = d => (d * Math.PI) / 180;
@@ -45,6 +48,8 @@ const LAGOON = { lat: 8.0050, lon: 98.8390 };    // ~0.5 km from the hotel
 const KAYAK = { lat: 8.0300, lon: 98.8200 };     // the CANCELLED plan, ~3 km away
 const HOTEL_B = { lat: 7.7386, lon: 98.7770 };   // Tonsai Bay Hotel, Ko Phi Phi
 const REGGAE = { lat: 7.7399, lon: 98.7735 };    // ~0.4 km from hotel B
+const VIEW = { lat: 8.0180, lon: 98.8350 };      // a suggested viewpoint, ~0.7 km from the cafe
+const VIEW_Q = 'Railay Viewpoint Railay Beach';
 // City centroids for the populated cache. Each note city sits a few hundred
 // metres from its neighbour's, so a leg to it is a real number, not a
 // same-spot leg the chain would drop on its own.
@@ -265,8 +270,11 @@ export async function run({ base, cdpPort }) {
       await t(`${L}: the real items are still on their pins`,
         popups.length === 2 && ['Cliffside Resort', 'Sunrise Cafe', 'Princess Lagoon Hike', 'Unmapped Noodle Bar'].every(x => popups[0].includes(x)) && ['Tonsai Bay Hotel', 'Reggae Bar'].every(x => popups[1].includes(x)),
         JSON.stringify(popups), s);
-      await t(`${L}: no note city is ever geocoded for the route`,
-        !log.includes('railay') && !log.includes('phi phi'), JSON.stringify(log), s);
+      // Only a cold cache can show this: a populated one answers without asking.
+      if (cache === 'cold') {
+        await t(`${L}: no note city is ever geocoded for the route`,
+          !log.includes('railay') && !log.includes('phi phi'), JSON.stringify(log), s);
+      }
 
       await evaluate(s, `(()=>{ window.__gpx = null; const orig = URL.createObjectURL;
         URL.createObjectURL = (b) => { b.text().then(x => { window.__gpx = x; }); return orig.call(URL, b); }; return 1 })()`);
@@ -276,6 +284,67 @@ export async function run({ base, cdpPort }) {
       const names = [...gpx.matchAll(/<name>([^<]*)<\/name>/g)].map(m => m[1]);
       await t(`${L}: the GPX export holds exactly Railay Beach then Ko Phi Phi`,
         JSON.stringify(names) === JSON.stringify(['Railay Beach', 'Ko Phi Phi']), JSON.stringify(names), s);
+    });
+  }
+
+  /* =====================================================================
+     C. Assistant cards: a suggested note is not a stop either. Populated
+     cache, so the note's city HAS a point it could wrongly offer: no chip on
+     the note's card, and the next card measures from the itinerary's own
+     10:00 stop (Sunrise Cafe), not from the note.
+     ===================================================================== */
+  {
+    const L = 'tp-route C (assistant cards)';
+    const stores = {
+      'trip-planner:geo:v3': GEO,
+      'trip-planner:venuegeo:v2': { [TripLogic.placeCacheKey(VIEW_Q, { city: 'Railay Beach' })]: { lat: VIEW.lat, lon: VIEW.lon, at: Date.now() } },
+    };
+    const reply = 'Two ideas.\n\n```json\n' + JSON.stringify({ tripActions: [
+      { op: 'add', item: { type: 'note', title: 'Gym: Rock Gym', location: 'Railay', startDate: D1, startTime: '12:00', details: 'Open 7-21.' } },
+      { op: 'add', item: { type: 'activity', title: 'Railay Viewpoint', location: 'Railay Beach', startDate: D1, startTime: '14:00', mapsQuery: VIEW_Q } },
+    ] }) + '\n```';
+    await withPage(L, { db: dbOf([fixture()]), stores }, async (s) => {
+      await clickSel(s, '#assistBtn', { settle: 700 });
+      await evaluate(s, `(()=>{const r=document.querySelector('#assistTierGroup input[value="copy"]'); if (r && !r.checked) r.click(); return 1})()`);
+      await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
+      await setValue(s, '#assistPasteBox', reply);
+      await clickSel(s, '#assistPasteReview', { settle: 400 });
+      await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length === 2`, { timeout: 8000 });
+      await waitForExpr(s, `[...document.querySelectorAll('#assistMessages .ap-dist')].some(e => e.textContent.trim())`, { timeout: 8000 }).catch(() => false);
+      const cards = await evaluate(s, `[...document.querySelectorAll('#assistMessages .assist-proposal')].map(c => {
+        const d = c.querySelector('.ap-dist') || {};
+        return { type: c.dataset.type, text: (d.textContent || '').trim(), title: d.title || '', stop: !!(d.dataset && d.dataset.distLabel) };
+      })`);
+      const note = cards.find(c => c.type === 'note') || {};
+      const act = cards.find(c => c.type === 'activity') || {};
+      await t(`${L}: the suggested note carries no distance and is not a stop`,
+        cards.length === 2 && note.text === '' && note.stop === false, JSON.stringify(note), s);
+      const want = km(CAFE, VIEW) / MI;
+      const shown = Number((act.text.match(/~([\d.]+) mi\b/) || [])[1]);
+      await t(`${L}: the activity measures from Sunrise Cafe, the straight line to it`,
+        /from Sunrise Cafe/.test(act.text) && !/Gym/.test(act.text + act.title) && Math.abs(shown - want) < 0.06,
+        `${JSON.stringify(act)} want ~${want.toFixed(2)} mi`, s);
+    });
+  }
+
+  /* =====================================================================
+     D. The visa destinations are NOT the route: a note's Location still
+     names a country there, as it always has (a visa reminder note names its
+     country on purpose). A note-only Location in Japan must still list Japan.
+     ===================================================================== */
+  {
+    const L = 'tp-route D (visa destinations)';
+    const t2 = fixture();
+    t2.items.push(item({ type: 'note', title: 'Tokyo layover ideas', location: 'Tokyo', startDate: D5, status: 'to-book' }));
+    const stores = {
+      'trip-planner:geo:v3': { ...GEO, tokyo: { lat: 35.68, lon: 139.69, name: 'Tokyo', cc: 'JP', country: 'Japan', conf: 'confident', kind: 'city', admin: [] } },
+      'trip-planner:visa:v1': { at: Date.now(), csv: 'Passport,JP,TH\nUS,90,60\n' },
+    };
+    await withPage(L, { db: dbOf([t2]), stores }, async (s) => {
+      await clickSel(s, '#visaBtn', { settle: 600 });
+      const ok = await waitForExpr(s, `/Japan/.test(document.getElementById('visaResults').textContent) && /Thailand/.test(document.getElementById('visaResults').textContent)`, { timeout: 8000 }).catch(() => false);
+      const txt = await evaluate(s, `document.getElementById('visaResults').textContent.replace(/\\s+/g, ' ').slice(0, 300)`);
+      await t(`${L}: the note's Tokyo still lists Japan beside Thailand`, ok !== false, txt, s);
     });
   }
 

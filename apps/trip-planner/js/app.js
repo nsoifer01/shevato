@@ -5645,7 +5645,7 @@
     const ready = mapStops(activeTrip()).length >= 2;
     if (ready) btn.removeAttribute('aria-disabled');
     else btn.setAttribute('aria-disabled', 'true');
-    btn.title = ready ? '' : 'Needs at least two items with a Place (Tokyo, Kyoto, ...)';
+    btn.title = ready ? '' : 'Needs at least two stays, activities or travel items with a Place (Tokyo, Kyoto, ...)';
   }
 
   function openTripMenu() {
@@ -5770,7 +5770,7 @@
     if (gpxBusy) return;
     const t = activeTrip();
     const stops = mapStops(t);
-    if (stops.length < 2) { toast('Needs at least two items with a Place'); return; }
+    if (stops.length < 2) { toast('Needs at least two stays, activities or travel items with a Place'); return; }
     const missing = stops.filter(s => !geoCache[s.key]).length;
     gpxBusy = true;
     if (missing) toast(`Locating ${missing} place${missing === 1 ? '' : 's'} for the route...`);
@@ -8863,7 +8863,7 @@
     mapTripId = trip.id;
     if (!stops.length) {
       if (mapInstance) { mapInstance.remove(); mapInstance = null; }
-      mapFailed('🗺️', 'No places to map yet', 'Add items with a "Place" (Tokyo, Kyoto, ...) and they will show up here as a route.');
+      mapFailed('🗺️', 'No places to map yet', 'Add stays, activities or travel with a "Place" (Tokyo, Kyoto, ...) and they will show up here as a route. Notes are not stops.');
       return;
     }
     if (!navigator.onLine) { mapFailed('📡', 'The map is offline', 'The map needs an internet connection (tiles + place lookup).'); return; }
@@ -12748,7 +12748,10 @@
   // ("where am I at 21:30"), not just about the day.
   function proposalDistAttrs(p, trip) {
     const f = p.fields;
-    if (!f) return '';
+    // A suggested note or a cancelled one is not a stop (isRouteStop), exactly
+    // as on the itinerary row it would become: no chip, and never the origin
+    // the next card measures from.
+    if (!f || !isRouteStop(f)) return '';
     // THE SAME canonical resolution the itinerary row will use once this card
     // is accepted (legDestinationStay). Before this round the two sides derived
     // a leg's location DIFFERENTLY - the card was offered the hotel rung and

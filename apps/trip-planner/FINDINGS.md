@@ -40,7 +40,10 @@ the stored type list changes).
 
 **Surfaces that ask it.** The Days-view row stamp (so chips, the total, the
 "not located" list, both day-route links and the Day route map all follow),
-`mapStops` (Map view, GPX, the GPX menu row's readiness), `dayArrival`'s "a
+`mapStops` (Map view, GPX, the GPX menu row's readiness, and their empty-state
+wording, which now names stays, activities and travel), the assistant's
+proposal cards (`proposalDistAttrs`: a suggested note gets no chip and is never
+the origin the next card measures from), `dayArrival`'s "a
 stop happened before landing" check, `proposalOrigin`'s "where is the traveller
 at this hour", and `agendaDistanceChecks` (a pasted note no longer counts as
 an item whose distance went unchecked).
@@ -52,11 +55,12 @@ visa destinations list (`locatedStops(trip, not cancelled)`, so a visa reminder
 note keeps naming its country). A stay row's own `Location not verified`
 warning is unchanged.
 
-**Evidence.** `e2e/route-stops.mjs` (54 checks: every surface, cold and
+**Evidence.** `e2e/route-stops.mjs` (58 checks: every surface, cold and
 populated geocode cache, matching and differing note cities, a cancelled plan,
-legitimate controls incl. an unlocatable activity that must still be named)
-failed 34 of 54 against unchanged code; `tests/route-stops.test.mjs` failed 5
-of 9. Both pass in full with the fix. On the owner's real trip (9 gym notes),
+assistant cards, legitimate controls incl. an unlocatable activity that must
+still be named, and the visa list that must still count a note) failed 36 of
+58 against unchanged code (the visa check passes there by design: it guards
+what must not change); `tests/route-stops.test.mjs` failed 5 of 9. Both pass in full with the fix. On the owner's real trip (9 gym notes),
 only the 9 note days changed, all other 31 days and the stored data were
 identical, and the one legitimate warning ("growth club - ice bath & sauna not
 located", cold cache) stayed.
