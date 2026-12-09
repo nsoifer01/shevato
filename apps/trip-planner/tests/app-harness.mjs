@@ -188,6 +188,7 @@ export function bootApp({ storage = makeStorage(), hash = '', sources = null, fe
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     requestAnimationFrame: () => 0,
     IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
     setTimeout: (fn) => { timers.push(fn); return timers.length; },
     clearTimeout() {},
     setInterval: () => 0,

@@ -71,7 +71,7 @@
   <link rel="stylesheet" href="../../assets/css/main.css">
   <link rel="stylesheet" href="../../assets/css/sync-status.css">
   <link rel="stylesheet" href="/assets/css/back-to-top.css">
-  <link rel="stylesheet" href="css/styles.css?v=75">
+  <link rel="stylesheet" href="css/styles.css?v=79">
 
   <!-- Google Analytics. Loaded async + defer so it never blocks first paint;
        all tracking goes through the shared helper in analytics.js, which
@@ -214,9 +214,9 @@
     </div>
     <span class="tb-sep" aria-hidden="true"></span>
     <!-- a real tablist: applyView() keeps aria-selected in step with the .on
-         class, and each tab names the container it actually shows. All three
-         stay in the Tab order on purpose (no roving tabindex), which is how
-         they have always behaved. -->
+         class, and each tab names the container it actually shows. Roving
+         tabindex: Tab reaches the selected tab, Left/Right/Home/End the
+         others (the keydown handler beside the tabs' click listeners). -->
     <span class="view-switch" role="tablist" aria-label="Board view">
       <button id="viewTimeline" class="on" role="tab" aria-selected="true" aria-controls="board">Timeline</button>
       <button id="viewDays" role="tab" aria-selected="false" aria-controls="daysBox">Days</button>
@@ -250,6 +250,7 @@
       <option value="">All statuses</option>
       <option value="booked">Booked</option>
       <option value="to-book">To book</option>
+      <option value="none">No booking needed</option>
       <option value="decide">Decide later</option>
       <option value="cancelled">Cancelled</option>
     </select>
@@ -284,7 +285,7 @@
 
   <div class="map-box" id="mapBox" role="tabpanel" aria-labelledby="viewMap">
     <div class="map-status" id="mapStatus"></div>
-    <div id="mapCanvas"></div>
+    <div id="mapCanvas" role="region" aria-label="Trip map"></div>
   </div>
 
 </div>
@@ -295,7 +296,7 @@
     <div class="m-head">
       <h2 id="itemModalTitle">Add item</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="m-section-head"><h3>Basics</h3></div>
         <div class="field">
@@ -350,6 +351,23 @@
           <label for="inLocation">Place <small>(optional)</small></label>
           <input id="inLocation" maxlength="80" placeholder="e.g. Tokyo" autocomplete="off">
         </div>
+        <!-- Shown for Transport and Local travel alone (setModalType): the
+             hotels this leg leaves from and arrives at, by id, so a renamed or
+             abbreviated hotel stays linked (legDestinationStay). -->
+        <div class="m-row" id="fLegStays">
+          <div class="field">
+            <label for="inFromStay">Leaves from stay <small>(optional)</small></label>
+            <div class="sel-wrap">
+              <select id="inFromStay"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="inToStay">Arrives at stay <small>(optional)</small></label>
+            <div class="sel-wrap">
+              <select id="inToStay"></select>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="m-section">
@@ -369,6 +387,34 @@
             <label id="timeLabel" for="inTime">Time <small>(optional)</small></label>
             <input type="time" id="inTime">
           </div>
+          <!-- With no exact time (setModalType hides it for stays and
+               flights): which part of the day, never a clock time. -->
+          <div class="field" id="fDaypart">
+            <label for="inDaypart">Time of day <small>(optional, with no exact time)</small></label>
+            <div class="sel-wrap">
+              <select id="inDaypart">
+                <option value="">Not set</option>
+                <option value="morning">Morning</option>
+                <option value="afternoon">Afternoon</option>
+                <option value="evening">Evening</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <!-- Stays alone: when the traveller means to be at the hotel, which is
+             not its official check-in or check-out hour. -->
+        <div id="fStayTimes">
+          <div class="m-row">
+            <div class="field">
+              <label for="inArrive">Planned arrival <small>(optional, check-in day)</small></label>
+              <input type="time" id="inArrive">
+            </div>
+            <div class="field">
+              <label for="inLeave">Planned departure <small>(optional, check-out day)</small></label>
+              <input type="time" id="inLeave">
+            </div>
+          </div>
+          <div class="hint">When you plan to be there, not the hotel's hours. Without an arrival time the day's route reaches the hotel at the end of the day, or with a leg that arrives at it.</div>
         </div>
         <div class="m-row" id="fArrivalRow">
           <div class="field" id="fArrDate">
@@ -383,6 +429,36 @@
         </div>
       </section>
 
+      <!-- Activities and Food & Drink alone (syncPlanRow): whether the item is
+           going to happen, which is not whether it is booked. Planned stores
+           nothing; the others are off the route and the Full plan total until
+           "On the plan" / "Chosen" is ticked. -->
+      <section class="m-section" id="fPlan">
+        <div class="m-section-head"><h3>Plan</h3></div>
+        <div class="m-row">
+          <div class="field">
+            <label for="inPlan">Plan <small>(optional)</small></label>
+            <div class="sel-wrap">
+              <select id="inPlan">
+                <option value="" selected>Planned</option>
+                <option value="optional">Optional</option>
+                <option value="conditional">Conditional (e.g. if the weather holds)</option>
+                <option value="alternative">Alternative (one of several)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" id="fPlanGroup">
+            <label for="inPlanGroup">Alternative group <small>(optional)</small></label>
+            <input id="inPlanGroup" maxlength="40" placeholder="e.g. Day 3 boat trip">
+            <div class="hint">Alternatives in one group, or on one day when this is blank, are one choice: only the chosen one counts.</div>
+          </div>
+          <div class="field" id="fPlanActive">
+            <label class="plan-active"><input type="checkbox" id="inPlanActive"> <span id="planActiveText">On the plan</span></label>
+            <div class="hint">Off the plan, it stays on the day but out of the route, the Google Maps day route and the Full plan total.</div>
+          </div>
+        </div>
+      </section>
+
       <section class="m-section">
         <div class="m-section-head"><h3>Booking</h3></div>
         <div class="m-row">
@@ -392,6 +468,7 @@
               <select id="inStatus">
                 <option value="booked">Booked</option>
                 <option value="to-book" selected>To book</option>
+                <option value="none">No booking needed</option>
                 <option value="decide">Decide later</option>
                 <option value="cancelled">Cancelled</option>
               </select>
@@ -484,7 +561,7 @@
     <div class="m-head">
       <h2 id="shiftTitle">Shift dates</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="field" id="fShiftDays">
           <label for="shiftDays">Shift by</label>
@@ -522,7 +599,7 @@
     <div class="m-head">
       <h2 id="dupDayTitle">Copy this day</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="field" id="fDupDayDate">
           <label for="dupDayDate">Copy to</label>
@@ -545,11 +622,11 @@
     <div class="m-head">
       <h2 id="tripModalTitle">New trip</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="field" id="fTripName">
           <label for="inTripName">Trip name</label>
-          <input id="inTripName" maxlength="60" placeholder="e.g. Japan and Thailand 2027" list="tripNameList" autocomplete="off">
+          <input id="inTripName" maxlength="60" placeholder="e.g. Portugal and Spain 2028" list="tripNameList" autocomplete="off">
           <datalist id="tripNameList"></datalist>
           <div class="hint" id="tripNameHint" hidden></div>
           <div class="err">A name is required.</div>
@@ -623,7 +700,7 @@
       <span class="m-icon danger" aria-hidden="true">🗑</span>
       <h2 id="confirmTitle">Are you sure?</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <p class="m-prose" id="confirmText"></p>
       <!-- an optional second line a caller fills in after opening (the bulk
            ratings warning's "lookups left"); confirmDialog hides it again -->
@@ -631,6 +708,8 @@
     </div>
     <div class="modal-foot">
       <button type="button" class="btn ghost" data-close>Cancel</button>
+      <!-- a second way forward some dialogs offer (confirmDialog's `alt`) -->
+      <button type="button" class="btn" id="confirmAlt" hidden></button>
       <button type="button" class="btn danger" id="confirmYes">Delete</button>
     </div>
   </div>
@@ -644,7 +723,7 @@
       <h2 id="packingTitle">Packing list</h2>
       <span class="pk-count" id="packingCount" aria-live="polite">0 of 0 packed</span>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <!-- both the filter and the "who's this for" picker are BUILT by
              renderPacking, never merely hidden: a trip that names fewer than two
@@ -676,7 +755,7 @@
       <span class="m-icon" aria-hidden="true">🆘</span>
       <h2 id="essentialsTitle">Trip essentials</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <p class="hint es-empty" id="essentialsEmpty">Nothing saved yet - add an emergency contact, insurance info or a medical note.</p>
         <div class="field">
@@ -715,7 +794,7 @@
     <div class="m-head">
       <h2 id="visaModalTitle">Visa requirements</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="field">
           <label for="passportSel">Your passport</label>
@@ -755,7 +834,7 @@
       <span class="m-icon" aria-hidden="true">📄</span>
       <h2 id="importBookingTitle">Read a booking confirmation</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="import-pick">
           <input type="file" id="importBookingFile" accept="application/pdf,text/plain,text/calendar,.pdf,.txt,.ics" hidden>
@@ -788,7 +867,7 @@
       <span class="m-icon" aria-hidden="true">🧭</span>
       <h2 id="routeModalTitle">How to get there</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="route-io">
           <div class="field">
@@ -825,9 +904,9 @@
       <span class="m-icon" aria-hidden="true">🗺</span>
       <h2 id="dayRouteTitle">Day route</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <div class="day-route-map" id="dayRouteMapBox">
-        <div id="dayRouteCanvas"></div>
+        <div id="dayRouteCanvas" role="region" aria-label="Day route map"></div>
         <div class="day-route-note" id="dayRouteNote" hidden></div>
       </div>
       <ol class="day-route-stops" id="dayRouteStops"></ol>
@@ -846,7 +925,7 @@
       <span class="m-icon" aria-hidden="true">⌨️</span>
       <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <dl class="ks-list">
           <div class="ks-row">
@@ -1003,8 +1082,8 @@
   </script>
 
   <script src="../../assets/js/json-file.js"></script>
-  <script src="js/trip-logic.js?v=66"></script>
-  <script src="js/app.js?v=96"></script>
+  <script src="js/trip-logic.js?v=69"></script>
+  <script src="js/app.js?v=101"></script>
   <script src="/assets/js/back-to-top.js" defer></script>
 </body>
 </html>

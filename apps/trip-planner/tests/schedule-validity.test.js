@@ -42,13 +42,13 @@ const onDays = (days, open, close) => ({
   special: [],
 });
 
-// 2027-01-27 is a WEDNESDAY, and it is deliberately far in the future: these
+// 2027-11-03 is a WEDNESDAY, and it is deliberately far in the future: these
 // itineraries are never "now", so nothing anywhere may consult a live clock or
 // an "open now" flag.
-const WED = '2027-01-27';
-const THU = '2027-01-28';
-const MON = '2027-02-01';
-const TUE = '2027-02-02';
+const WED = '2027-11-03';
+const THU = '2027-11-04';
+const MON = '2027-11-08';
+const TUE = '2027-11-09';
 
 const breakfastAt = (time, startDate = WED) => ({
   type: 'activity', meal: 'breakfast', title: 'X', startDate, startTime: time,
@@ -198,25 +198,25 @@ test('a venue with no business hours at all (a beach, a viewpoint) is never reje
 // ---------- §16 / §17: future dates, weekdays and timezones ----------
 
 test('FUTURE DATES are judged by the weekday of the itinerary date, never by "now"', () => {
-  // Open Monday to Friday only. 2027-02-01 is a Monday, 2027-02-02 a Tuesday,
+  // Open Monday to Friday only. 2027-11-08 is a Monday, 2027-11-09 a Tuesday,
   // and both are more than a year out.
   const weekdaysOnly = onDays([1, 2, 3, 4, 5], '08:00', '17:00');
   const at = (date, time) => L.candidateScheduleTier({ hours: weekdaysOnly },
     { type: 'activity', meal: 'lunch', title: 'X', startDate: date, startTime: time }).tier;
   assert.equal(at(MON, '08:00'), 'open', 'Monday 08:00 is inside Mon-Fri 08:00-17:00');
   assert.equal(at(TUE, '08:00'), 'open');
-  // 2027-01-30 is a Saturday and 2027-01-31 a Sunday: shut both days
-  assert.equal(at('2027-01-30', '08:00'), 'invalid');
-  assert.equal(at('2027-01-31', '08:00'), 'invalid');
+  // 2027-11-06 is a Saturday and 2027-11-07 a Sunday: shut both days
+  assert.equal(at('2027-11-06', '08:00'), 'invalid');
+  assert.equal(at('2027-11-07', '08:00'), 'invalid');
   assert.equal(
-    L.candidateScheduleTier({ hours: weekdaysOnly }, { type: 'activity', meal: 'lunch', title: 'X', startDate: '2027-01-30', startTime: '08:00' }).reason,
+    L.candidateScheduleTier({ hours: weekdaysOnly }, { type: 'activity', meal: 'lunch', title: 'X', startDate: '2027-11-06', startTime: '08:00' }).reason,
     'closed_at_requested_time', 'a day it never opens is closed, not "opens later"');
 });
 
 test('TIMEZONE: the weekday comes from the calendar date, not from the machine', () => {
   // The trip is in Thailand (UTC+7) and the browser may be anywhere. hoursDow
-  // parses the ISO date at UTC midnight, so the weekday of "2027-01-27" is
-  // Wednesday in Louisiana, in Bangkok and on a server in Frankfurt.
+  // parses the ISO date at UTC midnight, so the weekday of "2027-11-03" is
+  // Wednesday in Chicago, in Bangkok and on a server in Frankfurt.
   const wedOnly = onDays([3], '07:00', '11:00');   // Wednesdays only
   const run = () => L.candidateScheduleTier({ hours: wedOnly }, breakfastAt('08:00')).tier;
   const zones = ['UTC', 'America/Chicago', 'Asia/Bangkok', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'];
@@ -469,9 +469,9 @@ test('a slot knows what to search for, per category', () => {
 });
 
 test('candidates are filed by SLOT: a shared group is one question', () => {
-  const a = { pid: 'p1', group: 'breakfast-2027-01-27' };
-  const b = { pid: 'p2', group: 'breakfast-2027-01-27' };
-  const c = { pid: 'p3', group: 'lunch-2027-01-27' };
+  const a = { pid: 'p1', group: 'breakfast-2027-11-03' };
+  const b = { pid: 'p2', group: 'breakfast-2027-11-03' };
+  const c = { pid: 'p3', group: 'lunch-2027-11-03' };
   const d = { pid: 'p4' };
   assert.equal(L.proposalSlotKey(a), L.proposalSlotKey(b));
   assert.notEqual(L.proposalSlotKey(a), L.proposalSlotKey(c));
@@ -694,12 +694,12 @@ test('PLAN REPAIR: the follow-up asks for the block and forbids another paragrap
 
 test('PLAN REPAIR: the plan prompt tells the model the block is not optional', () => {
   const sys = L.buildAssistSystemPrompt({
-    trip: { name: 'T', items: [] }, focusDate: WED, today: '2027-01-01', mode: 'plan',
+    trip: { name: 'T', items: [] }, focusDate: WED, today: '2027-10-08', mode: 'plan',
   });
   assert.match(sys, /tripActions block is NOT optional/i);
   // ...and a free-form turn does not carry the guided contract at all
   const chat = L.buildAssistSystemPrompt({
-    trip: { name: 'T', items: [] }, focusDate: WED, today: '2027-01-01', mode: 'chat',
+    trip: { name: 'T', items: [] }, focusDate: WED, today: '2027-10-08', mode: 'chat',
   });
   assert.equal(/tripActions block is NOT optional/i.test(chat), false);
 });
@@ -709,9 +709,9 @@ test('PLAN REPAIR: a repaired reply parses as one answer, prose plus the late bl
   // extractTripActions reads the block out of the combined text - so what
   // renders is the single answer the turn should have been.
   const prose = 'Here is a plan for your day on October 6th, focusing on a mid-range experience.';
-  const repair = '```json\n{"tripActions":[{"op":"add","group":"breakfast-2027-01-27","item":'
+  const repair = '```json\n{"tripActions":[{"op":"add","group":"breakfast-2027-11-03","item":'
     + '{"type":"activity","meal":"breakfast","title":"Cafe One","location":"Ko Phi Phi",'
-    + '"startDate":"2027-01-27","startTime":"08:00","mapsQuery":"Cafe One Ko Phi Phi"}}]}\n```';
+    + '"startDate":"2027-11-03","startTime":"08:00","mapsQuery":"Cafe One Ko Phi Phi"}}]}\n```';
   const out = L.extractTripActions(`${prose}\n\n${repair}`);
   assert.equal(out.actions.length, 1);
   assert.equal(out.actions[0].item.title, 'Cafe One');

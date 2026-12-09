@@ -54,6 +54,8 @@ function placesMock(log, mode = 'ok', budget = { left: 500 }) {
         headers: { 'Retry-After': '3600' },
       };
     }
+    // a 200 whose body is cut off: the client cannot read it, as after a hang
+    if (mode === 'malformed') return { status: 200, body: '{"results": [ {"id": ', contentType: 'application/json' };
     // Like tp-places since 2026-11-30: a rating only for a query that asked
     // for one (`ratings: true`); every other lookup resolves without it.
     const ok = e => ({
@@ -377,6 +379,28 @@ export async function run({ base, cdpPort }) {
         `${after} -> ${totals(qlog, 'XrayVenue').posts}`, s);
       await t('tp-places P0 quota: the bulk button says the ratings are paused',
         /paused \(quota limit\)/.test((await bulk(s)).text) && (await bulk(s)).disabled, JSON.stringify(await bulk(s)), s);
+    });
+
+    // A reply that cannot be read (a hang ends the same way) is not a quota
+    // (2026-12-09 resilience audit, D1): the row and the bulk button say Google
+    // could not be reached, and pressing the row again does send again.
+    const mlog = [];
+    await withPage('tp-places P0 unreached', { db: dbOf([venueTrip(3, 'Unreadable reply trip', 'MikeVenue')]), net: placesMock(mlog, 'malformed') }, async (s) => {
+      await waitForExpr(s, `document.querySelectorAll('#board .tpm-check[data-place-key]').length >= 3`, { timeout: 12000 });
+      await sleep(500);
+      await clickCheck(s, 'MikeVenue 01');
+      await sleep(2500);
+      const row = (await controls(s)).find(x => x.key.startsWith('mikevenue 01'));
+      await t('tp-places P0 unreached: the row says Google could not be reached, not a quota',
+        row.state === 'unreached' && row.text === 'Google ratings could not be reached, try again', JSON.stringify(row), s);
+      const b = await bulk(s);
+      await t('tp-places P0 unreached: so does the bulk button, and it stays pressable',
+        /Google ratings could not be reached, try again$/.test(b.text) && !b.disabled, JSON.stringify(b), s);
+      const before = totals(mlog, 'MikeVenue').posts;
+      await clickCheck(s, 'MikeVenue 01');
+      await sleep(2500);
+      await t('tp-places P0 unreached: pressing the row again sends again',
+        before === 1 && totals(mlog, 'MikeVenue').posts === 2, `${before} -> ${totals(mlog, 'MikeVenue').posts}`, s);
     });
   }
 
@@ -855,6 +879,10 @@ export async function run({ base, cdpPort }) {
       name: 'P11 chocolate',
       items: [
         item({ type: 'activity', title: 'Tsukiji Outer Market', location: 'Tokyo', startDate: day, startTime: '09:00', mapsQuery: 'Tsukiji Outer Market Tokyo' }),
+        // the trip covers day2 too, so the Kyoto suggestion is inside the
+        // trip's dates (an AI card outside them now asks before adding); a
+        // note is never a route stop, so no distance below moves
+        item({ type: 'note', title: 'Kyoto day', location: 'Kyoto', startDate: day2 }),
       ],
     });
     const p11Stores = {

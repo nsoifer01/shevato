@@ -16,12 +16,12 @@ import { bootApp, makeStorage, target, LS_KEY, legacySources } from './app-harne
 const TL = createRequire(import.meta.url)('../js/trip-logic.js');
 const OLD = legacySources();
 const NOTE = Array.from({ length: 60 }, (_, i) => `Line ${i + 1}: reserve via the official website, order the yudofu set.`).join(' ');
-const DATE = '2027-01-14';
+const DATE = '2027-10-21';
 
 function seeded(notes = NOTE) {
   return makeStorage({
     [LS_KEY]: { version: 1, activeTripId: 'T', trips: [{ id: 'T', name: 'Kyoto', currency: 'USD', items: [
-      { id: 'stay', type: 'stay', title: 'Garden Hotel Kyoto', location: 'Kyoto', startDate: '2027-01-10', endDate: '2027-01-16', status: 'booked', cost: 900, costCurrency: 'USD', confirmation: 'C1', details: '' },
+      { id: 'stay', type: 'stay', title: 'Tsuki Hotel Kyoto', location: 'Kyoto', startDate: '2027-10-17', endDate: '2027-10-23', status: 'booked', cost: 900, costCurrency: 'USD', confirmation: 'C1', details: '' },
     ] }] },
     'trip-planner:assist:tier': 'copy',
     __notes: notes,
@@ -101,7 +101,7 @@ test('the old build rewriting the visible part keeps the earlier continuation be
   // variable declared after the first loadDb(), loadDb's catch answered an
   // empty db, and boot saved a fresh "My trip" over every trip.
   const trips = storage.json(LS_KEY).trips;
-  assert.deepEqual(trips.map(t => [t.id, t.items.map(i => i.title).sort()]), [['T', ['Garden Hotel Kyoto', 'Shoraian']]]);
+  assert.deepEqual(trips.map(t => [t.id, t.items.map(i => i.title).sort()]), [['T', ['Shoraian', 'Tsuki Hotel Kyoto']]]);
   assert.deepEqual(fresh.errors, []);
   const notes = fullNotes(storage);
   assert.ok(notes.startsWith('Rewritten on the old copy.\n\n(Continued from the longer notes saved before this was edited elsewhere:) '), notes.slice(0, 160));

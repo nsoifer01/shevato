@@ -67,6 +67,14 @@
     margin: 0;
     background: var(--bg);
   }
+  /* keyboard focus never lands under the fixed site header (3.25rem, 44px at
+     980px and below) or, at phone width, the sticky toolbar under it, whose
+     live height app.js keeps in --tp-toolbar-h */
+  html:has(> body.tp-page) { scroll-padding-top: calc(3.25rem + 8px); }
+  @media (max-width: 980px) { html:has(> body.tp-page) { scroll-padding-top: 52px; } }
+  @media (max-width: 560px) {
+    html:has(> body.tp-page) { scroll-padding-top: calc(52px + var(--tp-toolbar-h, 0px)); }
+  }
   /* typography/color live on the app root, NOT body, so they cannot
      inherit into shared components appended to <body> */
   .trip-planner-app {
@@ -867,6 +875,11 @@
     overflow-y: auto; backdrop-filter: blur(3px);
   }
   .overlay.open { display: flex; }
+  /* The confirm is the one dialog that opens OVER another (Apply all from the
+     booking reader's cards, a refusal from them), and every overlay shares
+     z-index 90, so markup order decided: #confirmOverlay comes before
+     #importBookingOverlay and opened BEHIND it, out of sight and out of reach. */
+  #confirmOverlay { z-index: 91; }
   body.tp-modal-open { overflow: hidden; }
   .modal:focus { outline: none; }
   /* [hidden] has to outrank the flex/grid display values the primitives set,
@@ -1161,6 +1174,9 @@
     border-radius: 12px; padding: 10px 16px; box-shadow: var(--shadow); font-weight: 600;
     display: flex; gap: 12px; align-items: center; animation: pop .18s ease-out;
   }
+  @media (prefers-reduced-motion: reduce) {
+    .trip-planner-app .modal, .trip-planner-app .toast { animation: none; }
+  }
   .toast button { background: none; border: 0; color: var(--accent); font-weight: 700; padding: 0; }
   /* genuine failures only: a red edge, a red-soft tint and the same "!" badge
      .pl-err::before carries, so an error toast is never mistaken for the neutral
@@ -1413,8 +1429,8 @@
   /* ---------- a row's own "Check rating" (Timeline + Days) ----------
      A quiet text button beside the Google Maps pill: secondary to the title,
      the same height as the pill, never a second pill of its own. Hidden once
-     the rating lands (the pill carries it). States: loading (amber), quota
-     and failed (dim, still pressable), settled (dim, inert). */
+     the rating lands (the pill carries it). States: loading (amber), quota,
+     unreached and failed (dim, still pressable), settled (dim, inert). */
   .tpm-check {
     border: 0; background: none; padding: 2px 4px; margin-left: 2px;
     font: inherit; font-size: 12px; font-weight: 600; line-height: 1.4; white-space: nowrap;
@@ -1425,7 +1441,10 @@
   .trip-planner-app .tpm-check:hover { color: var(--text) !important; background: var(--accent-soft); }
   .trip-planner-app .tpm-check[data-state="loading"] { color: var(--amber) !important; cursor: default; background: none; }
   .trip-planner-app .tpm-check[data-state="quota"],
+  .trip-planner-app .tpm-check[data-state="unreached"],
   .trip-planner-app .tpm-check[data-state="failed"] { color: var(--text-dim) !important; font-weight: 500; }
+  /* the one label too long for a phone's Days card on a single line */
+  .tpm-check[data-state="unreached"] { white-space: normal; text-align: left; }
   .trip-planner-app .tpm-check[data-state="settled"] { color: var(--text-dim) !important; font-weight: 500; cursor: default; background: none; }
 
   /* ---------- night coverage strip ---------- */
@@ -2170,6 +2189,9 @@
   /* Cancelled says itself, in the status colour it already owns on the rail,
      so the strikethrough is no longer the only carrier of the news. */
   .dc-tag.is-cancelled { background: var(--gray-soft); color: var(--text-dim); }
+  /* a time of day stands where a clock would and is not one: neutral, so it
+     never reads as the row's type */
+  .dc-tag.is-daypart { background: var(--gray-soft); color: var(--text-dim); }
   /* the three text levels of a row, strongest first: title, then location one
      step down in size and colour, then the description one step below THAT.
      The description tone is mixed rather than dropped to --text-faint, which is
@@ -2219,7 +2241,7 @@
      wraps, shrinks or truncates (the nowrap rules above). */
   .dc-facts .tp-maps-link {
     display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0;
-    padding: 0; border-radius: 4px;
+    min-height: 24px; padding: 0; border-radius: 4px;
     text-decoration: none; white-space: nowrap;
     font-size: 11px; font-weight: 600; line-height: 1.5;
   }
@@ -2364,6 +2386,10 @@
   }
   .doc-preview img { width: 100%; height: 100%; object-fit: cover; }
   .doc-preview .doc-file { font-size: 28px; }
+  /* the tile opens the document in a new tab (a link to the stored file) */
+  .trip-planner-app a.doc-preview { text-decoration: none; }
+  .trip-planner-app a.doc-preview:hover { border-color: var(--accent); }
+  .trip-planner-app a.doc-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .doc-name { font-size: 11px; color: var(--text-dim); max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .doc-remove {
     position: absolute; top: -6px; right: 4px; width: 22px; height: 22px; line-height: 1; padding: 0;
@@ -3021,6 +3047,82 @@
   .ap-reason { font-size: 13px; color: var(--text); }
   .ap-done { font-weight: 700; color: var(--green); font-size: 13.5px; }
 
+  /* ---------- bulk approval bar (one reply, many proposals) ----------
+     Sticky at the head of its reply, so Apply all stays in reach however far
+     down a 128-card reply the traveller has read. It sticks within its own
+     reply's container, never over the next reply. Buttons and checkboxes pin
+     their colours: main.css paints buttons gray with a red hover. */
+  .ap-bulk {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 12px; border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-soft));
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+    box-shadow: var(--shadow-sm);
+  }
+  .ap-bulk[hidden], .apb-summary[hidden] { display: none; }
+  /* flush with the scroller's edge, so no card shows through its top padding */
+  .tp-assist-scroll .ap-bulk { top: -13px; }
+  .apb-head { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+  .trip-planner-app .apb-all {
+    display: inline-flex; align-items: center; gap: 8px; cursor: pointer; margin: 0; padding: 0;
+    font-size: 13px; font-weight: 600; color: var(--text);
+  }
+  .apb-counts { font-size: 12.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .apb-actions { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+  .ap-bulk .apb-actions .btn { padding: 6px 12px; font-size: 13px; }
+  .trip-planner-app .apb-dismiss { color: var(--text-dim) !important; }
+  .trip-planner-app .apb-dismiss:hover { color: var(--text) !important; border-color: var(--border); background: var(--bg-raised); }
+  .trip-planner-app .apb-dismiss:hover:active { background-color: var(--bg-raised); }
+  .apb-status { margin: 0; font-size: 12.5px; color: var(--text); }
+  .apb-status:empty { display: none; }
+  .apb-summary {
+    border: 1px solid color-mix(in srgb, var(--green) 45%, var(--border)); border-radius: 12px;
+    background: var(--green-soft); padding: 8px 12px; font-size: 13px;
+  }
+  .apb-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+  /* the last reply's summary can be the last thing in the thread, where the
+     scroller's floating back-to-top button would sit over its Undo */
+  #assistMessages > .ap-bulk-host:last-child { margin-bottom: 56px; }
+  .apb-done { font-weight: 700; color: var(--green); }
+  .trip-planner-app .apb-link,
+  .trip-planner-app .apb-link:hover {
+    color: var(--accent) !important; background: transparent; border-color: transparent;
+    padding: 2px 4px; min-height: 0; font-size: 13px; font-weight: 600; box-shadow: none;
+  }
+  .trip-planner-app .apb-link:hover { text-decoration: underline; }
+  .trip-planner-app .apb-link:hover:active { background-color: transparent; }
+  .apb-list { margin: 6px 0 0; padding-left: 18px; max-height: 240px; overflow-y: auto; color: var(--text); font-size: 12.5px; }
+  .apb-list li { margin: 2px 0; overflow-wrap: anywhere; }
+  .apb-list .apb-skip, .apb-list .apb-held { color: var(--amber); }
+  /* a finished card is one line in the summary, not a card to scroll past */
+  .ap-bulk-host > .assist-proposal.done:not(.assist-set),
+  .ap-bulk-host > .assist-proposal.stale { display: none; }
+  .trip-planner-app .ap-sel { display: inline-flex; align-items: center; margin: 0 4px 0 0; padding: 0; cursor: pointer; }
+  .ap-bulk-note { font-size: .78rem; color: var(--amber); margin-top: 2px; line-height: 1.35; }
+
+  /* what an update changes, field by field */
+  .ap-diff { margin: 4px 0 2px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+  .ap-diff-row { display: grid; grid-template-columns: minmax(70px, max-content) minmax(0, 1fr); gap: 2px 10px; }
+  .ap-diff dt { color: var(--text-dim); font-weight: 600; margin: 0; }
+  .ap-diff dd { margin: 0; color: var(--text); overflow-wrap: anywhere; min-width: 0; }
+  .ap-was { color: var(--text-dim); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--red) 70%, transparent); }
+  .ap-now { color: var(--text); font-weight: 600; }
+  .ap-to { color: var(--text-faint); }
+  .ap-empty { color: var(--text-faint); font-style: italic; }
+  .ap-wdiff { white-space: pre-wrap; line-height: 1.45; }
+  .ap-wdiff del { color: var(--red); background: var(--red-soft); text-decoration: line-through; border-radius: 3px; }
+  .ap-wdiff ins { color: var(--green); background: var(--green-soft); text-decoration: none; border-radius: 3px; }
+  .ap-diff-none { font-size: 12.5px; color: var(--text-dim); }
+  .ap-sr {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  @media (max-width: 560px) {
+    .ap-diff-row { grid-template-columns: minmax(0, 1fr); }
+    .ap-bulk .apb-actions .btn { flex: 1 1 140px; min-height: 44px; }
+  }
+
   /* ---------- alternative-set proposal card ----------
      One card, one decision. No candidate is styled as a default until the
      traveller picks it. The candidates are rows of ONE list surface, not a
@@ -3304,7 +3406,7 @@
     .toolbar .view-switch { order: 4; }
     /* the bulk ratings button sits under the view tabs as a full-width row:
        the two do not fit one 390px row with a readable label */
-    .toolbar .tb-ratings { order: 4; flex: 1 1 100%; justify-content: center; }
+    .toolbar .tb-ratings { order: 4; flex: 1 1 100%; justify-content: center; white-space: normal; text-align: center; }
     .tpm-check { min-height: 32px; }
     .tb-filters { order: 5; }
     /* ONE action row (Add item, undo/redo, More) plus the view tabs: the six
@@ -3560,6 +3662,8 @@
     color: var(--text-faint) !important; border-color: var(--border); background: var(--bg-card);
   }
 
+  .trip-planner-app .apb-all input[type="checkbox"],
+  .trip-planner-app .ap-sel input[type="checkbox"],
   .trip-planner-app .bulk-all input[type="checkbox"],
   .trip-planner-app .c-sel input[type="checkbox"] {
     -webkit-appearance: none; appearance: none;
@@ -3570,8 +3674,12 @@
     background: var(--bg-card); box-shadow: none;
     transition: border-color .12s, background-color .12s;
   }
+  .trip-planner-app .apb-all:hover input[type="checkbox"],
+  .trip-planner-app .ap-sel:hover input[type="checkbox"],
   .trip-planner-app .bulk-all:hover input[type="checkbox"],
   .trip-planner-app .c-sel:hover input[type="checkbox"] { border-color: var(--text-dim); }
+  .trip-planner-app .apb-all input[type="checkbox"]:checked,
+  .trip-planner-app .ap-sel input[type="checkbox"]:checked,
   .trip-planner-app .bulk-all input[type="checkbox"]:checked,
   .trip-planner-app .c-sel input[type="checkbox"]:checked {
     border-color: var(--accent-fill); background-color: var(--accent-fill);
@@ -3579,11 +3687,14 @@
     background-repeat: no-repeat; background-position: center; background-size: 13px 13px;
   }
   /* "some but not all of the visible rows" reads as a dash, not a tick */
+  .trip-planner-app .apb-all input[type="checkbox"]:indeterminate,
   .trip-planner-app .bulk-all input[type="checkbox"]:indeterminate {
     border-color: var(--accent-fill); background-color: var(--accent-fill);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8h8.8' stroke='%23ffffff' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: center; background-size: 13px 13px;
   }
+  .trip-planner-app .apb-all input[type="checkbox"]:focus-visible,
+  .trip-planner-app .ap-sel input[type="checkbox"]:focus-visible,
   .trip-planner-app .bulk-all input[type="checkbox"]:focus-visible,
   .trip-planner-app .c-sel input[type="checkbox"]:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 2px;
@@ -3630,6 +3741,8 @@
        beside the primary it acts on, not in front of it */
     #selectBtn { order: 1; flex: 1 1 auto; }
     /* the same thumb-sized box every other phone control gets */
+    .trip-planner-app .apb-all input[type="checkbox"],
+    .trip-planner-app .ap-sel input[type="checkbox"],
     .trip-planner-app .bulk-all input[type="checkbox"],
     .trip-planner-app .c-sel input[type="checkbox"] { width: 22px; height: 22px; }
     .tp-row.is-selectable,
@@ -4279,6 +4392,9 @@
 /* The named unlocated list carries the same amber as the count it replaced;
    it is longer text, so it is allowed to wrap rather than push the strip. */
 .dc-route-unplaced { white-space: normal; }
+/* What the figures ARE (straight-line, the way back included): an explanation,
+   not a warning, so it stays in the strip's own dim colour. */
+.dc-route-part.dc-route-note { color: var(--text-dim); white-space: normal; }
 
 /* ---------- "this stay could not be located" ----------
    A place that did not resolve has to say so where the place is, not only in
@@ -4352,4 +4468,60 @@ body.tp-page #dayRouteCanvas .leaflet-tile {
   /* the strip stacks its two halves rather than squeezing them into one row */
   .dc-route { padding: 8px 10px 10px; }
   #dayRouteCanvas { height: min(260px, 40vh); }
+}
+
+/* ---------- planning state (2026-12-09) ----------
+   An item off the plan (optional or conditional not yet added, an
+   alternative not chosen) stays on its day, visibly provisional: a dashed
+   outline, a softer card, and a tag that says what it is, beside the one
+   button that changes it. "No booking needed" gets the neutral status
+   colour, since it asks nothing of the traveller. */
+.trip-planner-app .plan-ctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 6px 2px 0; vertical-align: middle; }
+/* in a Days row the control leads the fact line on a line of its own, so the
+   price or distance after it starts a line and takes no separator dot */
+.trip-planner-app .dc-facts > .plan-ctl { flex: 1 0 100%; margin: 0 0 1px; }
+.trip-planner-app .dc-facts > .plan-ctl + .dc-dist::before { content: none; }
+.trip-planner-app .plan-tag {
+  display: inline-block; padding: 1px 7px; border-radius: 5px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  background: var(--gray-soft); color: var(--text-dim);
+}
+.trip-planner-app .plan-tag.is-on { background: var(--accent-soft); color: var(--accent); }
+.trip-planner-app .plan-toggle {
+  font: inherit; font-size: 11.5px; font-weight: 700; line-height: 1.2;
+  padding: 3px 9px; min-height: 24px; border-radius: 6px; cursor: pointer;
+  background: transparent; border: 1px solid var(--border);
+  color: var(--accent) !important;
+}
+.trip-planner-app .plan-toggle:hover { color: var(--text) !important; border-color: var(--accent); background: var(--accent-soft); }
+.trip-planner-app .plan-toggle:active { color: var(--text) !important; }
+.trip-planner-app .tp-row.is-offplan,
+.trip-planner-app .dc-event.is-offplan .dc-item { outline: 1px dashed var(--border); outline-offset: -1px; }
+.trip-planner-app .tp-row.is-offplan .c-title,
+.trip-planner-app .tp-row.is-offplan .c-cost,
+.trip-planner-app .dc-event.is-offplan .dc-title,
+.trip-planner-app .dc-event.is-offplan .dc-facts { opacity: 0.72; }
+.trip-planner-app .dc-event.is-offplan { --dc-dot: var(--text-faint); }
+.trip-planner-app select.st-none { background-color: var(--gray-soft); color: var(--text-dim); }
+.trip-planner-app .dc-event.st-none { --dc-dot: var(--text-dim); }
+.trip-planner-app .status-pill.st-none { color: var(--text-dim); }
+.trip-planner-app #fPlanActive .plan-active { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+/* main.css hides native checkboxes; this is the app's own box, as .bulk-all draws it */
+.trip-planner-app #fPlanActive .plan-active input[type="checkbox"] {
+  -webkit-appearance: none; appearance: none;
+  display: inline-block; float: none; opacity: 1; z-index: auto; position: static;
+  box-sizing: border-box; padding: 0; margin: 0; cursor: pointer;
+  width: 20px; height: 20px; flex: none; min-height: 0;
+  border: 2px solid var(--text-faint); border-radius: 5px;
+  background: var(--bg-card); box-shadow: none;
+}
+.trip-planner-app #fPlanActive .plan-active:hover input[type="checkbox"] { border-color: var(--text-dim); }
+.trip-planner-app #fPlanActive .plan-active input[type="checkbox"]:checked {
+  border-color: var(--accent-fill); background-color: var(--accent-fill);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.4 8.4l3 3 6.2-6.6' stroke='%23ffffff' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: center; background-size: 14px 14px;
+}
+.trip-planner-app #fPlanActive .plan-active input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 560px) {
+  .trip-planner-app .plan-toggle { min-height: 32px; padding: 6px 11px; }
 }

@@ -151,7 +151,7 @@ test('H3. an UNVERIFIED coordinate is never stored, which is what forces the hon
 // ---------- F / G. the right hotel, and the right last stop ----------
 
 const TRIP_ITEMS = [
-  { id: 's1', type: 'stay', title: 'Coral Lagoon Hotel -FASHION- Kata Beach', location: 'Kata Beach',
+  { id: 's1', type: 'stay', title: 'Coral Lagoon Hotel -SEASIDE- Kata Beach', location: 'Kata Beach',
     startDate: '2026-09-10', endDate: '2026-09-13', status: 'booked' },
   { id: 's2', type: 'stay', title: 'Rayavadee Krabi', location: 'Railay Beach',
     startDate: '2026-09-13', endDate: '2026-09-16', status: 'booked' },
@@ -215,14 +215,14 @@ test('G3. candidates sharing a time never become each other\'s origin', () => {
 //
 // The invariant: a leg that returns to a stay has no location of its own.
 
-const DAY = '2027-02-02';
+const DAY = '2027-11-09';
 const RETURN_TRIP = [
-  { id: 'hotel', type: 'stay', title: 'Coral Lagoon Hotel -FASHION- Kata Beach',
-    location: 'Phuket', startDate: '2027-02-01', endDate: '2027-02-05', status: 'booked' },
+  { id: 'hotel', type: 'stay', title: 'Coral Lagoon Hotel -SEASIDE- Kata Beach',
+    location: 'Phuket', startDate: '2027-11-08', endDate: '2027-11-12', status: 'booked' },
   { id: 'dinner', type: 'activity', title: 'Kata On Fire', location: 'Phuket',
     mapsQuery: 'Kata On Fire Bar and Grill', startDate: DAY, startTime: '19:00', status: 'booked' },
   { id: 'ret', type: 'local', title: 'Return to hotel', location: 'Phuket',
-    mapsQuery: 'Coral Lagoon Hotel -FASHION- Kata Beach', startDate: DAY, startTime: '21:30', status: 'booked' },
+    mapsQuery: 'Coral Lagoon Hotel -SEASIDE- Kata Beach', startDate: DAY, startTime: '21:30', status: 'booked' },
 ];
 
 test('RETURN-TO-HOTEL: the leg resolves to the STAY, never to a place of its own', () => {
@@ -259,7 +259,7 @@ test('RETURN-TO-HOTEL: the day route ends where it began, to the metre', () => {
   const H = { ...SUGAR_MARINA, key: 'v:hotel', cityKey: 'c:phuket', precision: 'venue' };
   const R = { ...KATA_ON_FIRE, key: 'v:kof', cityKey: 'c:phuket', precision: 'venue' };
   const stops = L.routeStops([
-    { id: 1, options: [{ ...H, label: 'Coral Lagoon Hotel -FASHION- Kata Beach' }] },
+    { id: 1, options: [{ ...H, label: 'Coral Lagoon Hotel -SEASIDE- Kata Beach' }] },
     { id: 2, options: [{ ...R, label: 'Kata On Fire' }] },
     // stop 3 is the leg, located BY the hotel - the same point object stop 1 used
     { id: 3, options: [{ ...H, label: 'Return to hotel' }] },
@@ -327,7 +327,7 @@ test('RETURN-TO-HOTEL: the identity survives the WHOLE lifecycle, card to Day Ro
     op: 'add',
     item: { type: 'local', title: 'Return to hotel', location: 'Phuket',
       startDate: DAY, startTime: '21:30',
-      mapsQuery: 'Coral Lagoon Hotel -FASHION- Kata Beach' },
+      mapsQuery: 'Coral Lagoon Hotel -SEASIDE- Kata Beach' },
   };
   const res = L.validateTripAction(action, trip);
   assert.equal(res.ok, true, res.reason);
@@ -353,7 +353,7 @@ test('RETURN-TO-HOTEL: the identity survives the WHOLE lifecycle, card to Day Ro
   const H = { ...SUGAR_MARINA, key: 'v:' + hotelLookup.key, cityKey: 'c:phuket', precision: 'venue' };
   const R = { ...KATA_ON_FIRE, key: 'v:kof', cityKey: 'c:phuket', precision: 'venue' };
   const stops = L.routeStops([
-    { id: 1, options: [{ ...H, label: 'Coral Lagoon Hotel -FASHION- Kata Beach' }] },
+    { id: 1, options: [{ ...H, label: 'Coral Lagoon Hotel -SEASIDE- Kata Beach' }] },
     { id: 2, options: [{ ...R, label: 'Kata On Fire' }] },
     { id: 3, options: [{ ...H, label: 'Return to hotel' }] },
   ]);
@@ -502,7 +502,7 @@ test('J4. a reply is parsed on its own, so two turns cannot be mixed', () => {
   // survive into turn N+1.
   const visaTurn = 'I cannot confirm visa or passport rules for Thailand; check the official site.';
   const planTurn = 'Here is your day.\n\n```json\n{"tripActions":[{"op":"add","item":'
-    + '{"type":"activity","title":"Museum","location":"Krabi","startDate":"2027-02-02"}}]}\n```';
+    + '{"type":"activity","title":"Museum","location":"Krabi","startDate":"2027-11-09"}}]}\n```';
   const first = L.extractTripActions(visaTurn);
   const second = L.extractTripActions(planTurn);
   assert.equal(second.actions.length, 1);

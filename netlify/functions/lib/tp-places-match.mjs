@@ -163,14 +163,14 @@ export function matchConfidence(query, placeName, area, address) {
   // COMPETING DISCRIMINATORS (owner report, 2026-09-05, found while verifying
   // the fix above against production).
   //
-  //   asked for  "Coral Lagoon Hotel -FASHION- Kata Beach"
-  //   got back   "Coral Lagoon Hotel -POP- Kata Beach"
+  //   asked for  "Coral Lagoon Hotel -SEASIDE- Kata Beach"
+  //   got back   "Coral Lagoon Hotel -SUN- Kata Beach"
   //
   // A different hotel of the same chain, 350 m up the same beach. It scored
   // 0.80 and walked through, because four of the place's five distinctive
   // words ("sugar", "marina", "kata", "beach") really are in the query. Chains
   // name their properties exactly like this - one word apart, and that word is
-  // the whole identity: -POP- / -FASHION- / -SURF- / -ART-.
+  // the whole identity: -SUN- / -SEASIDE- / -SURF- / -ART-.
   //
   // The signal is MUTUAL disagreement. When the place carries a distinctive
   // word the query never asked for AND the query carries one the place does

@@ -1,7 +1,7 @@
 // The owner's 2026-11-30 report: pasting a one-day-per-stop agenda into "Add
 // the AI's reply" listed "Khao Lak-Lam Ru National Park ... is about 216 km from
-// that night's stay, Seabreeze Khaolak Resort" (and the resort's own pool, and Bang
-// Niang Market), and every Phi Phi activity about 607 km from Palmcove Phi Phi
+// that night's stay, Z42 Khaolak Resort" (and the resort's own pool, and Bang
+// Niang Market), and every Phi Phi activity about 607 km from Talayon Phi Phi
 // Hotel And Resort, plus two impossible-travel warnings built on the same
 // numbers.
 //
@@ -31,8 +31,8 @@ const NOMINATIM_LOW = {
 // Where the two stays really are (Nominatim captures of the Khao Lak beach
 // strip and of Tonsai, Phi Phi Don, 2026-11-30), as a resolved place record.
 const STAY_PLACES = {
-  'Seabreeze Khaolak Resort': { id: 'fixture-x10-khaolak', lat: 8.6398511, lon: 98.2481289, city: 'Khao Lak' },
-  'Palm Cove Phi Phi Hotel And Resort': { id: 'fixture-Palmcove', lat: 7.7391658, lon: 98.7694487, city: 'Ko Phi Phi' },
+  'Z42 Khaolak Resort': { id: 'fixture-z42-khaolak', lat: 8.6398511, lon: 98.2481289, city: 'Khao Lak' },
+  'Talayon Phi Phi Hotel And Resort': { id: 'fixture-talayon', lat: 7.7391658, lon: 98.7694487, city: 'Ko Phi Phi' },
 };
 
 function seeded({ geo = NOMINATIM_LOW, places = STAY_PLACES } = {}) {
@@ -83,10 +83,10 @@ test('a CONFIDENT centroid of another city still raises the legitimate far-from-
   const geo = { ...NOMINATIM_LOW, bangkok: { lat: 13.7524938, lon: 100.4935089, name: 'Bangkok', cc: 'TH', country: 'Thailand', conf: 'confident', kind: 'city' } };
   const app = bootApp({ storage: seeded({ geo }) });
   const html = await preview(app, JSON.stringify([
-    { type: 'activity', title: 'Seabreeze Khaolak Resort \u2014 breakfast', location: 'Khao Lak', startDate: '2027-01-20', startTime: '09:00', endTime: '09:45', mapsQuery: 'Seabreeze Khaolak Resort Khao Lak' },
-    { type: 'activity', title: 'Wat Pho', location: 'Bangkok', startDate: '2027-01-20', startTime: '10:00', endTime: '11:00', mapsQuery: 'Wat Pho Bangkok' },
+    { type: 'activity', title: 'Z42 Khaolak Resort \u2014 breakfast', location: 'Khao Lak', startDate: '2027-10-27', startTime: '09:00', endTime: '09:45', mapsQuery: 'Z42 Khaolak Resort Khao Lak' },
+    { type: 'activity', title: 'Wat Pho', location: 'Bangkok', startDate: '2027-10-27', startTime: '10:00', endTime: '11:00', mapsQuery: 'Wat Pho Bangkok' },
   ]));
-  assert.match(html, /&quot;Wat Pho&quot; on Jan 20, 2027 is about 6\d\d km from that night&#39;s stay, &quot;Seabreeze Khaolak Resort&quot;/);
+  assert.match(html, /&quot;Wat Pho&quot; on Oct 27, 2027 is about 6\d\d km from that night&#39;s stay, &quot;Z42 Khaolak Resort&quot;/);
   assert.deepEqual(app.errors, []);
 });
 
@@ -98,7 +98,7 @@ test('an ACTIVITY whose title is a geocoded name does not borrow that point as i
   const places = { ...STAY_PLACES, 'Coral Lagoon Hotel - SEASIDE - Kata Beach': { id: 'fixture-sugar-marina', lat: 7.8197, lon: 98.2988, city: 'Phuket' } };
   const app = bootApp({ storage: seeded({ places }) });
   const html = await preview(app, JSON.stringify([
-    { type: 'activity', title: 'Ko Phi Phi', location: 'Phuket', startDate: '2027-02-01', startTime: '08:00', endTime: '17:00' },
+    { type: 'activity', title: 'Ko Phi Phi', location: 'Phuket', startDate: '2027-11-08', startTime: '08:00', endTime: '17:00' },
   ]));
   assert.doesNotMatch(html, /km from that night/);
   assert.match(html, /travel time and distance for 1 item\b/);

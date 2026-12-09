@@ -4,6 +4,8 @@
 //   C. add / edit / duplicate / delete item lifecycle through the real UI
 //   D. undo / redo wiring (buttons and Ctrl+Z / Ctrl+Y)
 //   E. double-submit protection (item, shift, duplicate-day dialogs)
+//   J. Export trip (JSON) is canonical: two exports are identical, an edit
+//      changes one line, and Import JSON of the file reads it back
 //
 // The history math and validation rules live in trip-logic and are pinned by
 // node:test; these tests protect the UI wiring on top of them.
@@ -16,7 +18,7 @@ import {
   openApp, readDb, openTripIdOf, rowCount, overlayOpenId,
   tpErrors, menuAct, openAddItem, fillItem, saveItem, addItemViaUi,
   switchView, escape, ctrlKey, expandTimeline, closePage, gotoHard, evaluate,
-  clickSel, setValue, waitForExpr,
+  clickSel, setValue, waitForExpr, evalAsync,
 } from './helpers.mjs';
 
 export async function run({ base, cdpPort }) {
@@ -329,6 +331,61 @@ export async function run({ base, cdpPort }) {
     // app straightening its own storage is housekeeping, never an undo step
     await t('tp-core Z: the repair write never arms Undo',
       await evaluate(s, `document.getElementById('undoBtn').disabled`), '', s);
+  });
+
+  /* -------------- J. Export trip (JSON) is canonical and stable ---------- */
+  // Seeded in a scrambled (reversed) key order, the way older copies of the app
+  // and hand-edited files hold it. The downloads are captured in-page.
+  freshIds();
+  const rev = (o) => Object.fromEntries(Object.entries(o).reverse());
+  const jItems = [
+    item({ type: 'flight', title: 'Flight out', location: 'Lisbon', startDate: iso(30), startTime: '09:00', endTime: '11:00', cost: 120, costCurrency: 'USD' }),
+    item({ title: 'Castle', location: 'Lisbon', startDate: iso(30), startTime: '14:00', mapsQuery: 'Castle Lisbon' }),
+  ].map(rev);
+  const jTrip = rev(trip({ name: 'Canonical E2E', items: jItems }));
+  await withPage('tp-core J', { db: dbOf([jTrip]) }, async (s) => {
+    await evaluate(s, `(()=>{ window.__dl = []; const orig = URL.createObjectURL;
+      URL.createObjectURL = (b) => { window.__dl.push(b); return orig.call(URL, b); }; return 1 })()`);
+    const lastExport = () => evalAsync(s, `window.__dl[window.__dl.length - 1].text()`);
+    await menuAct(s, 'export-trip', 400);
+    const first = await lastExport();
+    await menuAct(s, 'export-trip', 400);
+    const second = await lastExport();
+    await t('tp-core J: two exports of an unchanged trip are byte-identical', first === second && first.length > 100, `${first.length} vs ${second.length}`, s);
+    const parsed = JSON.parse(first);
+    const keys = Object.keys(parsed.trip.items[0]).slice(0, 4).join(',') + '|' + Object.keys(parsed.trip).slice(0, 3).join(',');
+    await t('tp-core J: the file lists keys in the canonical order', keys === 'id,type,title,location|id,name,currency', keys, s);
+
+    const castle = jItems.find(x => x.title === 'Castle');
+    await expandTimeline(s);
+    await clickSel(s, `.tp-row[data-id="${castle.id}"] [data-act="edit"]`, { settle: 500 });
+    await fillItem(s, { costNote: 'cash only' });
+    // the two "Exported to" toasts sit over the dialog's Save button
+    await evaluate(s, `(document.querySelectorAll('#toasts .toast').forEach(el => el.remove()), 1)`);
+    const saved = await saveItem(s);
+    await menuAct(s, 'export-trip', 400);
+    const edited = await lastExport();
+    const a = first.split('\n'), b = edited.split('\n');
+    const changed = a.map((l, i) => [l, b[i]]).filter(([l, r]) => l !== r);
+    await t('tp-core J: editing one field changes exactly that line of the export',
+      saved && a.length === b.length && changed.length === 1 && /"costNote": "cash only"/.test(changed[0][1]),
+      `saved=${saved} ` + JSON.stringify(changed).slice(0, 300), s);
+
+    // Import JSON of the first file: a new trip whose export is the same file
+    // apart from the ids an import regenerates
+    await evaluate(s, `(()=>{ const dt = new DataTransfer();
+      dt.items.add(new File([${JSON.stringify(first)}], 'canonical.json', { type: 'application/json' }));
+      const input = document.getElementById('importFile'); input.files = dt.files;
+      input.dispatchEvent(new Event('change', { bubbles: true })); return 1 })()`);
+    await waitForExpr(s, `JSON.parse(localStorage.getItem('trip-planner:v1')).trips.length === 2`, { timeout: 6000 });
+    await menuAct(s, 'export-trip', 400);
+    const back = await lastExport();
+    const noIds = (txt) => txt.split('\n').filter(l => !/^\s*"id": /.test(l)).join('\n');
+    // the trip is still here, so the import is named as a copy of it (sync-conflict recovery)
+    const expected = noIds(first).replace(/("name": ")([^"]*)(")/, '$1$2 (imported copy)$3');
+    const diff = noIds(back).split('\n').filter((l, i) => l !== expected.split('\n')[i]);
+    await t('tp-core J: an imported export exports back to the same file apart from fresh ids and the copy\'s name',
+      noIds(back) === expected, `${back.length} vs ${first.length} ` + JSON.stringify(diff).slice(0, 400), s);
   });
 
   return R;

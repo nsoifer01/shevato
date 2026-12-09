@@ -281,12 +281,12 @@ test('THE COUNTERPART: a same-named venue in the wrong place is still refused', 
 
 test('THE CHAIN SIBLING: a neighbouring property of the same chain is not "the same place"', async () => {
   // Found by verifying the locality fix against production: the query named
-  // the -FASHION- property, Google answered with the chain's -POP- property
+  // the -SEASIDE- property, Google answered with the chain's -SUN- property
   // 350 m up the same beach, and the old name gate scored it 0.80. Geography
   // cannot separate two hotels on one beach; only the name can, and the
   // discriminating word is the one the two names disagree about.
   const SUGAR_POP = {
-    name: 'Coral Lagoon Hotel -POP- Kata Beach',
+    name: 'Coral Lagoon Hotel -SUN- Kata Beach',
     address: '10 Kata Rd, Karon, Mueang Phuket District, Phuket 83100, Thailand',
     addressComponents: [{ longText: 'Karon', shortText: 'Karon' },
       { longText: 'Phuket', shortText: 'Phuket' }, { longText: 'Thailand', shortText: 'TH' }],
@@ -294,7 +294,7 @@ test('THE CHAIN SIBLING: a neighbouring property of the same chain is not "the s
     lat: 7.8233, lon: 98.2990,
   };
   const r = await resolveQueries({
-    queries: [{ q: 'Coral Lagoon Hotel -FASHION- Kata Beach', id: 'k',
+    queries: [{ q: 'Coral Lagoon Hotel -SEASIDE- Kata Beach', id: 'k',
       city: 'Kata Beach', country: 'Thailand' }],
     cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(SUGAR_POP),
   });
@@ -306,7 +306,7 @@ test('THE CHAIN SIBLING: a neighbouring property of the same chain is not "the s
 
 test('THE CHAIN SIBLING: the property that WAS asked for still resolves', async () => {
   const SUGAR_FASHION = {
-    name: 'Coral Lagoon Hotel -FASHION- Kata Beach',
+    name: 'Coral Lagoon Hotel -SEASIDE- Kata Beach',
     address: '4/70 Karon Rd, Karon, Mueang Phuket District, Phuket 83100, Thailand',
     addressComponents: [{ longText: 'Karon', shortText: 'Karon' },
       { longText: 'Phuket', shortText: 'Phuket' }, { longText: 'Thailand', shortText: 'TH' }],
@@ -314,7 +314,7 @@ test('THE CHAIN SIBLING: the property that WAS asked for still resolves', async 
     lat: 7.8203, lon: 98.2988,
   };
   const r = await resolveQueries({
-    queries: [{ q: 'Coral Lagoon Hotel -FASHION- Kata Beach', id: 'k',
+    queries: [{ q: 'Coral Lagoon Hotel -SEASIDE- Kata Beach', id: 'k',
       city: 'Kata Beach', country: 'Thailand' }],
     cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(SUGAR_FASHION),
   });

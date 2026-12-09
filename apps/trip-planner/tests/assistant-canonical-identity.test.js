@@ -42,7 +42,7 @@ const io = (cities = {}, venues = {}) => ({
 
 const stay = (over = {}) => ({
   id: 's1', type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-  startDate: '2027-01-26', endDate: '2027-01-29', ...over,
+  startDate: '2027-11-02', endDate: '2027-11-05', ...over,
 });
 
 // ---------- A. the anchor ----------
@@ -52,18 +52,18 @@ test('ANCHOR: a geocode the app itself scored `low` may not reject anything', ()
   // with a real coordinate, 570 km from the island - and classifyGeoMatch
   // called it `low` when it was written.
   const cities = { 'ko phi phi': { ...TRAT_ISLET, conf: 'low', key: 'c:ko phi phi' } };
-  assert.equal(L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [], '2027-01-27', io(cities)), null,
+  assert.equal(L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [], '2027-11-03', io(cities)), null,
     'no anchor at all, so the resolver reports "could not check" instead of "checked and wrong"');
 });
 
 test('ANCHOR: `ambiguous` is not evidence either', () => {
   const cities = { 'phi phi don': { lat: 14.25, lon: 100.32, conf: 'ambiguous', key: 'c:phi phi don' } };
-  assert.equal(L.areaAnchorFor('Phi Phi Don', 'Phi Phi Don', [], '2027-01-27', io(cities)), null);
+  assert.equal(L.areaAnchorFor('Phi Phi Don', 'Phi Phi Don', [], '2027-11-03', io(cities)), null);
 });
 
 test('ANCHOR: a vouched-for centroid still anchors, so ordinary cities are untouched', () => {
   const cities = { tokyo: { lat: 35.6768, lon: 139.7639, conf: 'confident', key: 'c:tokyo' } };
-  const p = L.areaAnchorFor('Tokyo', 'Tokyo', [], '2027-01-27', io(cities));
+  const p = L.areaAnchorFor('Tokyo', 'Tokyo', [], '2027-11-03', io(cities));
   assert.equal(p.lat, 35.6768);
 });
 
@@ -76,7 +76,7 @@ test('ANCHOR: the day\'s own hotel outranks any centroid, however confident', ()
     'ko phi phi': { ...TRAT_ISLET, conf: 'confident', key: 'c:ko phi phi' },
     'phi phi bayview resort': { ...HOTEL_DOORSTEP, conf: 'confident', key: 'c:phi phi bayview resort' },
   };
-  const p = L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [s], '2027-01-27', io(cities));
+  const p = L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [s], '2027-11-03', io(cities));
   assert.equal(p.lat, HOTEL_DOORSTEP.lat);
 });
 
@@ -87,7 +87,7 @@ test('ANCHOR: the venue cache is the other way a stay can produce a doorstep', (
   const s = stay();
   const key = L.placeCacheKey(L.itemMapsQuery(s), { city: 'Ko Phi Phi' });
   const cities = { 'ko phi phi': { ...TRAT_ISLET, conf: 'low', key: 'c:ko phi phi' } };
-  const p = L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [s], '2027-01-27', io(cities, { [key]: HOTEL_DOORSTEP }));
+  const p = L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [s], '2027-11-03', io(cities, { [key]: HOTEL_DOORSTEP }));
   assert.equal(p.lat, HOTEL_DOORSTEP.lat);
 });
 
@@ -96,32 +96,32 @@ test('ANCHOR: the hotel rung is refused to an item that named a city of its own'
   // Tokyo's hotel would check the wrong place entirely.
   const s = { ...stay(), title: 'Hotel Okura Tokyo', location: 'Tokyo' };
   const cities = { 'hotel okura tokyo': { lat: 35.6672, lon: 139.7414, conf: 'confident', key: 'c:hotel okura tokyo' } };
-  assert.equal(L.areaAnchorFor('Nikko', 'Tokyo', [s], '2027-01-27', io(cities)), null);
+  assert.equal(L.areaAnchorFor('Nikko', 'Tokyo', [s], '2027-11-03', io(cities)), null);
 });
 
 test('ANCHOR: the hotel is chosen BY DATE, not by whichever was saved first', () => {
-  const a = stay({ id: 'a', title: 'Hotel A', startDate: '2027-01-01', endDate: '2027-01-04' });
-  const b = stay({ id: 'b', title: 'Hotel B', startDate: '2027-01-04', endDate: '2027-01-07' });
+  const a = stay({ id: 'a', title: 'Hotel A', startDate: '2027-10-08', endDate: '2027-10-11' });
+  const b = stay({ id: 'b', title: 'Hotel B', startDate: '2027-10-11', endDate: '2027-10-14' });
   const cities = {
     'ko phi phi': { ...TRAT_ISLET, conf: 'low', key: 'c:ko phi phi' },
     'hotel a': { lat: 1, lon: 1, conf: 'confident', key: 'c:hotel a' },
     'hotel b': { lat: 2, lon: 2, conf: 'confident', key: 'c:hotel b' },
   };
-  assert.equal(L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [a, b], '2027-01-02', io(cities)).lat, 1);
-  assert.equal(L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [a, b], '2027-01-05', io(cities)).lat, 2);
+  assert.equal(L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [a, b], '2027-10-09', io(cities)).lat, 1);
+  assert.equal(L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [a, b], '2027-10-12', io(cities)).lat, 2);
 });
 
 test('ANCHOR: nothing in the cache is not a reason to invent one', () => {
-  assert.equal(L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [], '2027-01-27', io({})), null);
+  assert.equal(L.areaAnchorFor('Ko Phi Phi', 'Ko Phi Phi', [], '2027-11-03', io({})), null);
   assert.equal(L.areaAnchorFor('', '', [], '', io({})), null);
 });
 
 // ---------- INVARIANT 5 / 22: return-to-hotel is the day's hotel ----------
 
 test('INVARIANT: a return leg resolves to the stay that hosts ITS OWN date', () => {
-  const a = stay({ id: 'a', title: 'Hotel A', startDate: '2027-01-01', endDate: '2027-01-04' });
-  const b = stay({ id: 'b', title: 'Hotel B', startDate: '2027-01-04', endDate: '2027-01-07' });
-  const legOn5 = { id: 'l', type: 'local', title: 'Return to hotel', mapsQuery: 'Hotel B', startDate: '2027-01-05' };
+  const a = stay({ id: 'a', title: 'Hotel A', startDate: '2027-10-08', endDate: '2027-10-11' });
+  const b = stay({ id: 'b', title: 'Hotel B', startDate: '2027-10-11', endDate: '2027-10-14' });
+  const legOn5 = { id: 'l', type: 'local', title: 'Return to hotel', mapsQuery: 'Hotel B', startDate: '2027-10-12' };
   assert.equal(L.legDestinationStay(legOn5, [a, b]).id, 'b');
 });
 
@@ -129,23 +129,23 @@ test('INVARIANT: a leg copied to another date cannot drag the old hotel with it'
   // "Copy to another date" clones a leg verbatim, so a return leg written for
   // Hotel A's day arrives on Hotel B's day still naming Hotel A. Matching by
   // name alone pinned that day in the wrong city, and nothing said so.
-  const a = stay({ id: 'a', title: 'Grand Hotel', location: 'Krabi', startDate: '2027-01-01', endDate: '2027-01-04' });
-  const b = stay({ id: 'b', title: 'Grand Hotel', location: 'Phuket', startDate: '2027-01-04', endDate: '2027-01-07' });
-  const copied = { id: 'l', type: 'local', title: 'Return to hotel', mapsQuery: 'Grand Hotel', startDate: '2027-01-05' };
+  const a = stay({ id: 'a', title: 'Grand Hotel', location: 'Krabi', startDate: '2027-10-08', endDate: '2027-10-11' });
+  const b = stay({ id: 'b', title: 'Grand Hotel', location: 'Phuket', startDate: '2027-10-11', endDate: '2027-10-14' });
+  const copied = { id: 'l', type: 'local', title: 'Return to hotel', mapsQuery: 'Grand Hotel', startDate: '2027-10-12' };
   const resolved = L.legDestinationStay(copied, [a, b]);
   assert.equal(resolved.id, 'b', 'the same chain twice resolves by DATE, never by insertion order');
   assert.equal(resolved.location, 'Phuket');
 });
 
 test('a leg on a date no stay covers still resolves to the stay it names', () => {
-  const a = stay({ id: 'a', title: 'Hotel A', startDate: '2027-01-01', endDate: '2027-01-04' });
-  const orphan = { id: 'l', type: 'local', title: 'Return to hotel', mapsQuery: 'Hotel A', startDate: '2027-02-20' };
+  const a = stay({ id: 'a', title: 'Hotel A', startDate: '2027-10-08', endDate: '2027-10-11' });
+  const orphan = { id: 'l', type: 'local', title: 'Return to hotel', mapsQuery: 'Hotel A', startDate: '2027-11-27' };
   assert.equal(L.legDestinationStay(orphan, [a]).id, 'a');
 });
 
 test('a leg that names nothing on the trip is not a stay', () => {
   const a = stay({ id: 'a', title: 'Hotel A' });
-  assert.equal(L.legDestinationStay({ type: 'local', title: 'Airport transfer', mapsQuery: 'Krabi Airport', startDate: '2027-01-02' }, [a]), null);
+  assert.equal(L.legDestinationStay({ type: 'local', title: 'Airport transfer', mapsQuery: 'Krabi Airport', startDate: '2027-10-09' }, [a]), null);
 });
 
 // ---------- INVARIANT: a centroid is not a measurement, at either end ----------
@@ -249,7 +249,7 @@ test('INVARIANT: a model-written rating, review count or hours cannot reach an i
     op: 'add',
     item: {
       type: 'activity', title: 'Dinner: Nowhere', location: 'Ko Phi Phi',
-      startDate: '2027-01-27', startTime: '19:00', mapsQuery: 'Nowhere Ko Phi Phi',
+      startDate: '2027-11-03', startTime: '19:00', mapsQuery: 'Nowhere Ko Phi Phi',
       // everything below is invented and must be dropped at the boundary
       rating: 5, userRatingCount: 99999, googleRating: 4.9, reviewCount: 1234,
       hours: { always: true }, openingHours: 'always open', placeId: 'ChIJfake',

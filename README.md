@@ -326,6 +326,27 @@ recompiling would have deleted 342 selectors of live styling, including the
 Keeping a build input that silently destroys shipped CSS is worse than having
 no build step at all, so the sources were deleted rather than reconciled.
 
+### Private data
+
+This repository is public. Real trip exports, bookings and itineraries never
+go in it: test fixtures are synthetic. `.gitignore` ignores Trip Planner
+exports (`trip-planner-*.json`) and any `.private/` folder, and
+`tests/static/private-data-guard.test.mjs` fails if one is tracked or if an
+acceptance fixture loses its "synthetic" marker.
+
+`scripts/hooks/private-data-guard.sh` is an optional pre-commit hook that
+refuses a commit whose staged additions or message match a denylist kept outside the
+repository (`~/.config/shevato/private-denylist.txt`, or the path in
+`SHEVATO_PRIVATE_DENYLIST`; one fixed string per line, case-insensitive). It
+does nothing when the denylist is absent. Hooks are shared by every worktree
+of a clone (`git rev-parse --git-path hooks` names the directory), so install
+it from the main checkout:
+
+```bash
+ln -s "$PWD/scripts/hooks/private-data-guard.sh" "$(git rev-parse --git-path hooks)/pre-commit"
+ln -s "$PWD/scripts/hooks/private-data-guard.sh" "$(git rev-parse --git-path hooks)/commit-msg"
+```
+
 ## Testing
 
 The full audit of this testing system (architecture rationale, coverage

@@ -194,7 +194,7 @@ function bangkokTrip(base = 30) {
   return trip({
     name: 'Bangkok E2E',
     items: [
-      item({ type: 'stay', title: 'Riverside Grand Bangkok', location: 'Bangkok', startDate: iso(base), endDate: iso(base + 3), status: 'booked' }),
+      item({ type: 'stay', title: 'Kaiyoka Grand Lumio Bangkok', location: 'Bangkok', startDate: iso(base), endDate: iso(base + 3), status: 'booked' }),
     ],
   });
 }
