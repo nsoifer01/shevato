@@ -3105,6 +3105,7 @@
               <button class="row-btn dc-more" data-act="day-menu" data-date="${card.date}" aria-haspopup="menu" aria-expanded="false" title="More day actions" aria-label="More actions for ${esc(fmtDate(card.date))}">⋯</button>
               <div class="dc-menu" role="menu" aria-label="Actions for ${esc(fmtDate(card.date))}" hidden>
                 <button class="dm-item" role="menuitem" data-act="share-day" data-date="${card.date}"${canCopy ? '' : ' disabled'} title="${canCopy ? 'Copy this day as message-ready text' : 'Nothing on this day to copy'}" aria-label="Copy ${esc(fmtDate(card.date))} as text"><span class="dm-ico">📋</span>Copy day as text</button>
+                <button class="dm-item" role="menuitem" data-act="day-ratings" data-date="${card.date}" title="Look up every place on this day on Google: rating, opening hours and exact location (one Google Places request per place not yet checked, after a confirmation with the count)" aria-label="Check Google ratings for every place on ${esc(fmtDate(card.date))}"><span class="dm-ico">⭐</span>Check ratings for this day</button>
                 <button class="dm-item" role="menuitem" data-act="duplicate-day" data-date="${card.date}"${canClear ? '' : ' disabled'} title="${canClear ? 'Copy every item on this day to another date' : 'Nothing on this day to copy'}" aria-label="Copy everything on ${esc(fmtDate(card.date))} to another date"><span class="dm-ico">📄</span>Copy to another date</button>
                 <button class="dm-item danger" role="menuitem" data-act="clear-day" data-date="${card.date}"${canClear ? '' : ' disabled'} title="${canClear ? 'Delete every item on this day' : 'Nothing on this day to delete'}" aria-label="Delete every item on ${esc(fmtDate(card.date))}"><span class="dm-ico">${TRASH_SVG}</span>Delete day's items</button>
               </div>
@@ -7947,10 +7948,15 @@
       chain.returnBlocked ? `Tonight's stay ${chain.returnBlocked} is not where today's flights end` : '',
       loose.length ? `No time set: ${names(loose)}, so today's legs are distances only` : '',
     ].filter(Boolean);
+    // a separator only BETWEEN entries: a day with nothing measured opens
+    // with its first note, not with a stray "·"
+    const extra = [
+      ...notes.map(n => ['dc-route-note', n]),
+      ...(unplaced ? [['dc-route-unplaced', unlocatedSummary(unplacedNames)]] : []),
+      ...warnings.map(n => ['dc-route-unplaced', n]),
+    ];
     const tot = parts.join(' · ')
-      + notes.map(n => ` <span class="dc-route-part dc-route-note">· ${esc(n)}</span>`).join('')
-      + (unplaced ? ` <span class="dc-route-part dc-route-unplaced">· ${esc(unlocatedSummary(unplacedNames))}</span>` : '')
-      + warnings.map(n => ` <span class="dc-route-part dc-route-unplaced">· ${esc(n)}</span>`).join('');
+      + extra.map(([cls, n], i) => `${parts.length || i ? ' ' : ''}<span class="dc-route-part ${cls}">${parts.length || i ? '· ' : ''}${esc(n)}</span>`).join('');
     const split = (flights.length || transfers.length || (chain.seq || []).some(e => e.rseg > 0)) && links.length > 1
       ? ' Split at each flight or transfer: Google Maps cannot route across them.' : '';
     const gmLinks = links.map((l, i) => {
@@ -12211,6 +12217,7 @@
   };
 
   function syncRowRatings(root) {
+    settleDayRatingBatch();
     const scope = root && root.querySelectorAll ? root : document;
     scope.querySelectorAll('.tpm-check[data-place-key]').forEach(paintRowRatingControl);
     const btn = $('#ratingsLoadAll');
@@ -12322,29 +12329,72 @@
   // THE BULK OPTION: every place in the view showing, minus what is already
   // loaded, settled or on its way, deduplicated by place - and nothing is sent
   // until the traveller has read how many lookups that is.
-  function loadAllRowRatings() {
-    const view = ratingView();
+  // ONE DAY'S PLACES (owner request, 2026-12-09): the same bulk load, scoped
+  // to a single Days-view card from its ⋯ menu. A lookup returns the rating,
+  // the opening hours AND the place's exact position (persisted for 29 days,
+  // persistResolvedPlaces), so this is also how a day's distances and route
+  // stop depending on venues having been rated one at a time. When the batch
+  // settles, one toast says what came back.
+  let dayRatingBatch = null;
+  function loadDayRatings(date) {
+    const card = document.querySelector(`#daysList .day-card[data-date="${date}"]`);
+    if (!card) return;
+    loadAllRowRatings(card, fmtDate(date));
+  }
+  function settleDayRatingBatch() {
+    const b = dayRatingBatch;
+    if (!b || [...b.keys].some(k => placesQueue.isPending(k))) return;
+    dayRatingBatch = null;
+    const tally = { loaded: 0, settled: 0, quota: 0, failed: 0 };
+    for (const k of b.keys) {
+      const st = rowRatingState(k).state;
+      if (st in tally) tally[st]++;
+    }
+    const parts = [`${tally.loaded} rating${tally.loaded === 1 ? '' : 's'} loaded`];
+    if (tally.settled) parts.push(`${tally.settled} with no rating or no match on Google`);
+    if (tally.quota) parts.push(`${tally.quota} not loaded (quota limit)`);
+    if (tally.failed) parts.push(`${tally.failed} Google did not answer for (press Check rating to retry)`);
+    toast(`${b.label}: ${parts.join(', ')}.`);
+  }
+
+  function loadAllRowRatings(scope, dayLabel) {
+    const view = scope && scope.querySelectorAll ? scope : ratingView();
     if (!view) return;
+    const forDay = typeof dayLabel === 'string' && dayLabel;
     const seen = new Set();
     const lookups = [];
+    let done = 0;
     for (const el of view.querySelectorAll('.tpm-check[data-place-key]')) {
       if (!rowShown(el)) continue;                        // folded away, not in view
       const key = el.dataset.placeKey || '';
       if (!key || seen.has(key)) continue;
       const s = rowRatingState(key).state;
-      if (s === 'loaded' || s === 'settled' || s === 'loading') continue;
       seen.add(key);
+      if (s === 'loaded' || s === 'settled' || s === 'loading') { done++; continue; }
       const l = lookupFromEl(el);
       if (l) lookups.push(l);
     }
-    if (!lookups.length) { toast('Every place in this view already has its Google rating loaded.'); return; }
+    if (!lookups.length) {
+      toast(forDay
+        ? (seen.size ? `Every place on ${forDay} has already been checked on Google.` : `Nothing on ${forDay} has a place to check on Google (travel, notes and cancelled plans are not looked up).`)
+        : 'Every place in this view already has its Google rating loaded.');
+      return;
+    }
     const n = lookups.length;
+    const already = done ? ` ${done} other place${done === 1 ? ' is' : 's are'} already checked and will not be looked up again.` : '';
     confirmDialog(
-      'Load Google ratings for all places in this view?',
-      `This looks up ${n} place${n === 1 ? '' : 's'} on Google at once. Each one uses a Google Places API request, `
-        + 'and they come out of the monthly quota. You can load ratings individually instead, with "Check rating" beside each place.',
-      `Load all ratings (${n})`,
-      () => { for (const l of lookups) rowRatingBulk.add(l.key); requestRowRatings(lookups, 'normal'); },
+      forDay ? `Check Google ratings for ${forDay}?` : 'Load Google ratings for all places in this view?',
+      forDay
+        ? `This looks up ${n} place${n === 1 ? '' : 's'} from this day on Google: the rating, the opening hours and the exact location, so the day's distances and its route use the real places. Each one uses a Google Places API request from the monthly quota.${already}`
+        : `This looks up ${n} place${n === 1 ? '' : 's'} on Google at once. Each one uses a Google Places API request, `
+          + 'and they come out of the monthly quota. You can load ratings individually instead, with "Check rating" beside each place.',
+      forDay ? `Check ${n} place${n === 1 ? '' : 's'}` : `Load all ratings (${n})`,
+      () => {
+        for (const l of lookups) rowRatingBulk.add(l.key);
+        if (forDay) dayRatingBatch = { label: forDay, keys: new Set(lookups.map(l => l.key)) };
+        requestRowRatings(lookups, 'normal');
+        settleDayRatingBatch();
+      },
       { icon: '⭐', tone: 'primary' });
     // The count left is asked for as the dialog opens and filled in when it
     // answers, so the warning never waits on the network to appear. A token
@@ -14437,6 +14487,7 @@
     else if (act === 'ask-day') openAssist(date);
     else if (act === 'add-day') openItemModal(null, date);
     else if (act === 'share-day') shareDay(date);
+    else if (act === 'day-ratings') loadDayRatings(date);
     else if (act === 'duplicate-day') openDupDayModal(date);
     else if (act === 'clear-day') clearDay(date);
     else if (act === 'edit') openItemModal(btn.dataset.id);
@@ -14558,7 +14609,7 @@
   $('#viewTimeline').addEventListener('click', () => setView('timeline'));
   $('#viewDays').addEventListener('click', () => setView('days'));
   $('#viewMap').addEventListener('click', () => setView('map'));
-  $('#ratingsLoadAll').addEventListener('click', loadAllRowRatings);
+  $('#ratingsLoadAll').addEventListener('click', () => loadAllRowRatings());
   $('#selectBtn').addEventListener('click', () => {
     if (selMode) exitSelectMode();
     else { selMode = true; selIds.clear(); ui.view = 'timeline'; }

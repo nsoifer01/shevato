@@ -4990,8 +4990,12 @@ const TripLogic = (() => {
           && a.span.start < Math.max(b.span.end, b.span.start + 1) && b.span.start < Math.max(a.span.end, a.span.start + 1);
         if (!overlap) continue;
         const [first, second] = a.span.start <= b.span.start ? [a, b] : [b, a];
+        // A stop DURING a ground transfer can be the plan (owner, 2026-12-09:
+        // a viewpoint on the Khao Lak to Ao Nang drive), so it is worded as a
+        // question; in the air it cannot be, and stays a plain clash.
         const text = travel(first.it) && !travel(second.it)
           ? `${agendaItemName(second.it)} (${second.it.startDate} ${when(second)}) is scheduled while ${agendaItemName(first.it)} is under way (${when(first)})`
+            + (first.it.type === 'transport' ? ': fine if it is a stop on the way, otherwise one of them needs another time' : '')
           : `${agendaItemName(second.it)} (${second.it.startDate} ${when(second)}) starts before ${agendaItemName(first.it)} ends (${when(first)})`;
         out.push({ ids: [first.it.id, second.it.id], text });
       }
@@ -8538,6 +8542,7 @@ const TripLogic = (() => {
     const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 200) : '';
     if (!id) return null;
     const out = { id, at: typeof rec.at === 'number' && isFinite(rec.at) ? rec.at : now };
+    if (rec.verified === true) out.verified = true;
     if (typeof rec.city === 'string' && rec.city.trim()) out.city = rec.city.trim().slice(0, 80);
 
     if (!validCoord(rec.lat, rec.lon)) return out;

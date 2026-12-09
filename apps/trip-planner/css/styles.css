@@ -4279,6 +4279,9 @@
 /* The named unlocated list carries the same amber as the count it replaced;
    it is longer text, so it is allowed to wrap rather than push the strip. */
 .dc-route-unplaced { white-space: normal; }
+/* What the figures ARE (straight-line, the way back included): an explanation,
+   not a warning, so it stays in the strip's own dim colour. */
+.dc-route-part.dc-route-note { color: var(--text-dim); white-space: normal; }
 
 /* ---------- "this stay could not be located" ----------
    A place that did not resolve has to say so where the place is, not only in

@@ -827,6 +827,16 @@ test('schedule overlaps: an activity during a flight and two overlapping spans a
   // issues panel's own warning, and it ends before Market begins
   assert.ok(!texts.some(t => /Same start/.test(t)));
   assert.ok(!texts.some(t => /Over removed/.test(t)));
+  // in the air nothing can be a stop on the way
+  assert.ok(!texts.some(t => /stop on the way/.test(t)), texts.join(' | '));
+});
+
+test('schedule overlaps: a stop during a GROUND transfer may be the plan, so it is asked, not asserted', () => {
+  // owner audit 2026-12-09: a viewpoint on the way between two beach towns
+  const existing = [{ id: 't', type: 'transport', title: 'Beach Town to Bay Town', startDate: '2027-01-22', startTime: '10:00', endTime: '13:00', status: 'to-book' }];
+  const added = [{ type: 'activity', title: 'Cliff Viewpoint', startDate: '2027-01-22', startTime: '11:00', endTime: '11:30' }];
+  const [c] = TL.agendaScheduleClashes(existing, added, []);
+  assert.match(c.text, /"Cliff Viewpoint" .* while "Beach Town to Bay Town" is under way .*: fine if it is a stop on the way, otherwise one of them needs another time$/);
 });
 
 test('prompt drift: every field the copy prompt offers is one the importer stores, with the same enums and limits', () => {

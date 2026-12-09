@@ -674,5 +674,105 @@ export async function run({ base, cdpPort }) {
     });
   }
 
+  /* =====================================================================
+     H. A hotel-change day with bags dropped in the morning (owner audit,
+     2026-12-09, Jan 8). The untimed check-in is tonight's bed, reached at the
+     end of the day, not a stop at the assumed 15:00; the 09:00 leg titled
+     "Sakura Lodge to Bayview Grand Hotel" lands AT the new hotel, so the
+     10:00 stop is measured from there; a stop nobody has located is still
+     handed to Google Maps by name and named on the strip; every Directions
+     link starts at the stop before it; "Check ratings for this day" looks
+     up this card's places only, after a confirmation with the count.
+     ===================================================================== */
+  {
+    const L = 'tp-route H (bag-drop day)';
+    const H = { LODGE: { lat: 35.6467, lon: 139.7101 }, BAY: { lat: 35.6286, lon: 139.7387 }, AQUA: { lat: 35.6283, lon: 139.7352 },
+      RAMEN: { lat: 35.6795, lon: 139.7649 }, DINNER: { lat: 35.6229, lon: 139.7472 } };
+    const H0 = iso(100), H1 = iso(101), H3 = iso(103);
+    freshIds();
+    const fx = trip({ name: 'Bag drop', items: [
+      item({ type: 'stay', title: 'Sakura Lodge', location: 'Harbourtown', startDate: H0, endDate: H1, status: 'booked', place: place('PID_LODGE', H.LODGE, 'Harbourtown') }),
+      item({ type: 'local', title: 'Sakura Lodge to Bayview Grand Hotel', location: '', startDate: H1, startTime: '09:00', status: 'to-book' }),
+      item({ type: 'stay', title: 'Bayview Grand Hotel', location: 'Harbourtown', startDate: H1, endDate: H3, status: 'booked', place: place('PID_BAY', H.BAY, 'Harbourtown') }),
+      item({ type: 'activity', title: 'Aqua Park', location: 'Harbourtown', startDate: H1, startTime: '10:00', mapsQuery: 'Aqua Park Harbourtown', place: place('PID_AQUA', H.AQUA, 'Harbourtown') }),
+      item({ type: 'activity', title: 'Ramen Counter', location: 'Harbourtown', startDate: H1, startTime: '12:00', mapsQuery: 'Ramen Counter Harbourtown', place: place('PID_RAMEN', H.RAMEN, 'Harbourtown') }),
+      item({ type: 'activity', title: 'Unmapped Gallery', location: 'Harbourtown', startDate: H1, startTime: '15:00', mapsQuery: 'Unmapped Gallery Harbourtown' }),
+      item({ type: 'activity', title: 'Harbour Dinner', location: 'Harbourtown', startDate: H1, startTime: '19:00', mapsQuery: 'Harbour Dinner Harbourtown', place: place('PID_DIN', H.DINNER, 'Harbourtown') }),
+    ] });
+    const lookups = [];
+    const net = (url, request) => {
+      if (url.includes('tp-places')) {
+        let body = {};
+        try { body = JSON.parse(request.postData || '{}'); } catch { /* empty */ }
+        if (body.budget === true) return { status: 200, body: { left: 500, scope: 'free_month', resetAt: Date.now() + 86400000 } };
+        const qs = Array.isArray(body.queries) ? body.queries : [];
+        lookups.push(...qs.map(q => (typeof q === 'string' ? q : q.q)));
+        return { status: 200, body: { attribution: { text: 'Google Maps', url: 'https://www.google.com/maps' }, results: qs.map((q, i) => ({
+          id: q.id || q, query: q.q || q, status: 'ok', name: q.q || q, rating: 4.2, userRatingCount: 100 + i, ratingIncluded: true,
+          mapsUri: 'https://maps.google.com/?cid=1', confidence: 1, placeId: 'pid-' + i, verified: true, areaBasis: 'point' })) } };
+      }
+      return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+    };
+    await withPage(L, { db: dbOf([fx]), net }, async (s) => {
+      await switchView(s, 'days');
+      const sel = `#daysList .day-card[data-date="${H1}"]`;
+      await waitForExpr(s, `!!document.querySelector('${sel} .dc-route')`, { timeout: 8000 }).catch(() => false);
+      const day = await readDay(s, H1);
+      const rows = await evaluate(s, `[...document.querySelectorAll('${sel} .dc-event')].map(r => {
+        const own = (() => { const el = r.querySelector('.dc-title'); return el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : ''; })();
+        const d = r.querySelector('.dc-dist'); const dir = r.querySelector('a.dc-dir, a[data-dir]') || [...r.querySelectorAll('a')].find(a => /Directions|From my location/.test(a.textContent));
+        return { title: own, chip: d ? d.textContent.trim() : '', dir: dir ? dir.getAttribute('href') : '', dirText: dir ? dir.textContent.trim() : '' };
+      })`);
+      const row = t => rows.find(r => r.title === t) || {};
+      // the 10:00 stop is measured from the hotel the 09:00 leg lands at
+      const aquaMi = km(H.BAY, H.AQUA) / MI;
+      const aquaShown = Number((row('Aqua Park').chip.match(/~([\d.]+) mi/) || [])[1]);
+      await t(`${L}: the 10:00 stop is measured from the hotel the morning leg lands at (${aquaMi.toFixed(2)} mi)`,
+        Math.abs(aquaShown - aquaMi) <= 0.06, JSON.stringify(row('Aqua Park')), s);
+      await t(`${L}: the untimed check-in is not a mid-day stop (no leg of its own)`,
+        !row('Bayview Grand Hotel').chip, JSON.stringify(row('Bayview Grand Hotel')), s);
+      // the day's legs, by the rule: lodge -> bay (the morning leg), bay -> aqua,
+      // aqua -> ramen, ramen -> dinner (the gallery is not located), dinner -> bay
+      const legs = [[H.LODGE, H.BAY], [H.BAY, H.AQUA], [H.AQUA, H.RAMEN], [H.RAMEN, H.DINNER], [H.DINNER, H.BAY]];
+      const wantMi = legs.reduce((a, [p, q]) => a + km(p, q), 0) / MI;
+      await t(`${L}: the total is the straight-line sum of those five legs (${wantMi.toFixed(2)} mi)`,
+        Math.abs(footerMiles(day.tot) - wantMi) <= Math.max(0.06, wantMi * 0.05), day.tot, s);
+      // which rows carry a leg: the morning leg itself, then each located stop
+      await t(`${L}: the legs are the morning leg and the located stops, never the check-in`,
+        JSON.stringify(day.chips) === JSON.stringify(['Sakura Lodge to Bayview Grand Hotel', 'Aqua Park', 'Ramen Counter', 'Harbour Dinner']), JSON.stringify(day.chips), s);
+      const strip = await evaluate(s, `(document.querySelector('${sel} .dc-route') || {}).textContent || ''`);
+      await t(`${L}: the strip says what the figures are, and names the stop it could not place`,
+        /straight-line/.test(strip) && /ends at tonight's stay/.test(strip) && /Unmapped Gallery/.test(strip) && /not located/.test(strip), strip.replace(/\s+/g, ' '), s);
+      const stops = day.gm.length === 1 ? routeStops(day.gm[0]) : [];
+      await t(`${L}: Google Maps gets every stop in order, the unlocated one by name, ending at tonight's hotel`,
+        stops.length === 7 && /Sakura Lodge/.test(stops[0]) && /Bayview Grand Hotel/.test(stops[1]) && /Aqua Park/.test(stops[2])
+          && /Ramen Counter/.test(stops[3]) && stops[4] === 'Unmapped Gallery Harbourtown' && /Harbour Dinner/.test(stops[5]) && /Bayview Grand Hotel/.test(stops[6]),
+        JSON.stringify(day.gm.map(routeStops)), s);
+      const dirOrigin = href => { try { return new URL(href).searchParams.get('origin') || ''; } catch { return ''; } };
+      await t(`${L}: Directions to the 10:00 stop start at the hotel the morning leg lands at`,
+        /Bayview Grand Hotel/.test(dirOrigin(row('Aqua Park').dir)) && /Directions/.test(row('Aqua Park').dirText), JSON.stringify(row('Aqua Park')), s);
+      await t(`${L}: Directions after the unlocated stop start at it, by name`,
+        dirOrigin(row('Harbour Dinner').dir) === 'Unmapped Gallery Harbourtown', JSON.stringify(row('Harbour Dinner')), s);
+
+      // ---- Check ratings for this day ----
+      await clickSel(s, `${sel} [data-act="day-menu"]`, { settle: 250 });
+      await clickSel(s, `${sel} [data-act="day-ratings"]`, { settle: 400 });
+      const dlg = await evaluate(s, `(() => { const o = document.getElementById('confirmOverlay'); return o && o.classList.contains('open')
+        ? { title: (document.getElementById('confirmTitle') || {}).textContent || '', body: (document.getElementById('confirmText') || {}).textContent || '', yes: document.getElementById('confirmYes').textContent } : null })()`);
+      // the card's own places: four activities and tonight's check-in. The
+      // check-out marker carries no Maps link, the morning leg is travel.
+      await t(`${L}: the day action asks first, with this card's count`,
+        !!dlg && dlg.yes === 'Check 5 places' && lookups.length === 0, JSON.stringify(dlg), s);
+      const offered = Number(((dlg && dlg.yes) || '').match(/Check (\d+)/)?.[1] || 0);
+      await clickSel(s, '#confirmYes', { settle: 300 });
+      await waitForExpr(s, `[...document.querySelectorAll('#toasts .toast')].some(t => /ratings? loaded/.test(t.textContent))`, { timeout: 8000 }).catch(() => false);
+      const toastText = await evaluate(s, `[...document.querySelectorAll('#toasts .toast')].map(t => t.textContent).join(' | ')`);
+      await t(`${L}: exactly the offered places were looked up, all from this day`,
+        lookups.length === offered && ['Bayview Grand Hotel', 'Aqua Park', 'Ramen Counter', 'Unmapped Gallery', 'Harbour Dinner']
+          .every(n => lookups.filter(q => q.includes(n)).length === 1), JSON.stringify(lookups), s);
+      await t(`${L}: one toast reports what came back`, new RegExp(`${offered} ratings loaded`).test(toastText), toastText, s);
+    });
+  }
+
   return R;
 }
