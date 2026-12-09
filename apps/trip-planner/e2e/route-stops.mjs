@@ -94,10 +94,13 @@ const RETURNS = {
     legs: [[E.P, E.Q], [E.Q, E.MARKET], [E.MARKET, E.Q]], chips: ['Old Town to Bay Town', 'Night Market'],
     stops: ['Bay Hotel Bay Town', 'Night Market Bay Town', 'Bay Hotel Bay Town'],
     pins: ['Old Town Hotel', 'Bay Hotel', 'Night Market', 'Bay Hotel'] },
+  // tonight's bed (Cliff Lodge) has no check-in time, so it is reached at the
+  // END of the day, not at the assumed 15:00 between two visits (owner
+  // report, 2026-12-09); the other check-in (Harbour Inn) is a visit where it sorts
   [E3]: { why: 'two check-ins: the day ends at the later one',
-    legs: [[E.Q, E.R], [E.R, E.S], [E.S, E.SUNSET], [E.SUNSET, E.S]], chips: ['Harbour Inn', 'Cliff Lodge', 'Sunset Point'],
-    stops: ['Bay Hotel Bay Town', 'Harbour Inn Bay Town', 'Cliff Lodge Bay Town', 'Sunset Point Bay Town', 'Cliff Lodge Bay Town'],
-    pins: ['Bay Hotel', 'Harbour Inn', 'Cliff Lodge', 'Sunset Point', 'Cliff Lodge'] },
+    legs: [[E.Q, E.R], [E.R, E.SUNSET], [E.SUNSET, E.S]], chips: ['Harbour Inn', 'Sunset Point'],
+    stops: ['Bay Hotel Bay Town', 'Harbour Inn Bay Town', 'Sunset Point Bay Town', 'Cliff Lodge Bay Town'],
+    pins: ['Bay Hotel', 'Harbour Inn', 'Sunset Point', 'Cliff Lodge'] },
   [E5]: { why: 'a night bus and no bed tonight: no way back is invented, and the late note plays no part',
     legs: [[E.S, E.CAFE]], chips: ['Beach Cafe'],
     stops: ['Cliff Lodge Bay Town', 'Beach Cafe Bay Town'],
@@ -375,24 +378,23 @@ export async function run({ base, cdpPort }) {
         d2 && !d2.stops.includes('Gym ideas') && !d2.stops.includes('Old Kayak Tour'), JSON.stringify(d2 && d2.stops), s);
       await t(`${tag}: the cancelled plan gets no distance chip`,
         d2 && !d2.chips.includes('Old Kayak Tour'), JSON.stringify(d2 && d2.chips), s);
-      // Cold, the unlocatable bar has no point, so the chain passes over it and
-      // the way back is measured from the lagoon. Populated, the bar stands in
-      // at the Railay Beach centroid, and a leg FROM a same-city stand-in is
-      // never measured (unmeasurableLeg), so the way back is not drawn rather
-      // than drawn from a guess.
-      const d2Route = cache === 'cold'
-        ? ['Cliffside Resort Railay Beach', 'Princess Lagoon Hike Railay Beach', 'Cliffside Resort Railay Beach']
-        : ['Cliffside Resort Railay Beach', 'Princess Lagoon Hike Railay Beach'];
-      await t(`${tag}: the route is ${d2Route.length === 3 ? 'hotel, lagoon, back to the hotel' : 'hotel to lagoon, no way back from a stand-in'}, and nowhere else`,
+      // The unlocatable bar measures nothing (cold: no point; populated: a
+      // Railay Beach centroid stand-in, and a leg from a same-city stand-in is
+      // never measured), but it is still a stop of the day: the Google Maps
+      // route passes it by NAME, in its place, and ends back at the hotel
+      // (owner report, 2026-12-09: the route used to drop every unrated venue).
+      const d2Route = ['Cliffside Resort Railay Beach', 'Princess Lagoon Hike Railay Beach', 'Unmapped Noodle Bar Railay Beach', 'Cliffside Resort Railay Beach'];
+      await t(`${tag}: the route is hotel, lagoon, the unlocated bar by name, back to the hotel, and nowhere else`,
         d2 && d2.gm.length === 1 && JSON.stringify(routeStops(d2.gm[0])) === JSON.stringify(d2Route),
         JSON.stringify(d2 && d2.gm.map(routeStops)), s);
       if (cache === 'cold') {
         await t(`${tag}: an activity nobody could locate is STILL named, and only it`,
           d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot), d2 && d2.tot, s);
       } else {
-        // a centroid stand-in is a point, so it is located but measures nothing
-        await t(`${tag}: the unresolved activity sits on its city centroid and draws no leg`,
-          d2 && !/not located/.test(d2.tot) && !d2.chips.includes('Unmapped Noodle Bar'), `${d2 && d2.tot} ${JSON.stringify(d2 && d2.chips)}`, s);
+        // a centroid stand-in measures nothing, and is now NAMED as not
+        // located rather than skipped without a word (2026-12-09)
+        await t(`${tag}: the unresolved activity on its city centroid draws no leg and is named as not located`,
+          d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot) && !d2.chips.includes('Unmapped Noodle Bar'), `${d2 && d2.tot} ${JSON.stringify(d2 && d2.chips)}`, s);
       }
 
       // The note itself is unchanged on the card: its place label, its text

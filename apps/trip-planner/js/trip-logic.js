@@ -6734,7 +6734,22 @@ const TripLogic = (() => {
     const start = distancePoint(anchor);
     const seen = [];
     let prev = start;
-    if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, anchor: true });
+    // THE ROUTE IN ORDER, located or not (owner report, 2026-12-09: "Open day
+    // route in Google Maps" left out every venue nobody had rated). `legs`
+    // need coordinates at both ends, because a distance does; a route link
+    // and a directions origin need only something Google Maps can search for.
+    // So every stop that has a query lands here in visit order, with `placed`
+    // saying whether the app itself knows where it is. `rseg` breaks wherever
+    // Google Maps cannot route through: at a flight, at a transfer of unknown
+    // mode, and wherever the ground route itself breaks.
+    const seq = [];
+    let rseg = 0;
+    const addSeq = (p, id, placed) => {
+      if (!p || !String(p.query || '').trim()) return;
+      seq.push({ id, rseg, query: String(p.query).trim(), placeId: p.placeId || '', label: p.label || '',
+        placed: !!placed, approx: !!placed && p.precision === 'city', transfer: !!p.transfer });
+    };
+    if (prev) { path.push({ kind: 'pin', point: prev, leg: null, seg, anchor: true }); addSeq(anchor, 'anchor', true); }
     const measure = (here, id, extra) => {
       if (!prev || sameSpot(prev, here) || unmeasurableLeg(prev, here)) return null;
       const leg = {
@@ -6755,6 +6770,8 @@ const TripLogic = (() => {
         // A place ID cannot be reinterpreted; a query can, which is how a
         // route that MEASURED a doorstep still OPENED on a province centroid.
         fromPlaceId: prev.placeId || '', toPlaceId: here.placeId || '',
+        // either end only placed at its city's centre: a coarse figure
+        approx: prev.precision === 'city' || here.precision === 'city',
         ...extra,
       };
       legs.push(leg);
@@ -6766,8 +6783,8 @@ const TripLogic = (() => {
         const dep = distancePoint(stop.dep);
         const arr = distancePoint(stop.arr);
         // overlapping flights: no ground connection between them
-        if (lastFlight && isClock(lastFlight.arrTime) && isClock(stop.depTime) && stop.depTime < lastFlight.arrTime) prev = null;
-        if (stop.isolated) prev = null;
+        if (lastFlight && isClock(lastFlight.arrTime) && isClock(stop.depTime) && stop.depTime < lastFlight.arrTime) { prev = null; rseg++; }
+        if (stop.isolated) { prev = null; rseg++; }
         if (!lastFlight) firstDep = stop.dep || null;
         lastFlight = stop;
         const via = transfer;
@@ -6777,8 +6794,11 @@ const TripLogic = (() => {
           // Airport"): the leg to the airport is that transfer, not a drive
           const leg = via ? measure(dep, via.id, { toAirport: true, transfer: via.title || true }) : measure(dep, stop.id, { toAirport: true });
           path.push({ kind: 'pin', point: dep, leg, seg, airport: true });
+          if (via) rseg++;
+          addSeq(stop.dep, stop.id + ':dep', true);
           prev = dep;
         }
+        rseg++;
         path.push({ kind: 'flight', id: stop.id, title: stop.title || '', from: stop.depLabel || '', to: stop.arrLabel || '',
           depCode: stop.depCode || '', arrCode: stop.arrCode || '', dep, arr, lands: stop.lands || '', seg });
         seg++;
@@ -6788,11 +6808,12 @@ const TripLogic = (() => {
         segStart = prev;
         segStartAirport = prev ? stop.arr : null;
         flightSeg = seg;
-        if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, airport: true });
+        if (prev) { path.push({ kind: 'pin', point: prev, leg: null, seg, airport: true }); addSeq(stop.arr, stop.id + ':arr', true); }
         continue;
       }
       if (stop.transfer) {
         seg++;
+        rseg++;
         transferSeg = seg;
         transfer = stop;
         const here = distancePoint(stop);
@@ -6801,11 +6822,16 @@ const TripLogic = (() => {
         transfer = null;
         seen.push({ point: here, seg });
         path.push({ kind: 'pin', point: here, leg, seg, transfer: !!leg });
+        addSeq(stop, stop.id, true);
         prev = here;
         continue;
       }
       const here = distancePoint(stop);
-      if (!here) continue;
+      if (!here) {
+        // not located: no leg, never an origin, but still a stop on the route
+        if (!stop.implied) addSeq(stop, stop.id, false);
+        continue;
+      }
       // THE WAY BACK: where was the bed last reached, since the last flight?
       // Not at all after a flight means the booking contradicts the flights
       // (unless the day is a round trip by air); reached before a transfer
@@ -6818,6 +6844,11 @@ const TripLogic = (() => {
           if (!lastFlight) reached = 0;
           else if (sameCityAirports(firstDep, segStartAirport)) reached = flightSeg;
         }
+        // tonight's NEW bed, never reached before on a day with no flight: a
+        // check-in with no time is reached at the end of the day (the caller
+        // defers it there), so the way in is ground travel from the last stop,
+        // not a transfer
+        if (reached < 0 && !lastFlight && !(start && sameSpot(start, here))) reached = seg;
         if (reached < 0 && lastFlight) {
           if (segStart && !unplaced.some(u => { const q = distancePoint(u); return q && sameSpot(q, here); })) returnBlocked = here.label || '';
           continue;
@@ -6831,9 +6862,11 @@ const TripLogic = (() => {
       const leg = via ? measure(here, stop.implied || !transfer ? stop.id : transfer.id, { transfer: via.title || true }) : measure(here, stop.id, {});
       transfer = null;
       path.push({ kind: 'pin', point: here, leg, seg, implied: stop.implied === true, transfer: !!(leg && leg.transfer) });
+      if (crosses) rseg++;
+      addSeq(stop, stop.id, true);
       prev = here;
     }
-    return { legs, path, unplaced: unplaced.map(u => u.id), returnBlocked };
+    return { legs, path, seq, unplaced: unplaced.map(u => u.id), returnBlocked };
   }
 
   // The ground legs alone: what every chip, total and directions link reads.
@@ -7901,11 +7934,61 @@ const TripLogic = (() => {
   // first. So the day's own host stay is consulted FIRST and the name match is
   // the fallback for a leg whose date nothing covers.
   const normalizeQueryText = s => String(s == null ? '' : s).trim().toLowerCase();
+  // A HOTEL NAMED IN A LEG'S TITLE (owner report, 2026-12-09: Jan 8 "Ebisuholic
+  // to InterContinental Tokyo Shinagawa" at 09:00 is where the bags are dropped,
+  // yet the 10:00 aquarium was measured from Ebisuholic, because the leg had no
+  // maps query and so ended nowhere). A ground leg written "A to B" names its
+  // two ends, and when one end names a stay of this trip that is booked around
+  // the leg's own date, that end IS the stay. `which` is 'to' (the arrival
+  // half) or 'from' (the departure half). Matched on words, not spelling: every
+  // word of the half must be a word of the stay's title ("Ebisuholic" in
+  // "Ebisuholic Hotel", "Sugar Marina Kata" in "Sugar Marina Hotel - FASHION -
+  // Kata Beach"), one of them at least four letters long, and it must include
+  // the stay's first distinctive word (its brand: "Sugar", "InterContinental",
+  // "X10"), because a city is not a hotel: "Tokyo to Kyoto" names a city that
+  // "Cross Hotel Kyoto" merely contains, and "Ko Phi Phi to Kata" a beach the
+  // Kata hotel is named after. Exactly ONE candidate stay may match, or the leg
+  // names nothing. Flights land at airports, never at a hotel, so they are not
+  // read here.
+  const titleWords = s => stripPlaceCode(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const GENERIC_STAY_WORDS = new Set(['the', 'a', 'an', 'le', 'la', 'les', 'el', 'il', 'hotel', 'hostel', 'resort', 'inn', 'guesthouse', 'guest', 'house']);
+  function legTitleStay(item, items, which) {
+    if (!item || isStay(item) || !isTravelLeg(item) || item.type === 'flight' || !isIsoDate(item.startDate)) return null;
+    const title = String(item.title || '').trim();
+    const half = which === 'from' ? parseTravelOrigin(title) : ((parseTravelArrival(title) || {}).city || '');
+    const want = titleWords(half);
+    if (!want.length || !want.some(w => w.length >= 4)) return null;
+    // a half that is some item's Location is a PLACE ("Kyoto to Kansai
+    // Airport" leaves the city, not the "Kyoto Inn")
+    const placeName = want.join(' ');
+    if ((Array.isArray(items) ? items : []).some(x => x && titleWords(x.location || '').join(' ') === placeName)) return null;
+    const d = item.startDate;
+    const hits = (Array.isArray(items) ? items : []).filter(s => isStay(s) && s.status !== 'cancelled'
+      && isIsoDate(s.startDate) && isIsoDate(s.endDate) && s.startDate <= d && d <= s.endDate
+      && (() => {
+        const words = titleWords(displayTitle(s));
+        const key = words.find(w => !GENERIC_STAY_WORDS.has(w));
+        const have = new Set(words);
+        return !!key && want.includes(key) && want.every(w => have.has(w));
+      })());
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  // The airport a ground leg lands at, read from its arrival half: "(HKT)" or a
+  // terminal-qualified "(KIX T1)". The bundled airports table places it; '' when
+  // the half carries no code. Flights have flightEnds.
+  function legArrivalIata(item) {
+    if (!item || !isTravelLeg(item) || item.type === 'flight') return '';
+    const m = /^.+\s+to\s+(.+)$/i.exec(String(item.title || '').trim());
+    const code = m && /\(([A-Za-z]{3})(?:\s+T\d+)?\)/.exec(m[1]);
+    return code ? code[1].toUpperCase() : '';
+  }
+
   function legDestinationStay(item, items) {
     const list = Array.isArray(items) ? items : [];
     if (!item || isStay(item) || !isTravelLeg(item)) return null;
     const q = normalizeQueryText(itemMapsQuery(item));
-    if (!q) return null;
+    if (!q) return legTitleStay(item, list, 'to');
     const named = s => q === normalizeQueryText(displayTitle(s)) || q === normalizeQueryText(itemMapsQuery(s));
     // 1. the stay that actually hosts this leg's date. A "Return to hotel" on a
     //    day hosted by Hotel B returns to Hotel B, whatever name the model
@@ -12718,7 +12801,7 @@ const TripLogic = (() => {
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,
     ROUTE_EXACT_MAX, shortestRoute, routeStops, setDistanceUnit, getDistanceUnit, fmtDist, distanceChipLabel, distanceChipTitle, routeFooterText,
     assistDistanceChipLabel, assistDistanceChipTitle, shortHopHint, hopTravel, fmtMins, WALKABLE_KM,
-    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, distanceTargetFor, directionsUrl, legTravelMode,
+    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legTitleStay, legArrivalIata, distanceTargetFor, directionsUrl, legTravelMode,
     impossibleHops,
     dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     mapsSearchUrl, assistMapsLink, placeStateLabel, itemMapsQuery, displayTitle, showsCostBadge, isFoodOrDrink, isEstimatedCost, costDisplayParts, mealTitlePrefixes,
