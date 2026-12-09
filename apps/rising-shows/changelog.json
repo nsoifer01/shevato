@@ -1,6 +1,197 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-09T20:42:10.202Z",
+      "totals": {
+        "seasons": 68288,
+        "delta": 8
+      },
+      "shapeCounts": {
+        "rebound": 9867,
+        "big-finale": 11953,
+        "u-shaped": 2688,
+        "rollercoaster": 13576,
+        "mid-peak": 4392,
+        "consistent": 2575,
+        "bad-finale": 4393,
+        "front-loaded": 3123,
+        "slow-burn": 4012,
+        "declining": 1668,
+        "saved-best-for-last": 1388,
+        "shape-drift": 1411,
+        "rising": 2386
+      },
+      "shapeDeltas": {
+        "rebound": 2,
+        "big-finale": 6,
+        "u-shaped": 1,
+        "rollercoaster": -3,
+        "consistent": 3,
+        "bad-finale": 2,
+        "front-loaded": -2,
+        "slow-burn": -3,
+        "declining": -2,
+        "saved-best-for-last": -3,
+        "shape-drift": 1,
+        "rising": -7
+      },
+      "added": [
+        {
+          "seriesId": "tt0050057",
+          "title": "The Ruff & Reddy Show",
+          "season": 2,
+          "seasonYear": 1958
+        },
+        {
+          "seriesId": "tt0085075",
+          "title": "Reading Rainbow",
+          "season": 4,
+          "seasonYear": 1986
+        },
+        {
+          "seriesId": "tt34389151",
+          "title": "Felix & Klara",
+          "season": 1,
+          "seasonYear": 2025
+        },
+        {
+          "seriesId": "tt38642046",
+          "title": "Next Level Baker",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39494650",
+          "title": "Miracles of the ER",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39029588",
+          "title": "Gunshot",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39444596",
+          "title": "The December Breeze",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt29007226",
+          "title": "The First Order",
+          "season": 1,
+          "seasonYear": 2023
+        },
+        {
+          "seriesId": "tt38935883",
+          "title": "NFL Hometown Eats",
+          "season": 1,
+          "seasonYear": 2026
+        }
+      ],
+      "removed": [
+        {
+          "seriesId": "tt0096617",
+          "title": "Island Son",
+          "season": 1,
+          "seasonYear": 1989
+        }
+      ],
+      "ratingSwings": [
+        {
+          "seriesId": "tt38734657",
+          "title": "River of No Return",
+          "season": 1,
+          "from": 6.48,
+          "to": 8.59,
+          "delta": 2.11
+        },
+        {
+          "seriesId": "tt13470984",
+          "title": "10K Steps",
+          "season": 3,
+          "from": 8.11,
+          "to": 7.4,
+          "delta": -0.71
+        },
+        {
+          "seriesId": "tt36353565",
+          "title": "Pop the Balloon Live",
+          "season": 1,
+          "from": 6.1,
+          "to": 5.44,
+          "delta": -0.66
+        },
+        {
+          "seriesId": "tt51407561",
+          "title": "I nissernes tjeneste",
+          "season": 1,
+          "from": 7.57,
+          "to": 6.94,
+          "delta": -0.63
+        },
+        {
+          "seriesId": "tt2177313",
+          "title": "Undercover Boss Canada",
+          "season": 1,
+          "from": 7.03,
+          "to": 6.56,
+          "delta": -0.47
+        },
+        {
+          "seriesId": "tt35933285",
+          "title": "O Saathi Re",
+          "season": 1,
+          "from": 5.95,
+          "to": 6.38,
+          "delta": 0.43
+        },
+        {
+          "seriesId": "tt50986623",
+          "title": "Octopus",
+          "season": 1,
+          "from": 7.18,
+          "to": 7.52,
+          "delta": 0.34
+        },
+        {
+          "seriesId": "tt0922037",
+          "title": "La que se avecina",
+          "season": 17,
+          "from": 7.48,
+          "to": 7.2,
+          "delta": -0.28
+        },
+        {
+          "seriesId": "tt49910378",
+          "title": "The Circle",
+          "season": 1,
+          "from": 6.5,
+          "to": 6.77,
+          "delta": 0.27
+        },
+        {
+          "seriesId": "tt39602642",
+          "title": "The Golden Life",
+          "season": 1,
+          "from": 7.84,
+          "to": 7.57,
+          "delta": -0.27
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 15398,
+        "avgRating": 755,
+        "shapes": 127,
+        "seriesRating": 170,
+        "episodeCount": 47,
+        "poster": 6,
+        "overview": 2
+      }
+    },
+    {
       "builtAt": "2026-12-08T18:22:21.369Z",
       "totals": {
         "seasons": 68280,
@@ -6834,218 +7025,6 @@
         "episodeCount": 75,
         "poster": 3,
         "overview": 1
-      }
-    },
-    {
-      "builtAt": "2026-11-10T14:56:23.040Z",
-      "totals": {
-        "seasons": 67815,
-        "delta": 10
-      },
-      "shapeCounts": {
-        "rebound": 9816,
-        "big-finale": 11875,
-        "u-shaped": 2654,
-        "rollercoaster": 13505,
-        "mid-peak": 4392,
-        "consistent": 2541,
-        "bad-finale": 4372,
-        "front-loaded": 3094,
-        "slow-burn": 4002,
-        "declining": 1648,
-        "saved-best-for-last": 1378,
-        "shape-drift": 1392,
-        "rising": 2389
-      },
-      "shapeDeltas": {
-        "rebound": 4,
-        "big-finale": -2,
-        "u-shaped": 2,
-        "rollercoaster": -7,
-        "mid-peak": 2,
-        "consistent": 2,
-        "bad-finale": -1,
-        "front-loaded": 5,
-        "slow-burn": 5,
-        "declining": 6,
-        "shape-drift": -3
-      },
-      "added": [
-        {
-          "seriesId": "tt32575983",
-          "title": "Animatic Battle",
-          "season": 2,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt19848992",
-          "title": "Generation Drag",
-          "season": 1,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt0083410",
-          "title": "The Edison Twins",
-          "season": 2,
-          "seasonYear": 1984
-        },
-        {
-          "seriesId": "tt33246591",
-          "title": "The Assassin",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0372062",
-          "title": "Gary the Rat",
-          "season": 1,
-          "seasonYear": 2003
-        },
-        {
-          "seriesId": "tt26593263",
-          "title": "Face to Face",
-          "season": 1,
-          "seasonYear": 1976
-        },
-        {
-          "seriesId": "tt45086418",
-          "title": "Class Clowns",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt43698625",
-          "title": "Rise of the Rockstar Chef",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0117769",
-          "title": "Style & Substance",
-          "season": 1,
-          "seasonYear": 1998
-        },
-        {
-          "seriesId": "tt8836798",
-          "title": "Local 58",
-          "season": 3,
-          "seasonYear": 2024
-        },
-        {
-          "seriesId": "tt35659504",
-          "title": "The Traitors: Italy",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt47657141",
-          "title": "The Perfect Lie",
-          "season": 1,
-          "seasonYear": 2026
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt41908821",
-          "title": "Chernobyl: Inside the Meltdown",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt32575983",
-          "title": "Animatic Battle",
-          "season": 1,
-          "seasonYear": 2024
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt37762350",
-          "title": "Under Siege",
-          "season": 1,
-          "from": 8.37,
-          "to": 7.04,
-          "delta": -1.33
-        },
-        {
-          "seriesId": "tt39333720",
-          "title": "Ömür Usta",
-          "season": 1,
-          "from": 6.02,
-          "to": 5.32,
-          "delta": -0.7
-        },
-        {
-          "seriesId": "tt49791829",
-          "title": "Kauriburir Mandir",
-          "season": 1,
-          "from": 5,
-          "to": 5.68,
-          "delta": 0.68
-        },
-        {
-          "seriesId": "tt47616772",
-          "title": "Yal",
-          "season": 1,
-          "from": 7.42,
-          "to": 6.76,
-          "delta": -0.66
-        },
-        {
-          "seriesId": "tt14014086",
-          "title": "Chrysalis",
-          "season": 3,
-          "from": 6.46,
-          "to": 5.8,
-          "delta": -0.66
-        },
-        {
-          "seriesId": "tt36303747",
-          "title": "King of Drag",
-          "season": 2,
-          "from": 8.6,
-          "to": 7.94,
-          "delta": -0.66
-        },
-        {
-          "seriesId": "tt3358452",
-          "title": "Oneechan ga Kita",
-          "season": 1,
-          "from": 5.53,
-          "to": 6.15,
-          "delta": 0.62
-        },
-        {
-          "seriesId": "tt6462806",
-          "title": "Bride of Istanbul",
-          "season": 3,
-          "from": 8.2,
-          "to": 7.62,
-          "delta": -0.58
-        },
-        {
-          "seriesId": "tt15663868",
-          "title": "Your Life Is a Joke",
-          "season": 1,
-          "from": 7.4,
-          "to": 6.87,
-          "delta": -0.53
-        },
-        {
-          "seriesId": "tt39372772",
-          "title": "Rehab",
-          "season": 1,
-          "from": 7.5,
-          "to": 6.97,
-          "delta": -0.53
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 21161,
-        "avgRating": 1308,
-        "shapes": 214,
-        "episodeCount": 113,
-        "seriesRating": 238
       }
     }
   ]
