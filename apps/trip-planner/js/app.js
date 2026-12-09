@@ -7566,6 +7566,8 @@
         if (!flightUntimed && d && (d.distQ || d.distCity)) unordered.push((d.distLabel || '').trim());
       }
     }
+    // and no ground leg joins two flights it cannot order either
+    if (flightUntimed) for (const st of stops) if (st.flight) st.isolated = true;
     const route = dayRoute(flightUntimed ? null : anchor, stops);
     return { anchor, rows, stops, legs: route.legs, path: route.path, flightUntimed, unordered };
   }

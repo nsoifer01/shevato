@@ -6650,9 +6650,13 @@ const TripLogic = (() => {
   //   - two flights that overlap in time (the later one leaves before the
   //     earlier one lands: alternatives both left live) cannot both be flown,
   //     so no ground leg joins them;
-  //   - the way back (`implied`) to a hotel checked into BEFORE a later flight
-  //     is not measured: the day flew away from it, and a ground leg back
-  //     would cross that flight.
+  //   - after a flight, the way back (`implied`) is measured only when the
+  //     bed's nearest airport of the day is the one the current segment
+  //     started at; otherwise the day flew away from it (a hotel checked into
+  //     before a later flight, or a bed booked on the far side) and a ground
+  //     leg back would cross a flight;
+  //   - a flight marked `isolated` (the caller's: a day whose flights cannot
+  //     be ordered) is reached by no ground leg.
   function dayRoute(anchor, stops) {
     const list = Array.isArray(stops) ? stops.filter(Boolean) : [];
     // When the hotel or any same-day flight LATER than the check-in has an
@@ -6687,7 +6691,12 @@ const TripLogic = (() => {
     const path = [];
     let seg = 0;
     let lastFlight = null;
-    const checkedIn = [];
+    let segStart = null;
+    const airports = [];
+    for (const st of ordered) {
+      if (!st.flight) continue;
+      for (const a of [distancePoint(st.dep), st.lands ? null : distancePoint(st.arr)]) if (a) airports.push(a);
+    }
     let prev = distancePoint(anchor);
     if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, anchor: true });
     const measure = (here, id, extra) => {
@@ -6722,6 +6731,7 @@ const TripLogic = (() => {
         const arr = distancePoint(stop.arr);
         // overlapping flights: no ground connection between them
         if (lastFlight && isClock(lastFlight.arrTime) && isClock(stop.depTime) && stop.depTime < lastFlight.arrTime) prev = null;
+        if (stop.isolated) prev = null;
         lastFlight = stop;
         if (dep) {
           const leg = measure(dep, stop.id, { toAirport: true });
@@ -6734,13 +6744,17 @@ const TripLogic = (() => {
         // never a ground leg across a flight: the next segment starts at the
         // arrival airport, or nowhere when it is unknown or lands another day
         prev = stop.lands ? null : arr;
+        segStart = prev;
         if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, airport: true });
         continue;
       }
       const here = distancePoint(stop);
       if (!here) continue;
-      if (stop.implied && checkedIn.some(c => c.seg < seg && sameSpot(c.point, here))) continue;
-      if (stop.checkin) checkedIn.push({ point: here, seg });
+      if (stop.implied && seg > 0) {
+        if (!segStart) continue;
+        const nearest = airports.reduce((b, a) => (!b || distKm(a, here) < distKm(b, here) ? a : b), null);
+        if (!nearest || !sameSpot(nearest, segStart)) continue;
+      }
       const leg = measure(here, stop.id, {});
       path.push({ kind: 'pin', point: here, leg, seg, implied: stop.implied === true });
       prev = here;

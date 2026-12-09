@@ -348,6 +348,26 @@ test('dayRoute: with no arrival airport known, a check-in still never pulls a gr
   assert.deepEqual(legPairs(two), [['Tokyo Hotel', 'Tokyo (HND)', 0]], 'no Seoul-to-Jeju ground leg out and back');
 });
 
+test('dayRoute: the way back after a flight only to a bed on the side the day ended on (review)', () => {
+  // a Kyoto stay still covering tonight, no Bangkok check-in: no 4,000 km way back
+  const r = L.dayRoute(KYOTO_HOTEL, [fl(0, KIX, BKK, { depTime: '11:00', arrTime: '15:30' }), { ...KYOTO_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(legPairs(r), [['Cross Hotel Kyoto', 'Osaka (KIX)', 0]]);
+  // a same-day round trip by air still comes home
+  const HND = pt('Tokyo (HND)', 35.5497, 139.7870);
+  const ITM = pt('Osaka (ITM)', 34.7855, 135.4382);
+  const TOKYO_HOTEL = pt('Tokyo Hotel', 35.6580, 139.7016);
+  const rt = L.dayRoute(TOKYO_HOTEL, [fl(0, HND, ITM, { depTime: '07:00', arrTime: '08:15' }), fl(1, ITM, HND, { depTime: '19:00', arrTime: '20:15' }), { ...TOKYO_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(legPairs(rt), [['Tokyo Hotel', 'Tokyo (HND)', 0], ['Tokyo (HND)', 'Tokyo Hotel', 2]]);
+});
+
+test('dayRoute: an isolated flight (one the caller cannot order) is reached by no ground leg (review)', () => {
+  const NRT = pt('Tokyo (NRT)', 35.7720, 140.3929);
+  const ITM = pt('Osaka (ITM)', 34.7855, 135.4382);
+  const HND = pt('Tokyo (HND)', 35.5497, 139.7870);
+  const r = L.dayRoute(null, [fl(0, NRT, BKK, { depTime: '18:00', arrTime: '23:00', isolated: true }), fl(1, ITM, HND, { isolated: true })]);
+  assert.deepEqual(legPairs(r), [], 'no Bangkok-to-Itami leg');
+});
+
 test('dayRoute: two overlapping flights (alternatives both left live) are never joined by a ground leg (review)', () => {
   const ITM = pt('Osaka (ITM)', 34.7855, 135.4382);
   const r = L.dayRoute(KYOTO_HOTEL, [

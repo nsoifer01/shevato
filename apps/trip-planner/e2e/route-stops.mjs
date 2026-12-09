@@ -151,6 +151,8 @@ function flightsFixture() {
       item({ type: 'stay', title: 'Lisbon Flat', location: 'Lisbon', startDate: F7, endDate: iso(88), status: 'booked', place: place('PID_FLAT', F.FLAT, 'Lisbon') }),
       // F8: a flight with no time: nothing on the day can be ordered around it
       item({ type: 'flight', title: 'Lisbon (LIS) to Porto (OPO)', startDate: F8, status: 'booked' }),
+      // a timed flight beside it must not be chained to it by a ground leg
+      item({ type: 'flight', title: 'Porto (OPO) to Madrid (MAD)', startDate: F8, startTime: '20:00', endTime: '21:15', status: 'booked' }),
       // F9: two overlapping flights left live as alternatives: no ground leg joins them
       item({ type: 'flight', title: 'Lisbon (LIS) to Paris (CDG)', startDate: F9, startTime: '10:00', endTime: '13:00', status: 'booked' }),
       item({ type: 'flight', title: 'Lisbon (LIS) to Paris (ORY)', startDate: F9, startTime: '10:30', endTime: '13:30', status: 'booked' }),
@@ -531,7 +533,8 @@ export async function run({ base, cdpPort }) {
       // F8: a flight with no time: no ground leg at all, and the strip says why
       const f8 = await readDay(s, F8);
       await t(`${L} a flight with no time: no ground leg, and it says so`,
-        f8 && f8.chips.length === 0 && f8.gm.length === 0 && /✈ LIS → OPO/.test(f8.tot) && /Set the flight time to see the ground route/.test(f8.tot),
+        f8 && f8.chips.length === 0 && f8.gm.length === 0 && /✈ LIS → OPO/.test(f8.tot) && /✈ OPO → MAD/.test(f8.tot)
+          && !/mi\b/.test(f8.tot) && /Set the flight time to see the ground route/.test(f8.tot),
         JSON.stringify(f8), s);
       const f9 = await readDay(s, F9);
       await t(`${L} overlapping alternative flights: no ground leg between them`,

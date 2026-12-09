@@ -148,9 +148,12 @@ trip instead, and the owner rejected that. The model now:
   every check-in after the LAST flight, and the review found an
   "Osaka (KIX) -> Seoul hotel 821 km" leg. On the card the check-in row still
   sits where it sorts; its chip is the leg from the arrival airport.
-- The way back is not measured to a hotel checked into before a later flight
-  that day: the day flew away from it, so a ground leg back would cross that
-  flight.
+- After a flight, the way back is measured only when the bed's nearest
+  airport of the day is the one the current segment started at. Otherwise
+  the day flew away from it (a hotel checked into before a later flight, or
+  a bed booked on the far side, such as a Kyoto stay still covering a
+  Bangkok night) and a ground leg back would cross a flight. A same-day
+  round trip by air (HND to ITM and back) still comes home.
 - `routeAnchor` is `dayAnchor` except for one case: with no bed last night,
   an arrival that happens today on a day a flight also leaves is not the
   anchor. That covers the flight's own arrival and a train or bus that lands
@@ -167,8 +170,9 @@ trip instead, and the owner rejected that. The model now:
 - ORDER needs times. A row with no time is listed in "No time set" after
   every timed row, so its card position says nothing about which side of a
   flight it is on. An untimed flight leaves the day's ground travel
-  unordered: nothing is measured and the strip says "Set the flight time to
-  see the ground route". On a day with a timed flight, an untimed stop is left
+  unordered: nothing is measured, not even between two flights (each is
+  `isolated`), and the strip says "Set the flight time to see the ground
+  route". On a day with a timed flight, an untimed stop is left
   off the route and named ("No time set: X not on the route"). The review
   found an untimed flight drawing "Kyoto hotel -> Bangkok dinner 4,245 km".
 - Two flights that overlap in time (the later leaves before the earlier
