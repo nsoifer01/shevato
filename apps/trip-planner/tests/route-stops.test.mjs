@@ -335,6 +335,17 @@ test('dayRoute: with no arrival airport known, a check-in still never pulls a gr
   assert.deepEqual(legPairs(r), [['Cross Hotel Kyoto', 'Kiyomizu-dera', 0], ['Kiyomizu-dera', 'Osaka (KIX)', 0]]);
   const none = L.dayRoute(KYOTO_HOTEL, [{ ...TEMPLE, id: 0 }, { ...BKK_HOTEL, id: 1, checkin: true }, fl(2, null, null), { ...BKK_HOTEL, id: 'return', implied: true }]);
   assert.deepEqual(legPairs(none), [['Cross Hotel Kyoto', 'Kiyomizu-dera', 0]]);
+  // a known earlier arrival must not win over a LATER flight whose arrival is unknown
+  const HND = pt('Tokyo (HND)', 35.5497, 139.7870);
+  const GMP = pt('Seoul (GMP)', 37.5583, 126.7910);
+  const JEJU = pt('Jeju Hotel', 33.4996, 126.5312);
+  const two = L.dayRoute(pt('Tokyo Hotel', 35.6580, 139.7016), [
+    fl(0, HND, GMP, { depTime: '08:00', arrTime: '10:30' }),
+    { ...JEJU, id: 1, checkin: true },
+    fl(2, GMP, null, { depTime: '18:00', arrTime: '19:10' }),
+    { ...JEJU, id: 'return', implied: true },
+  ]);
+  assert.deepEqual(legPairs(two), [['Tokyo Hotel', 'Tokyo (HND)', 0]], 'no Seoul-to-Jeju ground leg out and back');
 });
 
 test('dayRoute: two overlapping flights (alternatives both left live) are never joined by a ground leg (review)', () => {

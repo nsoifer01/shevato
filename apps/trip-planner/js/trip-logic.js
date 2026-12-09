@@ -6644,8 +6644,9 @@ const TripLogic = (() => {
   //     sit before a flight it really follows. It is taken after the same-day
   //     flight whose arrival airport is nearest the hotel, when that flight
   //     comes later on the card (never moved earlier), so a hotel at the
-  //     destination is never a ground leg from the departure side; with no
-  //     arrival airport known, after the day's last same-day flight;
+  //     destination is never a ground leg from the departure side; when the
+  //     hotel or a later flight's arrival airport is unknown, after the day's
+  //     last same-day flight;
   //   - two flights that overlap in time (the later one leaves before the
   //     earlier one lands: alternatives both left live) cannot both be flown,
   //     so no ground leg joins them;
@@ -6654,28 +6655,29 @@ const TripLogic = (() => {
   //     would cross that flight.
   function dayRoute(anchor, stops) {
     const list = Array.isArray(stops) ? stops.filter(Boolean) : [];
-    // With no arrival airport to compare against (an unknown code, or the
-    // airports table not loaded yet) a check-in goes after the LAST same-day
-    // flight: a ground leg must never cross a flight just because its airport
-    // is unknown.
+    // When the hotel or any same-day flight LATER than the check-in has an
+    // unknown arrival airport (an unknown code, or the airports table not
+    // loaded yet), the hotel could be at that destination, so the check-in
+    // goes after the LAST same-day flight: a ground leg must never cross a
+    // flight just because its airport is unknown.
     let lastSameDay = -1;
     list.forEach((f, j) => { if (f.flight && !f.lands) lastSameDay = j; });
-    const target = st => {
+    const target = (st, i) => {
       if (!st.checkin) return -1;
       const p = distancePoint(st);
+      const unknownLater = list.some((f, j) => j > i && f.flight && !f.lands && !distancePoint(f.arr));
+      if (!p || unknownLater) return lastSameDay;
       let best = -1, bestKm = Infinity;
-      if (p) {
-        list.forEach((f, j) => {
-          const a = f.flight && !f.lands && distancePoint(f.arr);
-          if (a && distKm(a, p) < bestKm) { best = j; bestKm = distKm(a, p); }
-        });
-      }
-      return best >= 0 ? best : lastSameDay;
+      list.forEach((f, j) => {
+        const a = f.flight && !f.lands && distancePoint(f.arr);
+        if (a && distKm(a, p) < bestKm) { best = j; bestKm = distKm(a, p); }
+      });
+      return best;
     };
     const ordered = [];
     const held = new Map();
     list.forEach((st, i) => {
-      const t = target(st);
+      const t = target(st, i);
       if (t > i) { held.set(t, [...(held.get(t) || []), st]); return; }
       ordered.push(st);
       if (held.has(i)) ordered.push(...held.get(i));
