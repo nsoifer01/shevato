@@ -7306,7 +7306,10 @@
     return ` data-dist-label="${esc(displayTitle(it))}" data-flight="1"`
       + ` data-flight-dep="${esc(ends ? ends.dep.iata : '')}" data-flight-dep-label="${esc(ends ? ends.dep.label : '')}"`
       + ` data-flight-arr="${esc(ends ? ends.arr.iata : '')}" data-flight-arr-label="${esc(ends ? ends.arr.label : '')}"`
-      + ` data-flight-lands="${esc(lands)}"`;
+      + ` data-flight-lands="${esc(lands)}"`
+      // times, so two flights that overlap (alternatives both left live) are
+      // never joined by a ground leg; a landing time only on a same-day flight
+      + ` data-flight-dep-time="${esc(it.startTime || '')}" data-flight-arr-time="${esc(lands ? '' : (it.endTime || ''))}"`;
   }
 
   function itemDistAttrs(it) {
@@ -7520,6 +7523,7 @@
       const d = row.dataset;
       if (d.flight) {
         return { id: i, flight: true, title: d.distLabel || '', lands: d.flightLands || '',
+          depTime: d.flightDepTime || '', arrTime: d.flightArrTime || '',
           depCode: d.flightDep || '', arrCode: d.flightArr || '',
           depLabel: d.flightDepLabel || '', arrLabel: d.flightArrLabel || '',
           dep: airport(d.flightDep, d.flightDepLabel), arr: airport(d.flightArr, d.flightArrLabel) };

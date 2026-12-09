@@ -297,6 +297,58 @@ test('dayRoute: a check-in that sorts before the flight is taken after it', () =
   assert.deepEqual(legPairs(r), [['Cross Hotel Kyoto', 'Osaka (KIX)', 0], ['Bangkok (BKK)', 'Sotetsu Grand Fresa Bangkok', 1]]);
 });
 
+test('dayRoute: a check-in between two same-day flights stays between them (review)', () => {
+  const HND = pt('Tokyo (HND)', 35.5497, 139.7870);
+  const GMP = pt('Seoul (GMP)', 37.5583, 126.7910);
+  const SEOUL_HOTEL = pt('Seoul Hotel', 37.5665, 126.9780);
+  const ICN = pt('Seoul (ICN)', 37.4691, 126.4510);
+  const r = L.dayRoute(pt('Tokyo Hotel', 35.6580, 139.7016), [
+    fl(0, HND, GMP, { depTime: '08:00', arrTime: '10:30' }),
+    { ...SEOUL_HOTEL, id: 1, checkin: true },
+    fl(2, ICN, KIX, { depTime: '18:00', arrTime: '20:00' }),
+    { ...SEOUL_HOTEL, id: 'return', implied: true },
+  ]);
+  assert.deepEqual(legPairs(r), [
+    ['Tokyo Hotel', 'Tokyo (HND)', 0], ['Seoul (GMP)', 'Seoul Hotel', 1], ['Seoul Hotel', 'Seoul (ICN)', 1],
+  ], 'no Osaka-to-Seoul ground leg, and no way back across the second flight');
+  // the other way round: a Taipei check-in sorted (at its assumed 15:00)
+  // between a morning and a 16:00 flight belongs after the second one
+  const TPE = pt('Taipei (TPE)', 25.0777, 121.2330);
+  const TPH = pt('Taipei Hotel', 25.0330, 121.5654);
+  const r2 = L.dayRoute(pt('Tokyo Hotel', 35.6580, 139.7016), [
+    fl(0, HND, GMP, { depTime: '08:00', arrTime: '10:30' }),
+    { ...TPH, id: 1, checkin: true },
+    fl(2, ICN, TPE, { depTime: '16:00', arrTime: '18:00' }),
+    { ...TPH, id: 'return', implied: true },
+  ]);
+  assert.deepEqual(legPairs(r2), [['Tokyo Hotel', 'Tokyo (HND)', 0], ['Seoul (GMP)', 'Seoul (ICN)', 1], ['Taipei (TPE)', 'Taipei Hotel', 2]]);
+});
+
+test('dayRoute: two overlapping flights (alternatives both left live) are never joined by a ground leg (review)', () => {
+  const ITM = pt('Osaka (ITM)', 34.7855, 135.4382);
+  const r = L.dayRoute(KYOTO_HOTEL, [
+    fl(0, KIX, BKK, { depTime: '11:00', arrTime: '15:30' }),
+    fl(1, ITM, BKK, { depTime: '11:30', arrTime: '16:00' }),
+    { ...BKK_HOTEL, id: 2 },
+  ]);
+  assert.deepEqual(legPairs(r), [['Cross Hotel Kyoto', 'Osaka (KIX)', 0], ['Bangkok (BKK)', 'Sotetsu Grand Fresa Bangkok', 2]],
+    'no Bangkok-to-Itami leg');
+  // a real connection, later the same day, is still ground travel
+  const LHR = pt('London (LHR)', 51.4700, -0.4543);
+  const LGW = pt('London (LGW)', 51.1537, -0.1821);
+  const ok = L.dayRoute(BKK_HOTEL, [fl(0, BKK, LHR, { depTime: '01:00', arrTime: '07:00' }), fl(1, LGW, KIX, { depTime: '12:00', arrTime: '23:00' })]);
+  assert.deepEqual(legPairs(ok).map(p => p.slice(0, 2)), [['Sotetsu Grand Fresa Bangkok', 'Bangkok (BKK)'], ['London (LHR)', 'London (LGW)']]);
+});
+
+test('proposalOrigin: a suggestion timed before a late flight takes off is measured from where the day started (review)', () => {
+  const C = stay('C', 'Sotetsu Grand Fresa Bangkok', 'Bangkok', '2027-03-06', '2027-03-09');
+  const late = { id: 'f', type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: '2027-03-06', startTime: '18:00', endTime: '22:30', status: 'booked' };
+  const items = [A, B, C, late];
+  assert.equal(L.proposalOrigin(items, '2027-03-06', '09:00').item.id, 'B', 'still at the Kyoto-side hotel');
+  assert.equal(L.proposalOrigin(items, '2027-03-06', '19:00').iata, 'BKK', 'in the air: where it lands');
+  assert.equal(L.proposalOrigin(items, '2027-03-06', '').iata, 'BKK', 'untimed: unchanged');
+});
+
 test('dayDistanceChain is still the ground legs alone, for every existing caller', () => {
   const stops = [{ ...TEMPLE, id: 0 }, fl(1, KIX, BKK), { ...BKK_HOTEL, id: 2 }];
   assert.deepEqual(L.dayDistanceChain(KYOTO_HOTEL, stops), L.dayRoute(KYOTO_HOTEL, stops).legs);

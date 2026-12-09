@@ -119,7 +119,7 @@ const F = { INN: { lat: 35.0060, lon: 135.7690 }, TEMPLE: { lat: 34.9949, lon: 1
   ROOF: { lat: 13.7240, lon: 100.5170 }, MARKET: { lat: 13.7450, lon: 100.5340 }, SHIBUYA: { lat: 35.6580, lon: 139.7016 },
   TAIPEI: { lat: 25.0330, lon: 121.5654 }, HARBOUR: { lat: 25.1000, lon: 121.4500 }, FLAT: { lat: 38.7110, lon: -9.1390 },
   PORTO: { lat: 41.1496, lon: -8.6110 } };
-const F1 = iso(80), F3 = iso(82), F4 = iso(83), F5 = iso(84), F6 = iso(85), F7 = iso(86), F8 = iso(87);
+const F1 = iso(80), F3 = iso(82), F4 = iso(83), F5 = iso(84), F6 = iso(85), F7 = iso(86), F8 = iso(87), F9 = iso(89);
 function flightsFixture() {
   freshIds();
   return trip({
@@ -151,6 +151,9 @@ function flightsFixture() {
       item({ type: 'stay', title: 'Lisbon Flat', location: 'Lisbon', startDate: F7, endDate: iso(88), status: 'booked', place: place('PID_FLAT', F.FLAT, 'Lisbon') }),
       // F8: a flight with no time: nothing on the day can be ordered around it
       item({ type: 'flight', title: 'Lisbon (LIS) to Porto (OPO)', startDate: F8, status: 'booked' }),
+      // F9: two overlapping flights left live as alternatives: no ground leg joins them
+      item({ type: 'flight', title: 'Lisbon (LIS) to Paris (CDG)', startDate: F9, startTime: '10:00', endTime: '13:00', status: 'booked' }),
+      item({ type: 'flight', title: 'Lisbon (LIS) to Paris (ORY)', startDate: F9, startTime: '10:30', endTime: '13:30', status: 'booked' }),
       item({ type: 'activity', title: 'Porto Cafe', location: 'Porto', startDate: F8, startTime: '19:00', mapsQuery: 'Porto Cafe', place: place('PID_PCF', F.PORTO, 'Porto') }),
     ],
   });
@@ -530,6 +533,10 @@ export async function run({ base, cdpPort }) {
       await t(`${L} a flight with no time: no ground leg, and it says so`,
         f8 && f8.chips.length === 0 && f8.gm.length === 0 && /✈ LIS → OPO/.test(f8.tot) && /Set the flight time to see the ground route/.test(f8.tot),
         JSON.stringify(f8), s);
+      const f9 = await readDay(s, F9);
+      await t(`${L} overlapping alternative flights: no ground leg between them`,
+        f9 && f9.chips.length === 0 && f9.gm.length === 0 && /✈ LIS → CDG/.test(f9.tot) && /✈ LIS → ORY/.test(f9.tot) && !/mi\b/.test(f9.tot),
+        JSON.stringify(f9), s);
       // F4: the morning after an overnight flight still opens at the airport it landed at
       const f4 = await readDay(s, F4);
       await t(`${L} the day an overnight flight lands opens at its arrival airport`,

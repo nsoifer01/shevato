@@ -6640,23 +6640,43 @@ const TripLogic = (() => {
   //   - a leg between two identical points (both ends fell back to the same
   //     city centroid, or to the same cached venue) is dropped, because
   //     "0.0 km" is a fake fact, not a distance;
-  //   - a check-in sorts at an ASSUMED 15:00, so on a day with a flight it can
-  //     land before a flight it really follows; check-ins are taken after the
-  //     day's last same-day flight, so a hotel at the destination is never a
-  //     ground leg from the departure side.
+  //   - a check-in sorts at an ASSUMED 15:00, so on a day with flights it can
+  //     sit before a flight it really follows. It is taken after the same-day
+  //     flight whose arrival airport is nearest the hotel, when that flight
+  //     comes later on the card (never moved earlier), so a hotel at the
+  //     destination is never a ground leg from the departure side;
+  //   - two flights that overlap in time (the later one leaves before the
+  //     earlier one lands: alternatives both left live) cannot both be flown,
+  //     so no ground leg joins them;
+  //   - the way back (`implied`) to a hotel checked into BEFORE a later flight
+  //     is not measured: the day flew away from it, and a ground leg back
+  //     would cross that flight.
   function dayRoute(anchor, stops) {
     const list = Array.isArray(stops) ? stops.filter(Boolean) : [];
-    let lastFlight = -1;
-    list.forEach((st, i) => { if (st.flight && !st.lands) lastFlight = i; });
-    const ordered = lastFlight < 0 ? list : [
-      ...list.slice(0, lastFlight).filter(st => !st.checkin),
-      list[lastFlight],
-      ...list.slice(0, lastFlight).filter(st => st.checkin),
-      ...list.slice(lastFlight + 1),
-    ];
+    const target = st => {
+      const p = st.checkin && distancePoint(st);
+      if (!p) return -1;
+      let best = -1, bestKm = Infinity;
+      list.forEach((f, j) => {
+        const a = f.flight && !f.lands && distancePoint(f.arr);
+        if (a && distKm(a, p) < bestKm) { best = j; bestKm = distKm(a, p); }
+      });
+      return best;
+    };
+    const ordered = [];
+    const held = new Map();
+    list.forEach((st, i) => {
+      const t = target(st);
+      if (t > i) { held.set(t, [...(held.get(t) || []), st]); return; }
+      ordered.push(st);
+      if (held.has(i)) ordered.push(...held.get(i));
+    });
+    const isClock = t => /^\d{2}:\d{2}$/.test(String(t || ''));
     const legs = [];
     const path = [];
     let seg = 0;
+    let lastFlight = null;
+    const checkedIn = [];
     let prev = distancePoint(anchor);
     if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, anchor: true });
     const measure = (here, id, extra) => {
@@ -6689,6 +6709,9 @@ const TripLogic = (() => {
       if (stop.flight) {
         const dep = distancePoint(stop.dep);
         const arr = distancePoint(stop.arr);
+        // overlapping flights: no ground connection between them
+        if (lastFlight && isClock(lastFlight.arrTime) && isClock(stop.depTime) && stop.depTime < lastFlight.arrTime) prev = null;
+        lastFlight = stop;
         if (dep) {
           const leg = measure(dep, stop.id, { toAirport: true });
           path.push({ kind: 'pin', point: dep, leg, seg, airport: true });
@@ -6705,6 +6728,8 @@ const TripLogic = (() => {
       }
       const here = distancePoint(stop);
       if (!here) continue;
+      if (stop.implied && checkedIn.some(c => c.seg < seg && sameSpot(c.point, here))) continue;
+      if (stop.checkin) checkedIn.push({ point: here, seg });
       const leg = measure(here, stop.id, {});
       path.push({ kind: 'pin', point: here, leg, seg, implied: stop.implied === true });
       prev = here;
@@ -6747,12 +6772,11 @@ const TripLogic = (() => {
   //      a place: you end up where it LANDS, which is the same spec an arrival
   //      anchor produces, so the airports table can pin it exactly);
   //   2. failing that, the day's own anchor: on a day a FLIGHT lands, where it
-  //      lands, as before the day route learned to start at last night's bed
-  //      (an untimed Bangkok suggestion measured from the Kyoto hotel left
-  //      that morning read ~2,600 mi). A suggestion timed BEFORE a late flight
-  //      is still measured from the arrival, a known coarse answer kept from
-  //      master; otherwise dayAnchor (last night's bed, else the arrival,
-  //      else the morning stay or city).
+  //      lands (an untimed Bangkok suggestion measured from the Kyoto hotel
+  //      left that morning read ~2,600 mi), unless the suggestion is timed
+  //      BEFORE the flight takes off, when the traveller is still where the
+  //      day started; otherwise dayAnchor (last night's bed, else the
+  //      arrival, else the morning stay or city).
   // Stays are skipped in (1) because (2) already answers with the hotel, and a
   // check-out row would otherwise claim the morning. null when nothing names an
   // origin at all, which renders as no chip rather than a guess. The shape
@@ -6803,8 +6827,10 @@ const TripLogic = (() => {
       }
     }
     const landing = dayArrival(list, date);
-    const anchor = landing && landing.item.type === 'flight'
-      ? { source: 'arrival', item: landing.item, label: landing.label, city: landing.city, iata: landing.iata }
+    const fl = landing && landing.item.type === 'flight' ? landing.item : null;
+    const beforeTakeoff = fl && at && fl.startDate === date && isClockTime(fl.startTime) && at < String(fl.startTime);
+    const anchor = fl && !beforeTakeoff
+      ? { source: 'arrival', item: fl, label: landing.label, city: landing.city, iata: landing.iata }
       : dayAnchor(list, date, isResolved);
     // Same rule for a leg the scan above could not order (it carries an arrival
     // time but no departure time, so dayAnchor sees it and the loop does not).

@@ -132,20 +132,31 @@ trip instead, and the owner rejected that. The model now:
   ever measures between two airports a flight connects.
 - A check-in sorts at an ASSUMED 15:00 (`ASSUMED_CHECKIN_TIME`), so before
   any flight departing later than that (e2e block F: a 16:00 flight into
-  Bangkok lists the Bangkok check-in above it). `dayRoute` takes check-ins
-  after the day's last same-day flight, so a destination hotel is never a
-  ground leg from the departure side. On the card the check-in row still
+  Bangkok lists the Bangkok check-in above it), and can fall between two
+  flights. `dayRoute` places each check-in after the same-day flight whose
+  arrival airport is nearest the hotel (coordinates the app already holds),
+  when that flight is later on the card; it never moves one earlier. So a
+  destination hotel is never a ground leg from the departure side, and a
+  check-in genuinely between two flights stays there. The first version took
+  every check-in after the LAST flight, and the review found an
+  "Osaka (KIX) -> Seoul hotel 821 km" leg. On the card the check-in row still
   sits where it sorts; its chip is the leg from the arrival airport.
+- The way back is not measured to a hotel checked into before a later flight
+  that day: the day flew away from it, so a ground leg back would cross that
+  flight.
 - `routeAnchor` is `dayAnchor` except for one case: with no bed last night,
   an arrival that happens today on a day a flight also leaves is not the
   anchor. That covers the flight's own arrival and a train or bus that lands
   after it (`dayArrival` picks the LAST landing; the review found
   "Otaru -> Tokyo (HND) 856 km" on a fly-then-train first day).
 - The assistant (`proposalOrigin`) asks a different question: where the
-  traveller is at a suggestion's hour. On a day a flight lands it still
-  answers with where it lands until check-in, as before this PR. Taking the
-  route's new start there measured an untimed Bangkok suggestion ~2,600 mi
-  from the Kyoto hotel.
+  traveller is at a suggestion's hour. On a day a flight lands it answers
+  with where it lands until check-in, as before this PR, except for a
+  suggestion timed before the flight takes off, which is measured from where
+  the day started (last night's bed). Taking the route's new start for every
+  hour measured an untimed Bangkok suggestion ~2,600 mi from the Kyoto hotel;
+  taking the arrival for every hour measured a 09:00 Kyoto suggestion from
+  Bangkok on a day with an 18:00 flight.
 - ORDER needs times. A row with no time is listed in "No time set" after
   every timed row, so its card position says nothing about which side of a
   flight it is on. An untimed flight leaves the day's ground travel
@@ -153,10 +164,13 @@ trip instead, and the owner rejected that. The model now:
   see the ground route". On a day with a timed flight, an untimed stop is left
   off the route and named ("No time set: X not on the route"). The review
   found an untimed flight drawing "Kyoto hotel -> Bangkok dinner 4,245 km".
-- Not handled, because the data contradicts itself: a check-in between two
-  same-day flights is taken after the last one; two same-day flights both
-  left live as alternatives chain the second from the first one's arrival.
-  Cancel the one not taken.
+- Two flights that overlap in time (the later leaves before the earlier
+  lands: alternatives both left live, e.g. KIX->BKK and ITM->BKK) cannot
+  both be flown, so no ground leg joins them; the review found a
+  "Bangkok -> Itami ~4,000 km" leg. Each flight row stamps its times
+  (`data-flight-dep-time`, `data-flight-arr-time`, the latter only for a
+  same-day landing) for this. A later, non-overlapping connection between
+  two airports (LHR to LGW) is still ground travel.
 - Surfaces: the flight row's chip reads `~50 mi to KIX`; the strip sums ground
   legs only and adds `✈ KIX → BKK`; one Google Maps link per ground segment
   (each picks its own walking/driving mode); the Day route list shows an
@@ -182,13 +196,15 @@ trip instead, and the owner rejected that. The model now:
   - notes.
   It covers `dayRoute` for a flight day with ground travel on both sides,
   an unplaced departure or arrival airport, an overnight flight, connections
-  through one airport and through two, and a check-in that sorts before its
-  flight. Expected distances are haversines computed in the test.
+  through one airport and through two, a check-in that sorts before its
+  flight or between two flights, overlapping alternative flights, and the
+  assistant before a late flight. Expected distances are haversines computed in the test.
 - `e2e/route-stops.mjs` block E checks each scenario on every surface, and
   that storage is unchanged. Blocks A and B carry the way back on D2 and D3.
   Block F does the same for flight days (both sides of a flight, an overnight
   flight, two connections across two airports, an unlisted code, a title with
-  no code, and the morning after an overnight flight). Against the previous
+  no code, an untimed flight and an untimed stop, overlapping alternative
+  flights, and the morning after an overnight flight). Against the previous
   head it fails 37 checks, including a "🚕 2,639 mi" Kyoto to Bangkok leg.
 
 ## A `?v=` pin now has to move when its file does (2026-09-16)
