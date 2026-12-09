@@ -1,6 +1,6 @@
 // Trip Planner E2E: THE 344 KM DAY (owner report, 2026-09-06).
 //
-// Jan 27 2027, Ko Phi Phi. PalmCove Hotel Phi Phi Island -> The Mango Garden is
+// Nov 3 2027, Ko Phi Phi. TalaYon Hotel Phi Phi Island -> The Mango Garden is
 // a 258 m walk. The app printed "~344 km" on the row, "🚕 344 km" in the day
 // footer, and plotted the two pins on opposite sides of the Gulf of Thailand -
 // beside a Google Maps link that opened the correct restaurant.
@@ -27,13 +27,13 @@ import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 
 // ---------------------------------------------------------------------------
 // Geography. Real coordinates, because the bug was a number.
-const Palmcove = { lat: 7.7386, lon: 98.7770 };            // the hotel, Tonsai Bay
+const TALAYON = { lat: 7.7386, lon: 98.7770 };            // the hotel, Tonsai Bay
 const MANGO = { lat: 7.7402, lon: 98.7787 };              // 258 m from its door
 const LOH_DALUM = { lat: 7.740278, lon: 98.7703457 };
 const TRAT_ISLET = { lat: 11.823752, lon: 102.446346 };   // Nominatim's "Ko Phi Phi"
 const KO_TAO_MANGO = { lat: 10.0941684, lon: 99.8293127 };// Photon's "The Mango Garden"
 const MANGO_ID = 'ChIJvb7PGeDeUTARJoM-VdbMTRg';
-const HOTEL_ID = 'PID_Palmcove_HOTEL';
+const HOTEL_ID = 'PID_TALAYON_HOTEL';
 const DALUM_ID = 'ChIJ4RXOeeDeUTARjyay8ON3bRY';
 
 const EARTH_KM = 6371;
@@ -46,19 +46,19 @@ function km(a, b) {
 const AREA_MAX_KM = 150;
 
 const VENUES = {
-  'PalmCove Hotel Phi Phi Island': { ...Palmcove, rating: 4.1, count: 2100, pid: HOTEL_ID, kind: 'hotel' },
+  'TalaYon Hotel Phi Phi Island': { ...TALAYON, rating: 4.1, count: 2100, pid: HOTEL_ID, kind: 'hotel' },
   // the hotel's REAL name on Maps, which is what block E corrects the stay to
-  'Chao Koh Phi Phi Hotel & Resort': { ...Palmcove, rating: 4.1, count: 2100, pid: HOTEL_ID, kind: 'hotel' },
+  'Chao Koh Phi Phi Hotel & Resort': { ...TALAYON, rating: 4.1, count: 2100, pid: HOTEL_ID, kind: 'hotel' },
   'The Mango Garden': { ...MANGO, rating: 4.8, count: 3769, pid: MANGO_ID, kind: 'restaurant' },
   'Loh Dalum Beach': { ...LOH_DALUM, rating: 4.1, count: 1077, pid: DALUM_ID, kind: 'beach' },
 };
 const ATTR = { text: 'Google Maps', url: 'https://www.google.com/maps' };
 // A name the resolver cannot identify. The owner's real hotel was titled
-// "PalmCove Hotel Phi Phi Island", which matches no business on Google Maps
+// "TalaYon Hotel Phi Phi Island", which matches no business on Google Maps
 // (Photon's top hits for it are hotels in Bali and the Philippines); the real
 // one is "Chao Koh Phi Phi Hotel & Resort". The double refuses the first and
 // resolves the second, which is exactly what production did.
-const UNIDENTIFIABLE = /Palmcove hotel phi phi island/i;
+const UNIDENTIFIABLE = /talayon hotel phi phi island/i;
 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function venueFor(q) {
   const n = norm(q);
@@ -118,7 +118,7 @@ function net(log, refuse) {
   };
 }
 
-const DAY = '2027-01-27';
+const DAY = '2027-11-03';
 
 const reply = `Breakfast at The Mango Garden, a short walk from your hotel.
 
@@ -197,9 +197,9 @@ export async function run({ base, cdpPort }) {
   {
     const log = { photon: [], places: [] };
     const stay = item({
-      type: 'stay', title: 'PalmCove Hotel Phi Phi Island', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29',
-      mapsQuery: 'PalmCove Hotel Phi Phi Island Ko Phi Phi',
+      type: 'stay', title: 'TalaYon Hotel Phi Phi Island', location: 'Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05',
+      mapsQuery: 'TalaYon Hotel Phi Phi Island Ko Phi Phi',
     });
     const tp = trip({ name: 'Thailand', items: [stay] });
     const stores = {
@@ -268,7 +268,7 @@ export async function run({ base, cdpPort }) {
 
       /* --- 3. the anchor, which was the other wrong endpoint --- */
       await t('A7: the day anchors on the hotel it resolved, not on a province centroid',
-        !!day && Math.abs(Number(day.anchorPlat) - Palmcove.lat) < 0.001,
+        !!day && Math.abs(Number(day.anchorPlat) - TALAYON.lat) < 0.001,
         `${day && day.anchorPlat},${day && day.anchorPlon} (wrong was ${TRAT_ISLET.lat})`, s);
       await t('A8: and the anchor carries the hotel identity',
         !!day && day.anchorPlace === HOTEL_ID, day && day.anchorPlace, s);
@@ -280,7 +280,7 @@ export async function run({ base, cdpPort }) {
       // ends at (dayEndStay): hotel, Mango Garden, hotel.
       const labels = route.pins.map(p => p.label);
       await t('A9: the Day route plots both stops and the way back to the hotel',
-        route.count === 3 && /PalmCove/.test(labels[0]) && /Mango Garden/.test(labels[1]) && labels[2] === labels[0],
+        route.count === 3 && /TalaYon/.test(labels[0]) && /Mango Garden/.test(labels[1]) && labels[2] === labels[0],
         JSON.stringify(route.pins), s);
       const legText = route.pins.map(p => p.leg).join(' ');
       await t('A10: and they are adjacent, not hundreds of kilometres apart',
@@ -312,9 +312,9 @@ export async function run({ base, cdpPort }) {
   {
     const log = { photon: [], places: [] };
     const stay = item({
-      type: 'stay', title: 'PalmCove Hotel Phi Phi Island', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29',
-      mapsQuery: 'PalmCove Hotel Phi Phi Island Ko Phi Phi',
+      type: 'stay', title: 'TalaYon Hotel Phi Phi Island', location: 'Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05',
+      mapsQuery: 'TalaYon Hotel Phi Phi Island Ko Phi Phi',
     });
     const breakfast = item({
       type: 'activity', title: 'Breakfast: The Mango Garden', meal: 'breakfast',
@@ -328,7 +328,7 @@ export async function run({ base, cdpPort }) {
     const home = item({
       type: 'local', title: 'Return to hotel', location: 'Ko Phi Phi',
       startDate: DAY, startTime: '21:30',
-      mapsQuery: 'PalmCove Hotel Phi Phi Island Ko Phi Phi',
+      mapsQuery: 'TalaYon Hotel Phi Phi Island Ko Phi Phi',
     });
     const tp = trip({ name: 'Thailand', items: [stay, breakfast, beach, home] });
     const stores = {
@@ -345,7 +345,7 @@ export async function run({ base, cdpPort }) {
       const day = await readDay(s);
       const back = (day && day.rows.find(r => /Return to hotel/.test(r.label))) || null;
       await t('B1: the return leg is located by the stay, to the same coordinate',
-        !!back && Math.abs(Number(back.plat) - Palmcove.lat) < 0.001,
+        !!back && Math.abs(Number(back.plat) - TALAYON.lat) < 0.001,
         back ? `${back.plat},${back.plon} vs anchor ${day.anchorPlat},${day.anchorPlon}` : 'no row', s);
       await t('B2: first hotel coordinate === return hotel coordinate',
         !!back && back.plat === day.anchorPlat && back.plon === day.anchorPlon,
@@ -368,9 +368,9 @@ export async function run({ base, cdpPort }) {
   {
     const log = { photon: [], places: [] };
     const stay = item({
-      type: 'stay', title: 'PalmCove Hotel Phi Phi Island', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29',
-      mapsQuery: 'PalmCove Hotel Phi Phi Island Ko Phi Phi',
+      type: 'stay', title: 'TalaYon Hotel Phi Phi Island', location: 'Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05',
+      mapsQuery: 'TalaYon Hotel Phi Phi Island Ko Phi Phi',
     });
     const beach = item({
       type: 'activity', title: 'Loh Dalum Beach', location: 'Ko Phi Phi',
@@ -398,11 +398,11 @@ export async function run({ base, cdpPort }) {
       })()`);
 
       const rec = await saved();
-      const hotel = rec['PalmCove Hotel Phi Phi Island'];
+      const hotel = rec['TalaYon Hotel Phi Phi Island'];
       await t('C1: a stay the traveller TYPED now keeps its canonical identity',
         !!hotel && hotel.id === HOTEL_ID, JSON.stringify(hotel), s);
       await t('C2: and its coordinate, so the day anchor survives a reload',
-        !!hotel && Math.abs(hotel.lat - Palmcove.lat) < 0.001 && Math.abs(hotel.lon - Palmcove.lon) < 0.001,
+        !!hotel && Math.abs(hotel.lat - TALAYON.lat) < 0.001 && Math.abs(hotel.lon - TALAYON.lon) < 0.001,
         JSON.stringify(hotel), s);
       await t('C3: the hand-added activity keeps its record too',
         !!rec['Loh Dalum Beach'] && rec['Loh Dalum Beach'].id === DALUM_ID,
@@ -450,10 +450,10 @@ export async function run({ base, cdpPort }) {
       await gotoHard(s, base + APP, { settle: 1600 });
       const afterReload = await saved();
       await t('C6: the identity and the point are both there after a reload',
-        !!afterReload['PalmCove Hotel Phi Phi Island']
-          && afterReload['PalmCove Hotel Phi Phi Island'].id === HOTEL_ID
-          && Math.abs(afterReload['PalmCove Hotel Phi Phi Island'].lat - Palmcove.lat) < 0.001,
-        JSON.stringify(afterReload['PalmCove Hotel Phi Phi Island']), s);
+        !!afterReload['TalaYon Hotel Phi Phi Island']
+          && afterReload['TalaYon Hotel Phi Phi Island'].id === HOTEL_ID
+          && Math.abs(afterReload['TalaYon Hotel Phi Phi Island'].lat - TALAYON.lat) < 0.001,
+        JSON.stringify(afterReload['TalaYon Hotel Phi Phi Island']), s);
     });
   }
 
@@ -467,12 +467,12 @@ export async function run({ base, cdpPort }) {
   freshIds();
   {
     const log = { photon: [], places: [] };
-    const MIDDLE = '2027-01-27';
-    const BAD = 'PalmCove Hotel Phi Phi Island';        // matches no business
+    const MIDDLE = '2027-11-03';
+    const BAD = 'TalaYon Hotel Phi Phi Island';        // matches no business
     const GOOD = 'Chao Koh Phi Phi Hotel & Resort';    // the real one
     const stay = item({
       type: 'stay', title: BAD, location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29',
+      startDate: '2027-11-02', endDate: '2027-11-05',
     });
     const beach = item({
       type: 'activity', title: 'Loh Dalum Beach', location: 'Ko Phi Phi',
@@ -538,7 +538,7 @@ export async function run({ base, cdpPort }) {
       /* --- 5. nothing was guessed --- */
       const guessed = await evaluate(s, `(() => {
         const db = JSON.parse(localStorage.getItem('trip-planner:v1') || '{}');
-        const it = ((db.trips || [])[0] || {}).items.find(i => /PalmCove/.test(i.title || ''));
+        const it = ((db.trips || [])[0] || {}).items.find(i => /TalaYon/.test(i.title || ''));
         return it && it.place ? it.place : null; })()`);
       await t('E5: no place is invented to make the warning go away',
         guessed === null, JSON.stringify(guessed), s);
@@ -550,7 +550,7 @@ export async function run({ base, cdpPort }) {
         !anchorPt.plat, JSON.stringify(anchorPt), s);
 
       /* --- 4. correct the name and the warning goes --- */
-      await clickSel(s, `#daysList .day-card[data-date="2027-01-26"] .dc-event.is-stay [data-act="edit"]`, { settle: 800 });
+      await clickSel(s, `#daysList .day-card[data-date="2027-11-02"] .dc-event.is-stay [data-act="edit"]`, { settle: 800 });
       await waitForExpr(s, `document.querySelector('#itemOverlay').classList.contains('open')`, { timeout: 8000 });
       await setValue(s, '#inTitle', GOOD);
       await clickSel(s, '#itemSaveBtn', { settle: 1200 });
@@ -568,7 +568,7 @@ export async function run({ base, cdpPort }) {
       /* --- 3 + 6. a resolved stay behaves normally --- */
       const day = await readDay(s);
       await t('E6: routing now uses the canonical resolved coordinates',
-        !!day && Math.abs(Number(day.anchorPlat) - Palmcove.lat) < 0.001,
+        !!day && Math.abs(Number(day.anchorPlat) - TALAYON.lat) < 0.001,
         `anchorPlat=${day && day.anchorPlat}`, s);
       const first = (day && day.rows.find(r => /Loh Dalum/.test(r.label))) || null;
       await t('E6b: and the day draws real distances from it',
@@ -580,7 +580,7 @@ export async function run({ base, cdpPort }) {
         const it = ((db.trips || [])[0] || {}).items.find(i => /Chao Koh/.test(i.title || ''));
         return it && it.place ? it.place : null; })()`);
       await t('E7: the corrected stay persists its canonical place',
-        !!saved && saved.id === HOTEL_ID && Math.abs(saved.lat - Palmcove.lat) < 0.001,
+        !!saved && saved.id === HOTEL_ID && Math.abs(saved.lat - TALAYON.lat) < 0.001,
         JSON.stringify(saved), s);
 
       await gotoHard(s, base + APP, { settle: 1600 });
@@ -610,13 +610,13 @@ export async function run({ base, cdpPort }) {
       // identity survives a rename it was not resolved for.
       await t('E8b: no stale identity followed the new name',
         !!legAfter && (!legAfter.place
-          || (legAfter.place.id === HOTEL_ID && Math.abs(legAfter.place.lat - Palmcove.lat) < 0.001)),
+          || (legAfter.place.id === HOTEL_ID && Math.abs(legAfter.place.lat - TALAYON.lat) < 0.001)),
         JSON.stringify(legAfter && legAfter.place), s);
 
       const dayNow = await readDay(s);
       const backRow = (dayNow && dayNow.rows.find(r => /Return to hotel/.test(r.label))) || null;
       await t('E8c: so the return leg is located again and draws a distance',
-        !!backRow && Math.abs(Number(backRow.plat) - Palmcove.lat) < 0.001,
+        !!backRow && Math.abs(Number(backRow.plat) - TALAYON.lat) < 0.001,
         backRow ? `${backRow.plat},${backRow.plon} chip="${backRow.chip}"` : 'no row', s);
     });
   }

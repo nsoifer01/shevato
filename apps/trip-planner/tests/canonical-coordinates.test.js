@@ -1,6 +1,6 @@
 // THE 344 KM DAY (owner report, 2026-09-06).
 //
-// Jan 27 2027, Ko Phi Phi. PalmCove Hotel Phi Phi Island -> The Mango Garden is
+// Nov 3 2027, Ko Phi Phi. TalaYon Hotel Phi Phi Island -> The Mango Garden is
 // a 258 m walk; Google's own directions say 210 m and three minutes. The app
 // printed "~344 km", totalled the day as a taxi ride, and plotted the two pins
 // on opposite sides of the Gulf of Thailand - while the Maps link on the very
@@ -39,12 +39,12 @@ const L = require('../js/trip-logic.js');
 const NOW = Date.UTC(2027, 0, 27);
 
 // Real geography, and the two impostors that replaced it.
-const Palmcove = { lat: 7.7386, lon: 98.7770 };            // the hotel, Tonsai Bay
+const TALAYON = { lat: 7.7386, lon: 98.7770 };            // the hotel, Tonsai Bay
 const MANGO = { lat: 7.7402, lon: 98.7787 };              // the restaurant, 258 m away
 const TRAT_ISLET = { lat: 11.823752, lon: 102.446346 };   // Nominatim's "Ko Phi Phi"
 const KO_TAO_MANGO = { lat: 10.0941684, lon: 99.8293127 };// Photon's "The Mango Garden"
 const MANGO_ID = 'ChIJvb7PGeDeUTARJoM-VdbMTRg';
-const HOTEL_ID = 'ChIJPalmCovePhiPhiIsland000';
+const HOTEL_ID = 'ChIJTalaYonPhiPhiIsland000';
 
 // A point as app.js placePoint hands it to the chain. Every fixture point gets
 // a DISTINCT key unless it deliberately shares one: sameSpot folds two ends
@@ -64,7 +64,7 @@ test('distancePoint carries every field the leg rules read', () => {
 test('a leg may not START on a centroid standing in for a named building', () => {
   // The exact production pair. Both ends claim Ko Phi Phi; the origin is the
   // islet centroid wearing the hotel's name.
-  const anchor = pt({ ...TRAT_ISLET, label: 'PalmCove Hotel Phi Phi Island', precision: 'city', standin: true });
+  const anchor = pt({ ...TRAT_ISLET, label: 'TalaYon Hotel Phi Phi Island', precision: 'city', standin: true });
   const stop = pt({ id: 0, ...KO_TAO_MANGO, label: 'The Mango Garden' });
   assert.equal(L.unmeasurableLeg(L.distancePoint(anchor), L.distancePoint(stop)), true);
   assert.deepEqual(L.dayDistanceChain(anchor, [stop]), [], 'no leg at all beats a 344 km fiction');
@@ -79,7 +79,7 @@ test('an OPENLY coarse day anchor still starts a leg (no chips were harmed)', ()
 });
 
 test('a leg carries both canonical identities, so its directions link cannot be reinterpreted', () => {
-  const anchor = pt({ ...Palmcove, label: 'PalmCove', placeId: HOTEL_ID });
+  const anchor = pt({ ...TALAYON, label: 'TalaYon', placeId: HOTEL_ID });
   const stop = pt({ id: 0, ...MANGO, label: 'The Mango Garden', placeId: MANGO_ID });
   const [leg] = L.dayDistanceChain(anchor, [stop]);
   assert.equal(leg.fromPlaceId, HOTEL_ID);
@@ -142,7 +142,7 @@ test('a coordinate past its 29 days goes; the ID Google lets us keep stays', () 
 // ---------- 4. the day itself ----------
 
 test('THE REPORTED DAY: hotel to restaurant is a walk, not a flight', () => {
-  const anchor = pt({ ...Palmcove, label: 'PalmCove Hotel Phi Phi Island', placeId: HOTEL_ID });
+  const anchor = pt({ ...TALAYON, label: 'TalaYon Hotel Phi Phi Island', placeId: HOTEL_ID });
   const stop = pt({ id: 0, ...MANGO, label: 'The Mango Garden', placeId: MANGO_ID, key: 'p:' + MANGO_ID });
   const [leg] = L.dayDistanceChain(anchor, [stop]);
   assert.ok(leg, 'the leg is drawn');
@@ -151,7 +151,7 @@ test('THE REPORTED DAY: hotel to restaurant is a walk, not a flight', () => {
 });
 
 test('the day footer totals a walk', () => {
-  const anchor = pt({ ...Palmcove, label: 'PalmCove' });
+  const anchor = pt({ ...TALAYON, label: 'TalaYon' });
   const stop = pt({ id: 0, ...MANGO, label: 'The Mango Garden' });
   const totals = L.dayTravelTotals(L.dayDistanceChain(anchor, [stop]));
   assert.equal(totals.byMode.ride, 0, 'no 🚕 344 km in the footer');
@@ -223,13 +223,13 @@ test('LIFECYCLE: the coordinate a card showed is the coordinate the row keeps', 
 // ---------- 7. the fix that came before this one still holds ----------
 
 test('RETURN TO HOTEL: the day ends where it began, to the metre', () => {
-  const hotel = pt({ ...Palmcove, key: 'p:' + HOTEL_ID, label: 'PalmCove', placeId: HOTEL_ID });
+  const hotel = pt({ ...TALAYON, key: 'p:' + HOTEL_ID, label: 'TalaYon', placeId: HOTEL_ID });
   const stops = [
     pt({ id: 0, ...MANGO, key: 'p:' + MANGO_ID, label: 'The Mango Garden', placeId: MANGO_ID }),
     pt({ id: 1, lat: 7.7434, lon: 98.7712, key: 'v:loh-dalum', label: 'Loh Dalum Beach' }),
     // the return leg is located BY the stay (app.js legDestStay), so it is the
     // same point, the same key and the same identity as the anchor
-    pt({ id: 2, ...Palmcove, key: 'p:' + HOTEL_ID, label: 'Return to hotel', placeId: HOTEL_ID }),
+    pt({ id: 2, ...TALAYON, key: 'p:' + HOTEL_ID, label: 'Return to hotel', placeId: HOTEL_ID }),
   ];
   const legs = L.dayDistanceChain(hotel, stops);
   const back = legs.find(l => l.id === 2);
@@ -254,20 +254,20 @@ test('RETURN TO HOTEL: the day ends where it began, to the metre', () => {
 // drift into storing different things about the same place.
 
 test('a typed stay and an accepted suggestion store the SAME record', () => {
-  const entry = { status: 'ok', placeId: HOTEL_ID, ...Palmcove, verified: false, rating: 4.1 };
+  const entry = { status: 'ok', placeId: HOTEL_ID, ...TALAYON, verified: false, rating: 4.1 };
   const area = { city: 'Ko Phi Phi' };
   const viaAccept = L.placeRecordFrom(entry, area, NOW);   // attachResolvedPlace
   const viaLookup = L.placeRecordFrom(entry, area, NOW);   // persistResolvedPlaces
   assert.deepEqual(viaAccept, viaLookup);
   assert.equal(viaAccept.id, HOTEL_ID);
-  assert.equal(viaAccept.lat, Palmcove.lat, 'the anchor of the day keeps its own coordinate');
+  assert.equal(viaAccept.lat, TALAYON.lat, 'the anchor of the day keeps its own coordinate');
 });
 
 test('re-resolving an unchanged place produces an identical record but for `at`', () => {
   // persistResolvedPlaces compares everything EXCEPT `at` before writing, so a
   // warm repaint cannot rewrite the trip and wake the sync layer on every
   // ratings response.
-  const entry = { status: 'ok', placeId: HOTEL_ID, ...Palmcove, verified: false };
+  const entry = { status: 'ok', placeId: HOTEL_ID, ...TALAYON, verified: false };
   const first = L.placeRecordFrom(entry, { city: 'Ko Phi Phi' }, NOW);
   const later = L.placeRecordFrom(entry, { city: 'Ko Phi Phi' }, NOW + 3600000);
   assert.notEqual(first.at, later.at, 'the timestamp does move');
@@ -310,7 +310,7 @@ test('the route modal still refuses to offer modes for the same point', () => {
 });
 
 test('THE REPORTED DAY: the walk home lands in the walk column', () => {
-  // Their real Jan 27, to the metre.
+  // Their real Nov 3, to the metre.
   const legs = [{ km: 0.648 }, { km: 0.399 }, { km: 7.653 }, { km: 6.780 }, { km: 0.093 }];
   const t = L.dayTravelTotals(legs);
   assert.ok(Math.abs(t.byMode.walk - 1.140) < 0.001, `walk was ${t.byMode.walk}`);
@@ -378,12 +378,12 @@ test('the footer NAMES what it could not locate, instead of counting it', () => 
 // safe answer for it. The link is text, so the text is kept in step.
 
 const stayFx = (over = {}) => ({
-  id: 'stay1', type: 'stay', title: 'PalmCove Hotel Phi Phi Island', location: 'Ko Phi Phi',
-  startDate: '2027-01-26', endDate: '2027-01-29', ...over,
+  id: 'stay1', type: 'stay', title: 'TalaYon Hotel Phi Phi Island', location: 'Ko Phi Phi',
+  startDate: '2027-11-02', endDate: '2027-11-05', ...over,
 });
 const legFx = (over = {}) => ({
   id: 'leg1', type: 'local', title: 'Return to hotel', location: 'Ko Phi Phi',
-  startDate: '2027-01-27', mapsQuery: 'PalmCove Hotel Phi Phi Island', ...over,
+  startDate: '2027-11-03', mapsQuery: 'TalaYon Hotel Phi Phi Island', ...over,
 });
 
 test('a return leg is bound to the stay it names, on the nights that stay covers', () => {
@@ -401,10 +401,10 @@ test('a leg naming somewhere else is NOT dragged along by a rename', () => {
 
 test('two bookings of one chain do not drag each other\'s legs', () => {
   // Same name, different weeks. Only the nights THIS booking covers belong to it.
-  const first = stayFx({ id: 'stayA', startDate: '2027-01-26', endDate: '2027-01-29' });
-  const second = stayFx({ id: 'stayB', startDate: '2027-02-10', endDate: '2027-02-14' });
-  const legA = legFx({ id: 'legA', startDate: '2027-01-27' });
-  const legB = legFx({ id: 'legB', startDate: '2027-02-11' });
+  const first = stayFx({ id: 'stayA', startDate: '2027-11-02', endDate: '2027-11-05' });
+  const second = stayFx({ id: 'stayB', startDate: '2027-11-17', endDate: '2027-11-21' });
+  const legA = legFx({ id: 'legA', startDate: '2027-11-03' });
+  const legB = legFx({ id: 'legB', startDate: '2027-11-18' });
   assert.deepEqual(L.legsBoundToStay([first, second, legA, legB], first).map(l => l.id), ['legA']);
   assert.deepEqual(L.legsBoundToStay([first, second, legA, legB], second).map(l => l.id), ['legB']);
 });

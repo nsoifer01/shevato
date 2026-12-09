@@ -36,7 +36,7 @@ const REPLY = (date) => `Two rooftop options for your first evening.
 \`\`\`json
 {"tripActions":[
  {"op":"add","item":{"type":"activity","title":"Drinks: Above Eleven","location":"Bangkok","startDate":"${date}","startTime":"20:00","cost":30,"costCurrency":"USD","mapsQuery":"Above Eleven Bangkok","details":"Rooftop bar in Sukhumvit."}},
- {"op":"add","item":{"type":"local","title":"Return to hotel","location":"Bangkok","startDate":"${date}","startTime":"21:30","cost":10,"costCurrency":"USD","mapsQuery":"Riverside Grand Bangkok"}}
+ {"op":"add","item":{"type":"local","title":"Return to hotel","location":"Bangkok","startDate":"${date}","startTime":"21:30","cost":10,"costCurrency":"USD","mapsQuery":"Kaiyoka Grand Lumio Bangkok"}}
 ]}
 \`\`\``;
 
@@ -65,7 +65,7 @@ const SET_REPLY = (date) => `Pick a dinner.
 ]}
 \`\`\``;
 
-const HOTEL = 'Riverside Grand Bangkok';
+const HOTEL = 'Kaiyoka Grand Lumio Bangkok';
 
 // A realistic airline confirmation (same shape the booking-extract node tests
 // pin) for the import-dialog scoping block: it must read as ONE flight card.
@@ -278,7 +278,7 @@ export async function run({ base, cdpPort }) {
       !!legCard && legCard.ratingSlots === 0 && legCard.ratingShown === 0, JSON.stringify(legCard), s);
     await t('tp-assist: a travel leg offers directions, not a place listing',
       !!legCard && /Directions/.test(legCard.action) && legCard.href.includes('/maps/dir/')
-        && legCard.href.includes('destination=Sotetsu'),
+        && legCard.href.includes('destination=Kaiyoka'),
       JSON.stringify(legCard && { a: legCard.action, h: legCard.href }), s);
     // ...and it routes FROM where the leg actually starts, in the mode the chip
     // just named, so the card cannot promise a walk and hand over driving
@@ -888,6 +888,50 @@ export async function run({ base, cdpPort }) {
     await t('tp-assist: no page errors across the suite', errs.length === 0, errs.join(' | '), s);
   } catch (err) {
     await t('tp-assist: block 7 ran', false, String(err && err.message || err), s);
+  } finally {
+    await done(s); s = null;
+  }
+
+  try {
+    // ---------------------------------------------------------------------
+    // 7b. The same booking read twice (real-trip audit g2 U4). The card says
+    //     "Already on your plan", and its add used to say "Add to trip" and
+    //     store a second booked cost; the price printed with "~" although it
+    //     is stored as booked; and the issues panel called the identical pair
+    //     an "Impossible connection".
+    freshIds();
+    s = await openApp(cdpPort, base, { db: dbOf([trip({ name: 'London New York', currency: 'GBP', items: [] })]) });
+    const flights = () => evaluate(s, `JSON.parse(localStorage.getItem('trip-planner:v1')).trips[0].items.filter(i => i.type === 'flight').length`);
+    const readCard = async () => {
+      await menuAct(s, 'import-booking');
+      await setValue(s, '#importBookingPaste', '');
+      await setValue(s, '#importBookingPaste', BOOKING_TEXT);
+      await waitForExpr(s, `!!document.querySelector('#importBookingResult .assist-proposal [data-act="accept-proposal"]')`, { timeout: 10000 });
+      return evaluate(s, `(() => { const c = document.querySelector('#importBookingResult .assist-proposal');
+        return { cost: (c.querySelector('.ap-cost') || {}).textContent || '', dup: !!c.querySelector('.ap-dup'),
+          button: c.querySelector('[data-act="accept-proposal"]').textContent }; })()`);
+    };
+    const first = await readCard();
+    await t('tp-assist: a booked price on a booking card prints without "~"',
+      first.cost.includes('812.40') && !first.cost.includes('~'), JSON.stringify(first), s);
+    await t('tp-assist: a booking not yet on the plan offers "Add to trip"', !first.dup && first.button === 'Add to trip', JSON.stringify(first), s);
+    await clickSel(s, '#importBookingResult [data-act="accept-proposal"]', { settle: 500 });
+    await t('tp-assist: accepting it adds the flight', (await flights()) === 1, '', s);
+    await clickSel(s, '#importBookingOverlay [data-close]', { settle: 300 });
+
+    const again = await readCard();
+    await t('tp-assist: the same booking read again is marked and its add says "Add anyway"',
+      again.dup && again.button === 'Add anyway', JSON.stringify(again), s);
+    await clickSel(s, '#importBookingResult [data-act="accept-proposal"]', { settle: 500 });
+    await t('tp-assist: "Add anyway" adds the second copy, by the traveller\'s explicit choice', (await flights()) === 2, '', s);
+    await clickSel(s, '#importBookingOverlay [data-close]', { settle: 300 });
+    const issues = await evaluate(s, `(document.getElementById('issuesList') || {}).textContent || ''`);
+    await t('tp-assist: the identical pair reads as a likely duplicate, not an impossible connection',
+      /Likely duplicate/.test(issues) && !/Impossible connection/.test(issues), issues.slice(0, 300), s);
+    const errs = tpErrors(s);
+    await t('tp-assist: no page errors in the duplicate-booking block', errs.length === 0, errs.join(' | '), s);
+  } catch (err) {
+    await t('tp-assist: block 7b ran', false, String(err && err.message || err), s);
   } finally {
     await done(s); s = null;
   }

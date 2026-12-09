@@ -430,7 +430,7 @@ test('an imported flight confirmation feeds the city to the next item added', ()
     countries: { JP: 'Japan', US: 'United States' },
     rows: [
       ['HND', 'Tokyo Haneda International Airport', 'Tokyo', 'JP', 35.5523, 139.7798, 1, ''],
-      ['OMA', 'Omaha Regional Airport', 'Omaha', 'US', 32.4466, -93.8256, 0, ''],
+      ['OMA', 'Eppley Airfield', 'Omaha', 'US', 41.3032, -95.8941, 0, ''],
     ],
   });
   const doc = [

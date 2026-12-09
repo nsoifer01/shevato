@@ -38,10 +38,10 @@ import { buildSystemInstruction } from '../tp-assist.mjs';
 const TRIP = {
   items: [
     { id: 's1', type: 'stay', title: 'A Hotel', location: 'Krabi',
-      startDate: '2027-02-01', endDate: '2027-02-05', status: 'booked' },
+      startDate: '2027-11-08', endDate: '2027-11-12', status: 'booked' },
   ],
 };
-const ctx = (over = {}) => ({ trip: TRIP, today: '2027-01-20', focusDate: '2027-02-02', mode: 'plan', ...over });
+const ctx = (over = {}) => ({ trip: TRIP, today: '2027-10-27', focusDate: '2027-11-09', mode: 'plan', ...over });
 
 test('the substantive safety rule is intact: entry requirements are never stated as fact', () => {
   const p = buildSystemInstruction(ctx(), false);
@@ -91,11 +91,11 @@ test('the instruction is a pure function of the context it is handed', () => {
   // The only things that vary are the trip, the dates and the mode - all
   // supplied by THIS request. A different focus day changes the prompt; nothing
   // else can, which is what makes turn-to-turn contamination impossible here.
-  const one = buildSystemInstruction(ctx({ focusDate: '2027-02-02' }), false);
-  const two = buildSystemInstruction(ctx({ focusDate: '2027-02-03' }), false);
+  const one = buildSystemInstruction(ctx({ focusDate: '2027-11-09' }), false);
+  const two = buildSystemInstruction(ctx({ focusDate: '2027-11-10' }), false);
   assert.notEqual(one, two);
-  assert.match(one, /2027-02-02/);
-  assert.doesNotMatch(one, /2027-02-03/);
+  assert.match(one, /2027-11-09/);
+  assert.doesNotMatch(one, /2027-11-10/);
   // and a trip with no items still builds an instruction rather than borrowing
   const empty = buildSystemInstruction(ctx({ trip: null }), false);
   assert.match(empty, /travel-planning assistant/i);

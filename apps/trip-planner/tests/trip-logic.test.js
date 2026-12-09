@@ -15,7 +15,7 @@ function flight(id, title, startDate, endDate = '', status = 'booked', cost = nu
 // ---------- dates ----------
 
 test('isIsoDate accepts YYYY-MM-DD and rejects junk', () => {
-  assert.equal(L.isIsoDate('2027-01-16'), true);
+  assert.equal(L.isIsoDate('2027-10-23'), true);
   assert.equal(L.isIsoDate('2027-13-40'), false);
   assert.equal(L.isIsoDate('16/01/2027'), false);
   assert.equal(L.isIsoDate(''), false);
@@ -23,9 +23,9 @@ test('isIsoDate accepts YYYY-MM-DD and rejects junk', () => {
 });
 
 test('diffDays and addDays are inverse and cross month/year ends', () => {
-  assert.equal(L.diffDays('2026-12-29', '2027-01-10'), 12);
-  assert.equal(L.addDays('2026-12-31', 1), '2027-01-01');
-  assert.equal(L.addDays('2027-01-10', -12), '2026-12-29');
+  assert.equal(L.diffDays('2027-10-05', '2027-10-17'), 12);
+  assert.equal(L.addDays('2027-10-07', 1), '2027-10-08');
+  assert.equal(L.addDays('2027-10-17', -12), '2027-10-05');
 });
 
 // localDateIso is the only local-clock reader in the module, so it is checked
@@ -79,16 +79,16 @@ test('localDateIso output is usable by the ISO date helpers', () => {
 // ---------- item helpers ----------
 
 test('nights counts stay nights and rejects non-stays and inverted ranges', () => {
-  assert.equal(L.nights(stay('s', 'Tokyo', '2026-12-30', '2027-01-10')), 11);
-  assert.equal(L.nights(flight('f', 'X to Y', '2027-01-16', '2027-01-17')), null);
-  assert.equal(L.nights(stay('s', 'Tokyo', '2027-01-10', '2027-01-10')), null);
+  assert.equal(L.nights(stay('s', 'Tokyo', '2027-10-06', '2027-10-17')), 11);
+  assert.equal(L.nights(flight('f', 'X to Y', '2027-10-23', '2027-10-24')), null);
+  assert.equal(L.nights(stay('s', 'Tokyo', '2027-10-17', '2027-10-17')), null);
 });
 
 test('sortedItems orders by date, then time, then travel before stays', () => {
   const trip = { items: [
-    stay('b', 'Bangkok', '2027-01-16', '2027-01-19'),
-    flight('a', 'KIX to BKK', '2027-01-16'),
-    stay('t', 'Tokyo', '2026-12-30', '2027-01-10'),
+    stay('b', 'Bangkok', '2027-10-23', '2027-10-26'),
+    flight('a', 'KIX to BKK', '2027-10-23'),
+    stay('t', 'Tokyo', '2027-10-06', '2027-10-17'),
   ] };
   assert.deepEqual(L.sortedItems(trip).map(i => i.id), ['t', 'a', 'b']);
 });
@@ -100,7 +100,7 @@ test('sortedItems orders by date, then time, then travel before stays', () => {
 // exotic: duplicateDay stamps every copy of a day with the same createdAt
 // millisecond and copies the date, time and type verbatim.
 test('bySortKey returns 0 on an identical key and is antisymmetric', () => {
-  const a = { id: 'a', type: 'activity', startDate: '2027-01-16', startTime: '09:00', createdAt: '2027-01-01T00:00:00.000Z' };
+  const a = { id: 'a', type: 'activity', startDate: '2027-10-23', startTime: '09:00', createdAt: '2027-01-01T00:00:00.000Z' };
   const b = { ...a, id: 'b' };
   const later = { ...a, id: 'c', startTime: '10:00' };
   assert.equal(L.sortKey(a), L.sortKey(b));
@@ -116,32 +116,32 @@ test('items with an identical sort key keep the order they were given', () => {
   const at = '2027-01-01T00:00:00.000Z';
   const items = ['Breakfast', 'Museum', 'Dinner'].map((title, i) => ({
     id: `c${i}`, type: 'activity', title, location: '', status: 'booked',
-    startDate: '2027-01-16', startTime: '09:00', endDate: '', createdAt: at,
+    startDate: '2027-10-23', startTime: '09:00', endDate: '', createdAt: at,
   }));
   const keys = items.map(L.sortKey);
   assert.equal(new Set(keys).size, 1);
   assert.deepEqual(L.sortedItems({ items }).map(i => i.id), ['c0', 'c1', 'c2']);
-  assert.deepEqual(L.dayItemsInOrder(items, '2027-01-16').map(i => i.id), ['c0', 'c1', 'c2']);
+  assert.deepEqual(L.dayItemsInOrder(items, '2027-10-23').map(i => i.id), ['c0', 'c1', 'c2']);
 });
 
 test('departureOrigin reads the first flight when two share a sort key', () => {
   const at = '2027-01-01T00:00:00.000Z';
-  const a = { ...flight('a', 'Tokyo to Bangkok', '2027-01-16'), startTime: '09:00', createdAt: at };
-  const b = { ...flight('b', 'Osaka to Bangkok', '2027-01-16'), startTime: '09:00', createdAt: at };
+  const a = { ...flight('a', 'Tokyo to Bangkok', '2027-10-23'), startTime: '09:00', createdAt: at };
+  const b = { ...flight('b', 'Osaka to Bangkok', '2027-10-23'), startTime: '09:00', createdAt: at };
   assert.equal(L.sortKey(a), L.sortKey(b));
   assert.equal(L.departureOrigin([a, b]), 'Tokyo');
 });
 
 test('tripLegs finds consecutive stays in different places, skipping cancelled', () => {
   const trip = { items: [
-    stay('t', 'Tokyo', '2026-12-30', '2027-01-10'),
-    stay('k', 'Kyoto', '2027-01-10', '2027-01-16'),
-    stay('x', 'Osaka', '2027-01-16', '2027-01-17', 'cancelled'),
-    stay('b', 'Bangkok', '2027-01-17', '2027-01-19'),
+    stay('t', 'Tokyo', '2027-10-06', '2027-10-17'),
+    stay('k', 'Kyoto', '2027-10-17', '2027-10-23'),
+    stay('x', 'Osaka', '2027-10-23', '2027-10-24', 'cancelled'),
+    stay('b', 'Bangkok', '2027-10-24', '2027-10-26'),
   ] };
   const legs = L.tripLegs(trip);
   assert.deepEqual(legs.map(l => `${l.from}>${l.to}`), ['Tokyo>Kyoto', 'Kyoto>Bangkok']);
-  assert.equal(legs[0].date, '2027-01-10');
+  assert.equal(legs[0].date, '2027-10-17');
   assert.equal(legs[0].toId, 'k');
 });
 
@@ -158,26 +158,26 @@ function act(id, title, startDate, startTime = '', extra = {}) {
 
 test('tieGroups collects same date + same time, and nothing else', () => {
   const items = [
-    act('m', 'Museum', '2027-01-16', '09:00'),
-    act('g', 'Gallery', '2027-01-16', '09:00'),
-    act('t', 'Train museum', '2027-01-16', '14:00'),   // same day, different clock
-    act('n1', 'Walk', '2027-01-16'),                    // same day, no time
-    act('n2', 'Read', '2027-01-16'),
-    act('x', 'Museum', '2027-01-17', '09:00'),          // same time, different day
+    act('m', 'Museum', '2027-10-23', '09:00'),
+    act('g', 'Gallery', '2027-10-23', '09:00'),
+    act('t', 'Train museum', '2027-10-23', '14:00'),   // same day, different clock
+    act('n1', 'Walk', '2027-10-23'),                    // same day, no time
+    act('n2', 'Read', '2027-10-23'),
+    act('x', 'Museum', '2027-10-24', '09:00'),          // same time, different day
   ];
   const groups = L.tieGroups(items);
-  assert.deepEqual([...groups.keys()].sort(), ['2027-01-16|', '2027-01-16|09:00']);
-  assert.deepEqual(groups.get('2027-01-16|09:00').map(i => i.id), ['m', 'g']);
-  assert.deepEqual(groups.get('2027-01-16|').map(i => i.id), ['n1', 'n2']);
+  assert.deepEqual([...groups.keys()].sort(), ['2027-10-23|', '2027-10-23|09:00']);
+  assert.deepEqual(groups.get('2027-10-23|09:00').map(i => i.id), ['m', 'g']);
+  assert.deepEqual(groups.get('2027-10-23|').map(i => i.id), ['n1', 'n2']);
   // the 14:00 row, and both rows that tie with nobody, get no handle at all
   assert.deepEqual([...L.reorderableIds(items)].sort(), ['g', 'm', 'n1', 'n2']);
 });
 
 test('a stay is never in a tie group: its rows sit at assumed times', () => {
   const items = [
-    stay('s', 'Tokyo', '2027-01-16', '2027-01-18'),
-    act('a', 'Museum', '2027-01-16'),
-    act('b', 'Dinner', '2027-01-16'),
+    stay('s', 'Tokyo', '2027-10-23', '2027-10-25'),
+    act('a', 'Museum', '2027-10-23'),
+    act('b', 'Dinner', '2027-10-23'),
   ];
   assert.equal(L.reorderableIds(items).has('s'), false);
   assert.deepEqual(L.tieGroupOf(items, 's'), []);
@@ -191,9 +191,9 @@ test('an undated item ties with nobody', () => {
 
 test('applyManualOrder stores the dropped order and sortedItems honours it', () => {
   const items = [
-    act('a', 'Breakfast', '2027-01-16'),
-    act('b', 'Museum', '2027-01-16'),
-    act('c', 'Dinner', '2027-01-16'),
+    act('a', 'Breakfast', '2027-10-23'),
+    act('b', 'Museum', '2027-10-23'),
+    act('c', 'Dinner', '2027-10-23'),
   ];
   assert.deepEqual(L.sortedItems({ items }).map(i => i.id), ['a', 'b', 'c']);
   assert.equal(L.applyManualOrder(items, ['c', 'a', 'b']), true);
@@ -205,18 +205,18 @@ test('applyManualOrder stores the dropped order and sortedItems honours it', () 
 
 test('a manual order never outranks a date or a clock time', () => {
   const items = [
-    act('early', 'Museum', '2027-01-16', '09:00', { order: 5 }),
-    act('late', 'Train', '2027-01-16', '14:00', { order: 0 }),
-    act('next', 'Beach', '2027-01-17', '', { order: 0 }),
+    act('early', 'Museum', '2027-10-23', '09:00', { order: 5 }),
+    act('late', 'Train', '2027-10-23', '14:00', { order: 0 }),
+    act('next', 'Beach', '2027-10-24', '', { order: 0 }),
   ];
   assert.deepEqual(L.sortedItems({ items }).map(i => i.id), ['early', 'late', 'next']);
 });
 
 test('an untouched trip sorts byte-for-byte as it did before ordering existed', () => {
   const items = [
-    act('c0', 'Breakfast', '2027-01-16', '09:00'),
-    act('c1', 'Museum', '2027-01-16', '09:00'),
-    act('c2', 'Dinner', '2027-01-16', '09:00'),
+    act('c0', 'Breakfast', '2027-10-23', '09:00'),
+    act('c1', 'Museum', '2027-10-23', '09:00'),
+    act('c2', 'Dinner', '2027-10-23', '09:00'),
   ];
   // no order key anywhere: every key is identical, so the sort is the stable
   // input order the old comparator produced
@@ -227,9 +227,9 @@ test('an untouched trip sorts byte-for-byte as it did before ordering existed', 
 
 test('moveInTie walks a row one step and stops at both ends of its group', () => {
   const items = [
-    act('a', 'Breakfast', '2027-01-16'),
-    act('b', 'Museum', '2027-01-16'),
-    act('c', 'Dinner', '2027-01-16'),
+    act('a', 'Breakfast', '2027-10-23'),
+    act('b', 'Museum', '2027-10-23'),
+    act('c', 'Dinner', '2027-10-23'),
   ];
   assert.equal(L.moveInTie(items, 'c', -1), true);
   assert.deepEqual(L.sortedItems({ items }).map(i => i.id), ['a', 'c', 'b']);
@@ -241,7 +241,7 @@ test('moveInTie walks a row one step and stops at both ends of its group', () =>
 });
 
 test('moveInTie refuses an item that ties with nobody', () => {
-  const items = [act('a', 'Museum', '2027-01-16', '09:00'), act('b', 'Train', '2027-01-16', '14:00')];
+  const items = [act('a', 'Museum', '2027-10-23', '09:00'), act('b', 'Train', '2027-10-23', '14:00')];
   assert.equal(L.moveInTie(items, 'a', 1), false);
   assert.equal(L.moveInTie(items, 'missing', 1), false);
   assert.equal(items.some(i => 'order' in i), false);
@@ -249,10 +249,10 @@ test('moveInTie refuses an item that ties with nobody', () => {
 
 test('normalizeOrders renumbers an ordered group and leaves an untouched one alone', () => {
   const items = [
-    act('a', 'Breakfast', '2027-01-16', '', { order: 4 }),
-    act('b', 'Museum', '2027-01-16', '', { order: 9 }),
-    act('c', 'Coffee', '2027-01-17'),
-    act('d', 'Walk', '2027-01-17'),
+    act('a', 'Breakfast', '2027-10-23', '', { order: 4 }),
+    act('b', 'Museum', '2027-10-23', '', { order: 9 }),
+    act('c', 'Coffee', '2027-10-24'),
+    act('d', 'Walk', '2027-10-24'),
   ];
   assert.equal(L.normalizeOrders(items), true);
   assert.deepEqual(items.map(i => i.order), [0, 1, undefined, undefined]);
@@ -261,8 +261,8 @@ test('normalizeOrders renumbers an ordered group and leaves an untouched one alo
 
 test('normalizeOrders drops a number left on a row that now ties with nobody', () => {
   const items = [
-    act('a', 'Breakfast', '2027-01-16', '', { order: 0 }),
-    act('b', 'Museum', '2027-01-16', '', { order: 1 }),
+    act('a', 'Breakfast', '2027-10-23', '', { order: 0 }),
+    act('b', 'Museum', '2027-10-23', '', { order: 1 }),
   ];
   // the traveller deletes one of the pair (or moves it to another day)
   items.splice(1, 1);
@@ -272,10 +272,10 @@ test('normalizeOrders drops a number left on a row that now ties with nobody', (
 
 test('normalizeOrders fits a newly added row into an ordered day, last', () => {
   const items = [
-    act('a', 'Breakfast', '2027-01-16', '', { order: 1 }),
-    act('b', 'Museum', '2027-01-16', '', { order: 0 }),
+    act('a', 'Breakfast', '2027-10-23', '', { order: 1 }),
+    act('b', 'Museum', '2027-10-23', '', { order: 0 }),
   ];
-  items.push(act('c', 'Dinner', '2027-01-16'));   // added after the reorder
+  items.push(act('c', 'Dinner', '2027-10-23'));   // added after the reorder
   assert.equal(L.normalizeOrders(items), true);
   assert.deepEqual(L.sortedItems({ items }).map(i => i.id), ['b', 'a', 'c']);
   assert.deepEqual(items.map(i => i.order), [1, 0, 2]);
@@ -283,12 +283,12 @@ test('normalizeOrders fits a newly added row into an ordered day, last', () => {
 
 test('a shared link carries the manual order and only when there is one', () => {
   const ordered = { name: 'T', currency: 'USD', items: [
-    act('a', 'Breakfast', '2027-01-16', '', { order: 1 }),
-    act('b', 'Museum', '2027-01-16', '', { order: 0 }),
+    act('a', 'Breakfast', '2027-10-23', '', { order: 1 }),
+    act('b', 'Museum', '2027-10-23', '', { order: 0 }),
   ] };
   const slim = L.slimTripForShare(ordered);
   assert.deepEqual(slim.items.map(i => i.order), [1, 0]);
-  const plain = L.slimTripForShare({ name: 'T', currency: 'USD', items: [act('a', 'Breakfast', '2027-01-16')] });
+  const plain = L.slimTripForShare({ name: 'T', currency: 'USD', items: [act('a', 'Breakfast', '2027-10-23')] });
   assert.equal('order' in plain.items[0], false);
 });
 
@@ -301,23 +301,23 @@ test('validateItem requires title and valid start date', () => {
 });
 
 test('validateItem: stay needs check-out strictly after check-in', () => {
-  assert.ok(L.validateItem(stay('s', 'Tokyo', '2027-01-10', '2027-01-10')).end);
-  assert.ok(L.validateItem(stay('s', 'Tokyo', '2027-01-10', '')).end);
-  assert.deepEqual(L.validateItem(stay('s', 'Tokyo', '2027-01-10', '2027-01-11')), {});
+  assert.ok(L.validateItem(stay('s', 'Tokyo', '2027-10-17', '2027-10-17')).end);
+  assert.ok(L.validateItem(stay('s', 'Tokyo', '2027-10-17', '')).end);
+  assert.deepEqual(L.validateItem(stay('s', 'Tokyo', '2027-10-17', '2027-10-18')), {});
 });
 
 test('validateItem: flight arrival may be same day but never earlier', () => {
-  assert.deepEqual(L.validateItem(flight('f', 'HKT to OMA', '2027-02-05', '2027-02-05')), {});
-  assert.deepEqual(L.validateItem(flight('f', 'OMA to HND', '2026-12-29', '2026-12-30')), {});
-  assert.ok(L.validateItem(flight('f', 'X to Y', '2027-02-05', '2027-02-04')).end);
+  assert.deepEqual(L.validateItem(flight('f', 'HKT to OMA', '2027-11-12', '2027-11-12')), {});
+  assert.deepEqual(L.validateItem(flight('f', 'OMA to HND', '2027-10-05', '2027-10-06')), {});
+  assert.ok(L.validateItem(flight('f', 'X to Y', '2027-11-12', '2027-11-11')).end);
 });
 
 test('validateItem accepts a `local` item exactly like any other non-stay', () => {
-  const it = { type: 'local', title: 'Metro to Shibuya', startDate: '2027-01-02' };
+  const it = { type: 'local', title: 'Metro to Shibuya', startDate: '2027-10-09' };
   assert.deepEqual(L.validateItem(it), {});
   // and it is validated as a non-stay: no check-out date is demanded
-  assert.deepEqual(L.validateItem({ ...it, endDate: '2027-01-02' }), {});
-  assert.ok(L.validateItem({ ...it, endDate: '2027-01-01' }).end);
+  assert.deepEqual(L.validateItem({ ...it, endDate: '2027-10-09' }), {});
+  assert.ok(L.validateItem({ ...it, endDate: '2027-10-08' }).end);
 });
 
 test('validateItem accepts a negative cost as a refund, and still rejects a non-number', () => {
@@ -325,7 +325,7 @@ test('validateItem accepts a negative cost as a refund, and still rejects a non-
   // cancelled hotel that was refunded, a share of a bill paid back), so it is
   // real data. The only thing left that a total cannot be built from is a value
   // that is not a finite number.
-  const base = flight('f', 'A to B', '2027-01-01');
+  const base = flight('f', 'A to B', '2027-10-08');
   assert.deepEqual(L.validateItem({ ...base, cost: -5 }), {});
   assert.deepEqual(L.validateItem({ ...base, cost: -0.01 }), {});
   assert.deepEqual(L.validateItem({ ...base, cost: null }), {});
@@ -639,27 +639,27 @@ test('pickMonthSamples takes one month across every year in the range', () => {
 
 test('coverageGaps finds a mid-trip hole between stays', () => {
   const gaps = L.coverageGaps([
-    stay('a', 'Khao Lak', '2027-01-19', '2027-01-22'),
-    stay('b', 'Railay', '2027-01-23', '2027-01-26'),
+    stay('a', 'Khao Lak', '2027-10-26', '2027-10-29'),
+    stay('b', 'Railay', '2027-10-30', '2027-11-02'),
   ]);
   assert.equal(gaps.length, 1);
-  assert.deepEqual(gaps[0], { start: '2027-01-22', end: '2027-01-23', nights: 1 });
+  assert.deepEqual(gaps[0], { start: '2027-10-29', end: '2027-10-30', nights: 1 });
 });
 
 test('coverageGaps flags nights between last check-out and trip end', () => {
   const gaps = L.coverageGaps(
-    [stay('a', 'Phuket', '2027-01-28', '2027-02-01')],
-    '2027-02-05',
+    [stay('a', 'Phuket', '2027-11-04', '2027-11-08')],
+    '2027-11-12',
   );
   assert.equal(gaps.length, 1);
-  assert.deepEqual(gaps[0], { start: '2027-02-01', end: '2027-02-05', nights: 4 });
+  assert.deepEqual(gaps[0], { start: '2027-11-08', end: '2027-11-12', nights: 4 });
 });
 
 test('coverageGaps treats overnight travel as covered nights', () => {
   const gaps = L.coverageGaps(
-    [stay('a', 'Tokyo', '2026-12-30', '2027-01-02'), stay('b', 'Kyoto', '2027-01-03', '2027-01-05')],
+    [stay('a', 'Tokyo', '2027-10-06', '2027-10-09'), stay('b', 'Kyoto', '2027-10-10', '2027-10-12')],
     null,
-    [flight('f', 'overnight train', '2027-01-02', '2027-01-03')],
+    [flight('f', 'overnight train', '2027-10-09', '2027-10-10')],
   );
   assert.equal(gaps.length, 0);
 });
@@ -669,9 +669,9 @@ test('coverageGaps treats overnight travel as covered nights', () => {
 // happens to run past midnight would otherwise hide a real uncovered night.
 test('overnightTransit keeps `local` out of the nights-in-transit set', () => {
   const items = [
-    flight('f', 'red-eye', '2027-01-02', '2027-01-03'),
-    { id: 'l', type: 'local', title: 'Return to hotel', startDate: '2027-01-04', endDate: '2027-01-05', status: 'booked' },
-    { id: 't', type: 'transport', title: 'Tokyo to Kyoto', startDate: '2027-01-06', endDate: '2027-01-07', status: 'booked' },
+    flight('f', 'red-eye', '2027-10-09', '2027-10-10'),
+    { id: 'l', type: 'local', title: 'Return to hotel', startDate: '2027-10-11', endDate: '2027-10-12', status: 'booked' },
+    { id: 't', type: 'transport', title: 'Tokyo to Kyoto', startDate: '2027-10-13', endDate: '2027-10-14', status: 'booked' },
   ];
   assert.deepEqual(L.overnightTransit(items).map(it => it.id), ['f', 't']);
   assert.equal(L.isTransitSpan(items[1]), false);
@@ -679,20 +679,20 @@ test('overnightTransit keeps `local` out of the nights-in-transit set', () => {
 });
 
 test('a `local` hop across midnight does NOT cover the night, a transport leg does', () => {
-  const stays = [stay('a', 'Tokyo', '2026-12-30', '2027-01-02'), stay('b', 'Kyoto', '2027-01-03', '2027-01-05')];
-  const localHop = { id: 'l', type: 'local', title: 'Taxi to the night market', startDate: '2027-01-02', endDate: '2027-01-03', status: 'booked' };
-  const sleeper = { id: 't', type: 'transport', title: 'Tokyo to Kyoto sleeper', startDate: '2027-01-02', endDate: '2027-01-03', status: 'booked' };
+  const stays = [stay('a', 'Tokyo', '2027-10-06', '2027-10-09'), stay('b', 'Kyoto', '2027-10-10', '2027-10-12')];
+  const localHop = { id: 'l', type: 'local', title: 'Taxi to the night market', startDate: '2027-10-09', endDate: '2027-10-10', status: 'booked' };
+  const sleeper = { id: 't', type: 'transport', title: 'Tokyo to Kyoto sleeper', startDate: '2027-10-09', endDate: '2027-10-10', status: 'booked' };
   assert.deepEqual(
     L.coverageGaps(stays, null, L.overnightTransit([localHop])),
-    [{ start: '2027-01-02', end: '2027-01-03', nights: 1 }],
+    [{ start: '2027-10-09', end: '2027-10-10', nights: 1 }],
   );
   assert.deepEqual(L.coverageGaps(stays, null, L.overnightTransit([sleeper])), []);
 });
 
 test('tripStats never counts a `local` span as a booked night', () => {
   const trip = { items: [
-    stay('s', 'Tokyo', '2026-12-30', '2027-01-02'),
-    { id: 'l', type: 'local', title: 'Late taxi back', startDate: '2027-01-02', endDate: '2027-01-03', status: 'booked' },
+    stay('s', 'Tokyo', '2027-10-06', '2027-10-09'),
+    { id: 'l', type: 'local', title: 'Late taxi back', startDate: '2027-10-09', endDate: '2027-10-10', status: 'booked' },
   ] };
   assert.equal(L.tripStats(trip).bookedNights, 3);
 });
@@ -707,10 +707,10 @@ test('tripStats.count counts non-cancelled items only', () => {
     { id: 'n', type: 'note', title: 'Undated packing note', startDate: '', status: 'to-book' },
   ] }).count, 1);
   const trip = { items: [
-    stay('s', 'Tokyo', '2027-01-01', '2027-01-03'),
-    flight('f', 'OMA to HND', '2027-01-01'),
-    { id: 'a', type: 'activity', title: 'Museum', startDate: '2027-01-02', status: 'decide' },
-    { id: 'c', type: 'activity', title: 'Cancelled tour', startDate: '2027-01-02', status: 'cancelled' },
+    stay('s', 'Tokyo', '2027-10-08', '2027-10-10'),
+    flight('f', 'OMA to HND', '2027-10-08'),
+    { id: 'a', type: 'activity', title: 'Museum', startDate: '2027-10-09', status: 'decide' },
+    { id: 'c', type: 'activity', title: 'Cancelled tour', startDate: '2027-10-09', status: 'cancelled' },
   ] };
   assert.equal(L.tripStats(trip).count, 3);
   // restoring the cancelled item puts it straight back in the count
@@ -723,22 +723,22 @@ test('tripStats.count counts non-cancelled items only', () => {
 // and warn exactly as it did.
 test('old stored data typed `transport` behaves exactly as before', () => {
   const trip = { items: [
-    stay('t', 'Tokyo', '2027-01-01', '2027-01-05'),
-    { id: 'x', type: 'transport', title: 'Tokyo to Kyoto sleeper', location: '', startDate: '2027-01-05', endDate: '2027-01-06', status: 'booked' },
-    stay('k', 'Kyoto', '2027-01-06', '2027-01-08'),
+    stay('t', 'Tokyo', '2027-10-08', '2027-10-12'),
+    { id: 'x', type: 'transport', title: 'Tokyo to Kyoto sleeper', location: '', startDate: '2027-10-12', endDate: '2027-10-13', status: 'booked' },
+    stay('k', 'Kyoto', '2027-10-13', '2027-10-15'),
   ] };
   assert.deepEqual(L.validateItem(trip.items[1]), {});
   assert.equal(L.transportGaps(trip).length, 0);          // the leg still explains the city change
   assert.deepEqual(L.coverageGaps(
     trip.items.filter(L.isStay), null, L.overnightTransit(trip.items),
-  ), []);                                                  // the sleeper still covers Jan 5
+  ), []);                                                  // the sleeper still covers Oct 12
   assert.equal(L.tripStats(trip).bookedNights, 7);         // 4 + 1 on the train + 2
-  assert.equal(L.validateTripAction({ op: 'add', item: { type: 'transport', title: 'Bus', startDate: '2027-01-05' } }, trip).ok, true);
+  assert.equal(L.validateTripAction({ op: 'add', item: { type: 'transport', title: 'Bus', startDate: '2027-10-12' } }, trip).ok, true);
 });
 
 test('coverageGaps returns nothing for a fully covered trip or no stays', () => {
   assert.deepEqual(L.coverageGaps([]), []);
-  assert.deepEqual(L.coverageGaps([stay('a', 'Tokyo', '2027-01-01', '2027-01-05')]), []);
+  assert.deepEqual(L.coverageGaps([stay('a', 'Tokyo', '2027-10-08', '2027-10-12')]), []);
 });
 
 // ---------- a gap warning that fills itself in ----------
@@ -749,23 +749,23 @@ test('coverageGaps returns nothing for a fully covered trip or no stays', () => 
 
 test('stayPrefillForGap opens a stay on exactly the uncovered range', () => {
   const gaps = L.coverageGaps([
-    stay('a', 'Tokyo', '2027-01-01', '2027-01-05'),
-    stay('b', 'Kyoto', '2027-01-08', '2027-01-11'),
+    stay('a', 'Tokyo', '2027-10-08', '2027-10-12'),
+    stay('b', 'Kyoto', '2027-10-15', '2027-10-18'),
   ]);
-  assert.deepEqual(gaps, [{ start: '2027-01-05', end: '2027-01-08', nights: 3 }]);
+  assert.deepEqual(gaps, [{ start: '2027-10-12', end: '2027-10-15', nights: 3 }]);
   assert.deepEqual(L.stayPrefillForGap(gaps[0]), {
-    type: 'stay', startDate: '2027-01-05', endDate: '2027-01-08', nights: 3,
+    type: 'stay', startDate: '2027-10-12', endDate: '2027-10-15', nights: 3,
   });
 });
 
 test('stayPrefillForGap on a single uncovered night is a one-night stay', () => {
   const gaps = L.coverageGaps([
-    stay('a', 'Tokyo', '2027-01-01', '2027-01-05'),
-    stay('b', 'Kyoto', '2027-01-06', '2027-01-09'),
+    stay('a', 'Tokyo', '2027-10-08', '2027-10-12'),
+    stay('b', 'Kyoto', '2027-10-13', '2027-10-16'),
   ]);
   const pre = L.stayPrefillForGap(gaps[0]);
-  assert.equal(pre.startDate, '2027-01-05');
-  assert.equal(pre.endDate, '2027-01-06');
+  assert.equal(pre.startDate, '2027-10-12');
+  assert.equal(pre.endDate, '2027-10-13');
   assert.equal(pre.nights, 1);
   // and it passes the form's own validator, so the prefilled dialog can be
   // saved without the traveller touching a field
@@ -774,22 +774,22 @@ test('stayPrefillForGap on a single uncovered night is a one-night stay', () => 
 
 test('firstStayPrefill takes the EARLIEST hole when a trip has several', () => {
   const gaps = L.coverageGaps([
-    stay('a', 'Tokyo', '2027-01-01', '2027-01-03'),
-    stay('b', 'Kyoto', '2027-01-05', '2027-01-07'),
-    stay('c', 'Osaka', '2027-01-09', '2027-01-11'),
+    stay('a', 'Tokyo', '2027-10-08', '2027-10-10'),
+    stay('b', 'Kyoto', '2027-10-12', '2027-10-14'),
+    stay('c', 'Osaka', '2027-10-16', '2027-10-18'),
   ]);
   assert.equal(gaps.length, 2);
   assert.deepEqual(L.firstStayPrefill(gaps), {
-    type: 'stay', startDate: '2027-01-03', endDate: '2027-01-05', nights: 2,
+    type: 'stay', startDate: '2027-10-10', endDate: '2027-10-12', nights: 2,
   });
   // the second line offers its own hole, never the first one again
-  assert.equal(L.stayPrefillForGap(gaps[1]).startDate, '2027-01-07');
+  assert.equal(L.stayPrefillForGap(gaps[1]).startDate, '2027-10-14');
 });
 
 test('stayPrefillForGap refuses anything that is not a range of nights', () => {
   assert.equal(L.stayPrefillForGap(null), null);
-  assert.equal(L.stayPrefillForGap({ start: '2027-01-05', end: '2027-01-05', nights: 0 }), null);
-  assert.equal(L.stayPrefillForGap({ start: 'not a date', end: '2027-01-08' }), null);
+  assert.equal(L.stayPrefillForGap({ start: '2027-10-12', end: '2027-10-12', nights: 0 }), null);
+  assert.equal(L.stayPrefillForGap({ start: 'not a date', end: '2027-10-15' }), null);
   assert.equal(L.firstStayPrefill([]), null);
   assert.equal(L.firstStayPrefill(null), null);
 });
@@ -798,10 +798,10 @@ test('stayPrefillForGap refuses anything that is not a range of nights', () => {
 
 test('tripStats: booked nights = union of booked stays and overnight travel', () => {
   const trip = { items: [
-    flight('f1', 'OMA to HND', '2026-12-29', '2026-12-30'),        // night of Dec 29 on the plane
-    stay('s1', 'Tokyo', '2026-12-30', '2027-01-02'),               // 3 nights
-    stay('s2', 'Cheow Lan', '2027-01-02', '2027-01-03', 'decide'), // not booked
-    stay('s3', 'Phuket', '2027-01-03', '2027-01-05'),              // 2 nights
+    flight('f1', 'OMA to HND', '2027-10-05', '2027-10-06'),        // night of Oct 5 on the plane
+    stay('s1', 'Tokyo', '2027-10-06', '2027-10-09'),               // 3 nights
+    stay('s2', 'Cheow Lan', '2027-10-09', '2027-10-10', 'decide'), // not booked
+    stay('s3', 'Phuket', '2027-10-10', '2027-10-12'),              // 2 nights
   ] };
   const s = L.tripStats(trip);
   assert.equal(s.totalTripNights, 7);
@@ -810,17 +810,17 @@ test('tripStats: booked nights = union of booked stays and overnight travel', ()
 
 test('tripStats dedupes a night covered by both a red-eye and a stay', () => {
   const trip = { items: [
-    flight('f', 'red-eye', '2027-01-01', '2027-01-02'),
-    stay('s', 'City', '2027-01-01', '2027-01-03'),
+    flight('f', 'red-eye', '2027-10-08', '2027-10-09'),
+    stay('s', 'City', '2027-10-08', '2027-10-10'),
   ] };
   assert.equal(L.tripStats(trip).bookedNights, 2);
 });
 
 test('tripStats sums confirmed vs planned costs and ignores cancelled', () => {
   const trip = { items: [
-    stay('a', 'Tokyo', '2027-01-01', '2027-01-03', 'booked', 100),
-    stay('b', 'Kyoto', '2027-01-03', '2027-01-05', 'to-book', 50),
-    stay('c', 'Osaka', '2027-01-05', '2027-01-07', 'cancelled', 999),
+    stay('a', 'Tokyo', '2027-10-08', '2027-10-10', 'booked', 100),
+    stay('b', 'Kyoto', '2027-10-10', '2027-10-12', 'to-book', 50),
+    stay('c', 'Osaka', '2027-10-12', '2027-10-14', 'cancelled', 999),
   ] };
   const s = L.tripStats(trip);
   assert.equal(s.confirmed, 100);
@@ -857,8 +857,8 @@ test('showsCostBadge shows any real amount, including a refund', () => {
 
 test('hiding the zero badge is display-only: the totals still count it', () => {
   const trip = { items: [
-    stay('a', 'Tokyo', '2027-01-01', '2027-01-03', 'booked', 0),
-    stay('b', 'Kyoto', '2027-01-03', '2027-01-05', 'booked', 100),
+    stay('a', 'Tokyo', '2027-10-08', '2027-10-10', 'booked', 0),
+    stay('b', 'Kyoto', '2027-10-10', '2027-10-12', 'booked', 100),
   ] };
   const s = L.tripStats(trip);
   assert.equal(s.confirmed, 100);
@@ -930,11 +930,11 @@ test('a typed 0 is a decision, so it never falls through to the guess', () => {
 test('an estimate is shown but never summed, and a typed cost always is', () => {
   const trip = { items: [
     // the assistant's guesses: displayed, counted nowhere
-    { id: 'd', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-01-01', status: 'to-book', estCost: 45 },
-    { id: 'm', type: 'activity', title: 'teamLab Planets', startDate: '2027-01-01', status: 'booked', estCost: 38 },
+    { id: 'd', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-08', status: 'to-book', estCost: 45 },
+    { id: 'm', type: 'activity', title: 'teamLab Planets', startDate: '2027-10-08', status: 'booked', estCost: 38 },
     // numbers the traveller typed: counted, whatever the item type
-    { id: 'l', type: 'activity', title: 'Lunch: Ichiran', startDate: '2027-01-01', status: 'booked', cost: 12 },
-    { id: 'h', type: 'stay', title: 'Park Hyatt', startDate: '2027-01-01', endDate: '2027-01-03', status: 'to-book', cost: 600 },
+    { id: 'l', type: 'activity', title: 'Lunch: Ichiran', startDate: '2027-10-08', status: 'booked', cost: 12 },
+    { id: 'h', type: 'stay', title: 'Park Hyatt', startDate: '2027-10-08', endDate: '2027-10-10', status: 'to-book', cost: 600 },
   ] };
   const s = L.tripStats(trip);
   assert.equal(s.planned, 612);
@@ -958,8 +958,8 @@ test('sumInCurrency ignores estimates on every path, converted or not', () => {
 
 test('the budget comparison is built from typed costs only', () => {
   const trip = { budget: 500, items: [
-    { id: 'a', type: 'stay', title: 'Hotel', startDate: '2027-01-01', endDate: '2027-01-02', status: 'booked', cost: 400 },
-    { id: 'b', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-01-01', status: 'to-book', estCost: 200 },
+    { id: 'a', type: 'stay', title: 'Hotel', startDate: '2027-10-08', endDate: '2027-10-09', status: 'booked', cost: 400 },
+    { id: 'b', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-08', status: 'to-book', estCost: 200 },
   ] };
   const s = L.tripStats(trip);
   // 400 + a 200 guess must not read as over budget
@@ -968,10 +968,10 @@ test('the budget comparison is built from typed costs only', () => {
 });
 
 test('adopting an estimate is what moves the totals, by exactly its amount', () => {
-  const before = { items: [{ id: 'd', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-01-01', status: 'booked', estCost: 45 }] };
+  const before = { items: [{ id: 'd', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-08', status: 'booked', estCost: 45 }] };
   assert.equal(L.tripStats(before).planned, 0);
   // adoption: the number becomes the traveller's own and the guess is gone
-  const after = { items: [{ id: 'd', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-01-01', status: 'booked', cost: 45, costCurrency: 'USD' }] };
+  const after = { items: [{ id: 'd', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-08', status: 'booked', cost: 45, costCurrency: 'USD' }] };
   assert.equal(L.tripStats(after).planned, 45);
   assert.equal(L.tripStats(after).confirmed, 45);
   assert.equal(L.isEstimatedCost(after.items[0]), false);
@@ -1051,8 +1051,8 @@ test('a zero cost shows nothing at all, so "~$0.00" can never appear', () => {
 
 test('the tilde is presentation only: stored costs and totals are untouched', () => {
   const trip = { items: [
-    { id: 'a', type: 'activity', title: 'Dinner: Narisawa', status: 'to-book', startDate: '2027-01-02', cost: 45 },
-    { id: 'b', type: 'activity', title: 'Dinner: Sukiyabashi', status: 'booked', startDate: '2027-01-03', cost: 55 },
+    { id: 'a', type: 'activity', title: 'Dinner: Narisawa', status: 'to-book', startDate: '2027-10-09', cost: 45 },
+    { id: 'b', type: 'activity', title: 'Dinner: Sukiyabashi', status: 'booked', startDate: '2027-10-10', cost: 55 },
   ] };
   const s = L.tripStats(trip);
   assert.equal(s.planned, 100, 'an estimated price still counts in full');
@@ -1063,11 +1063,11 @@ test('the tilde is presentation only: stored costs and totals are untouched', ()
 
 test('tripStats trip end extends to a flight arrival date', () => {
   const trip = { items: [
-    stay('a', 'Tokyo', '2027-01-01', '2027-01-03'),
-    flight('f', 'home', '2027-01-03', '2027-01-04'),
+    stay('a', 'Tokyo', '2027-10-08', '2027-10-10'),
+    flight('f', 'home', '2027-10-10', '2027-10-11'),
   ] };
   const s = L.tripStats(trip);
-  assert.equal(s.end, '2027-01-04');
+  assert.equal(s.end, '2027-10-11');
 });
 
 // ---------- route helper math ----------
@@ -1306,7 +1306,7 @@ test('routeLinks offers rail only where a train could actually run', () => {
   const railIds = extra => L.routeLinks(Object.assign({ from: 'A', to: 'B', fromCc: 'FR', toCc: 'FR' }, extra))
     .filter(l => l.mode === 'rail').map(l => l.id);
   assert.deepEqual(railIds({ km: 400 }), ['rail']);
-  // intercontinental: landing in France is not a reason to show SNCF
+  // baycrest: landing in France is not a reason to show SNCF
   assert.deepEqual(railIds({ km: 9400 }), []);
   assert.deepEqual(railIds({ km: 400, island: true }), []);
 });
@@ -1507,55 +1507,55 @@ test('geoMatchNote stays silent when either level is unknown', () => {
 
 test('buildIcs maps a stay to an all-day event with exclusive end', () => {
   const ics = L.buildIcs({ name: 'Trip', items: [
-    stay('s', 'Tokyo', '2027-01-10', '2027-01-14'),
+    stay('s', 'Tokyo', '2027-10-17', '2027-10-21'),
   ] });
-  assert.match(ics, /DTSTART;VALUE=DATE:20270110/);
-  assert.match(ics, /DTEND;VALUE=DATE:20270114/);
+  assert.match(ics, /DTSTART;VALUE=DATE:20271017/);
+  assert.match(ics, /DTEND;VALUE=DATE:20271021/);
   assert.match(ics, /SUMMARY:Tokyo hotel/);
   // CRLF line endings in the generated string
   assert.ok(ics.includes('\r\n'));
 });
 
 test('buildIcs makes an overnight timed flight a floating VEVENT (no Z, no TZID)', () => {
-  const it = { id: 'f', type: 'flight', title: 'OMA to HND', location: '', startDate: '2027-01-01', endDate: '2027-01-02', startTime: '23:30', endTime: '06:15', status: 'booked' };
+  const it = { id: 'f', type: 'flight', title: 'OMA to HND', location: '', startDate: '2027-10-08', endDate: '2027-10-09', startTime: '23:30', endTime: '06:15', status: 'booked' };
   const ics = L.buildIcs({ name: 'T', items: [it] });
-  assert.match(ics, /DTSTART:20270101T233000/);
-  assert.match(ics, /DTEND:20270102T061500/);
-  assert.ok(!/DTSTART:20270101T233000Z/.test(ics));
+  assert.match(ics, /DTSTART:20271008T233000/);
+  assert.match(ics, /DTEND:20271009T061500/);
+  assert.ok(!/DTSTART:20271008T233000Z/.test(ics));
   assert.ok(!ics.includes('TZID'));
   assert.ok(!ics.includes('VTIMEZONE'));
 });
 
 test('buildIcs: timed event with no arrival date/time ends at DTSTART', () => {
-  const it = { id: 'f', type: 'transport', title: 'Train', location: '', startDate: '2027-01-05', endDate: '', startTime: '09:00', endTime: '', status: 'booked' };
+  const it = { id: 'f', type: 'transport', title: 'Train', location: '', startDate: '2027-10-12', endDate: '', startTime: '09:00', endTime: '', status: 'booked' };
   const ics = L.buildIcs({ name: 'T', items: [it] });
-  assert.match(ics, /DTSTART:20270105T090000/);
-  assert.match(ics, /DTEND:20270105T090000/);
+  assert.match(ics, /DTSTART:20271012T090000/);
+  assert.match(ics, /DTEND:20271012T090000/);
 });
 
 test('buildIcs makes untimed items single all-day events', () => {
-  const it = { id: 'a', type: 'activity', title: 'Museum', location: 'Rome', startDate: '2027-01-05', endDate: '', startTime: '', status: 'to-book' };
+  const it = { id: 'a', type: 'activity', title: 'Museum', location: 'Rome', startDate: '2027-10-12', endDate: '', startTime: '', status: 'to-book' };
   const ics = L.buildIcs({ name: 'T', items: [it] });
-  assert.match(ics, /DTSTART;VALUE=DATE:20270105/);
-  assert.match(ics, /DTEND;VALUE=DATE:20270106/);
+  assert.match(ics, /DTSTART;VALUE=DATE:20271012/);
+  assert.match(ics, /DTEND;VALUE=DATE:20271013/);
 });
 
 test('buildIcs excludes cancelled items', () => {
   const ics = L.buildIcs({ name: 'T', items: [
-    stay('keep', 'Tokyo', '2027-01-10', '2027-01-12'),
-    stay('drop', 'Osaka', '2027-01-12', '2027-01-14', 'cancelled'),
+    stay('keep', 'Tokyo', '2027-10-17', '2027-10-19'),
+    stay('drop', 'Osaka', '2027-10-19', '2027-10-21', 'cancelled'),
   ] });
   assert.ok(ics.includes('keep@trip-planner.shevato.com'));
   assert.ok(!ics.includes('drop@trip-planner.shevato.com'));
 });
 
 test('buildIcs uses a stable per-item UID', () => {
-  const ics = L.buildIcs({ name: 'T', items: [stay('abc-123', 'Tokyo', '2027-01-10', '2027-01-12')] });
+  const ics = L.buildIcs({ name: 'T', items: [stay('abc-123', 'Tokyo', '2027-10-17', '2027-10-19')] });
   assert.match(ics, /UID:abc-123@trip-planner\.shevato\.com/);
 });
 
 test('buildIcs escapes commas, semicolons and newlines per RFC 5545', () => {
-  const it = { id: 'n', type: 'note', title: 'Pack; check, twice', location: '', startDate: '2027-01-05', endDate: '', startTime: '', status: 'booked', details: 'line1\nline2' };
+  const it = { id: 'n', type: 'note', title: 'Pack; check, twice', location: '', startDate: '2027-10-12', endDate: '', startTime: '', status: 'booked', details: 'line1\nline2' };
   const ics = L.buildIcs({ name: 'T', items: [it] });
   assert.match(ics, /SUMMARY:Pack\\; check\\, twice/);
   assert.match(ics, /DESCRIPTION:line1\\nline2/);
@@ -1727,22 +1727,22 @@ function transport(id, title, startDate, endDate = '', status = 'booked', type =
 
 test('transportGaps flags a city change with no flight or transport between', () => {
   const trip = { items: [
-    stay('t', 'Tokyo', '2027-01-01', '2027-01-05'),
-    stay('k', 'Kyoto', '2027-01-05', '2027-01-08'),
+    stay('t', 'Tokyo', '2027-10-08', '2027-10-12'),
+    stay('k', 'Kyoto', '2027-10-12', '2027-10-15'),
   ] };
   const gaps = L.transportGaps(trip);
   assert.equal(gaps.length, 1);
   assert.deepEqual(
     { from: gaps[0].fromLocation, to: gaps[0].toLocation, s: gaps[0].gapStart, e: gaps[0].gapEnd },
-    { from: 'Tokyo', to: 'Kyoto', s: '2027-01-05', e: '2027-01-05' },
+    { from: 'Tokyo', to: 'Kyoto', s: '2027-10-12', e: '2027-10-12' },
   );
 });
 
 test('transportGaps: a transport dated inside the window clears the gap', () => {
   const trip = { items: [
-    stay('t', 'Tokyo', '2027-01-01', '2027-01-05'),
-    transport('x', 'Tokyo to Kyoto', '2027-01-05', '', 'booked', 'transport'),
-    stay('k', 'Kyoto', '2027-01-05', '2027-01-08'),
+    stay('t', 'Tokyo', '2027-10-08', '2027-10-12'),
+    transport('x', 'Tokyo to Kyoto', '2027-10-12', '', 'booked', 'transport'),
+    stay('k', 'Kyoto', '2027-10-12', '2027-10-15'),
   ] };
   assert.equal(L.transportGaps(trip).length, 0);
 });
@@ -1752,9 +1752,9 @@ test('transportGaps: a transport dated inside the window clears the gap', () => 
 // the two cities is booked.
 test('transportGaps: a `local` item does NOT clear a city change', () => {
   const trip = { items: [
-    stay('t', 'Tokyo', '2027-01-01', '2027-01-05'),
-    transport('x', 'Taxi to Tokyo Station', '2027-01-05', '', 'booked', 'local'),
-    stay('k', 'Kyoto', '2027-01-05', '2027-01-08'),
+    stay('t', 'Tokyo', '2027-10-08', '2027-10-12'),
+    transport('x', 'Taxi to Tokyo Station', '2027-10-12', '', 'booked', 'local'),
+    stay('k', 'Kyoto', '2027-10-12', '2027-10-15'),
   ] };
   const gaps = L.transportGaps(trip);
   assert.equal(gaps.length, 1);
@@ -1764,26 +1764,26 @@ test('transportGaps: a `local` item does NOT clear a city change', () => {
 
 test('transportGaps skips same-city consecutive stays', () => {
   const trip = { items: [
-    stay('a', 'Tokyo', '2027-01-01', '2027-01-05'),
-    stay('b', 'Tokyo', '2027-01-05', '2027-01-08'),
+    stay('a', 'Tokyo', '2027-10-08', '2027-10-12'),
+    stay('b', 'Tokyo', '2027-10-12', '2027-10-15'),
   ] };
   assert.equal(L.transportGaps(trip).length, 0);
 });
 
 test('transportGaps ignores a cancelled transport (gap stays)', () => {
   const trip = { items: [
-    stay('t', 'Tokyo', '2027-01-01', '2027-01-05'),
-    transport('x', 'Tokyo to Kyoto', '2027-01-05', '', 'cancelled', 'transport'),
-    stay('k', 'Kyoto', '2027-01-05', '2027-01-08'),
+    stay('t', 'Tokyo', '2027-10-08', '2027-10-12'),
+    transport('x', 'Tokyo to Kyoto', '2027-10-12', '', 'cancelled', 'transport'),
+    stay('k', 'Kyoto', '2027-10-12', '2027-10-15'),
   ] };
   assert.equal(L.transportGaps(trip).length, 1);
 });
 
 test('transportGaps skips a cancelled stay in the pairing', () => {
   const trip = { items: [
-    stay('t', 'Tokyo', '2027-01-01', '2027-01-05'),
-    stay('x', 'Osaka', '2027-01-05', '2027-01-06', 'cancelled'),
-    stay('k', 'Kyoto', '2027-01-06', '2027-01-08'),
+    stay('t', 'Tokyo', '2027-10-08', '2027-10-12'),
+    stay('x', 'Osaka', '2027-10-12', '2027-10-13', 'cancelled'),
+    stay('k', 'Kyoto', '2027-10-13', '2027-10-15'),
   ] };
   const gaps = L.transportGaps(trip);
   assert.equal(gaps.length, 1);
@@ -1794,24 +1794,24 @@ test('transportGaps skips a cancelled stay in the pairing', () => {
 // ---------- trip phase ----------
 
 test('tripPhase: before, during (first/last day) and after boundaries', () => {
-  assert.equal(L.tripPhase('2027-01-10', '2027-01-14', '2027-01-09').phase, 'before');
-  const first = L.tripPhase('2027-01-10', '2027-01-14', '2027-01-10');
+  assert.equal(L.tripPhase('2027-10-17', '2027-10-21', '2027-10-16').phase, 'before');
+  const first = L.tripPhase('2027-10-17', '2027-10-21', '2027-10-17');
   assert.equal(first.phase, 'during');
   assert.equal(first.dayNumber, 1);
   assert.equal(first.totalDays, 5);
-  const last = L.tripPhase('2027-01-10', '2027-01-14', '2027-01-14');
+  const last = L.tripPhase('2027-10-17', '2027-10-21', '2027-10-21');
   assert.equal(last.phase, 'during');
   assert.equal(last.dayNumber, 5);
-  assert.equal(L.tripPhase('2027-01-10', '2027-01-14', '2027-01-15').phase, 'after');
+  assert.equal(L.tripPhase('2027-10-17', '2027-10-21', '2027-10-22').phase, 'after');
 });
 
 test('isPastRow: stays by check-out, others by end or start', () => {
-  const today = '2027-01-10';
-  assert.equal(L.isPastRow(stay('s', 'Tokyo', '2027-01-05', '2027-01-09'), today), true);
-  assert.equal(L.isPastRow(stay('s', 'Tokyo', '2027-01-05', '2027-01-10'), today), false);
-  assert.equal(L.isPastRow(flight('f', 'X', '2027-01-08', '2027-01-09'), today), true);
-  assert.equal(L.isPastRow(flight('f', 'X', '2027-01-11'), today), false);
-  assert.equal(L.isPastRow(flight('f', 'X', '2027-01-09'), today), true);
+  const today = '2027-10-17';
+  assert.equal(L.isPastRow(stay('s', 'Tokyo', '2027-10-12', '2027-10-16'), today), true);
+  assert.equal(L.isPastRow(stay('s', 'Tokyo', '2027-10-12', '2027-10-17'), today), false);
+  assert.equal(L.isPastRow(flight('f', 'X', '2027-10-15', '2027-10-16'), today), true);
+  assert.equal(L.isPastRow(flight('f', 'X', '2027-10-18'), today), false);
+  assert.equal(L.isPastRow(flight('f', 'X', '2027-10-16'), today), true);
 });
 
 // ---------- day cards ----------
@@ -1864,7 +1864,7 @@ test('dayCards marks a bare day empty', () => {
   assert.equal(cards[1].stayingAt, null);
 });
 
-test('dayCards orders a day by time then type, checkout before checkin', () => {
+test('dayCards orders a day by time then type, checkout before checkin (and before the first flight or transport out)', () => {
   const trip = { items: [
     stay('leave', 'Rome', '2027-02-28', '2027-03-01'),
     stay('arrive', 'Florence', '2027-03-01', '2027-03-04'),
@@ -1874,7 +1874,9 @@ test('dayCards orders a day by time then type, checkout before checkin', () => {
   const day = L.dayCards(trip).find(c => c.date === '2027-03-01');
   assert.deepEqual(
     day.events.map(e => e.kind === 'item' ? e.item.id : e.kind),
-    ['flight', 'train', 'checkout', 'checkin']
+    // an untimed check-out is listed before the 07:00 flight that leaves the
+    // city, not at the assumed 11:00 after it (real-trip audit 2026-12-09)
+    ['checkout', 'flight', 'train', 'checkin']
   );
 });
 
@@ -1902,14 +1904,14 @@ test('dayCards sorts an 08:00 activity above a check-out on the same day', () =>
   // the assumed check-out time is late morning, so a real early activity must
   // land above it; the traveller is not told the hotel time we assumed
   const trip = { items: [
-    stay('h', 'Rome', '2027-02-27', '2027-03-01'),
+    stay('h', 'Rome', '2027-12-04', '2027-03-01'),
     timedItem('walk', 'activity', 'Morning walk', '2027-03-01', '08:00'),
   ] };
   const day = L.dayCards(trip).find(c => c.date === '2027-03-01');
   assert.deepEqual(day.events.map(e => e.kind === 'item' ? e.item.id : e.kind), ['walk', 'checkout']);
   // a late activity still falls below the check-out
   const trip2 = { items: [
-    stay('h', 'Rome', '2027-02-27', '2027-03-01'),
+    stay('h', 'Rome', '2027-12-04', '2027-03-01'),
     timedItem('lunch', 'activity', 'Lunch', '2027-03-01', '13:00'),
   ] };
   const day2 = L.dayCards(trip2).find(c => c.date === '2027-03-01');
@@ -1955,8 +1957,10 @@ test('dayCards renders a hand-set order, in both the timed and untimed lists', (
   assert.deepEqual(day.events.map(e => e.item.id), ['coffee', 'museum']);
 });
 
-// A stay carries no order, so the assumed check-in position it is drawn at
-// cannot be shoved around by a neighbour that has been reordered.
+// A stay carries no order, so the check-in position it is drawn at cannot be
+// shoved around by a neighbour that has been reordered. With no planned
+// arrival and no leg arriving at it, tonight's bed is listed at the end of the
+// day, where the route reaches it (2026-12-09; it used to sit at 15:00).
 test('dayCards keeps a stay row where its assumed time puts it', () => {
   const trip = { items: [
     stay('h', 'Rome', '2027-03-01', '2027-03-04'),
@@ -1965,9 +1969,9 @@ test('dayCards keeps a stay row where its assumed time puts it', () => {
     timedItem('c', 'activity', 'Dinner', '2027-03-01', '19:00'),
   ] };
   const before = L.dayCards(trip)[0].events.map(e => e.item.id);
-  assert.deepEqual(before, ['a', 'b', 'h', 'c']);   // check-in sits at 15:00
+  assert.deepEqual(before, ['a', 'b', 'c', 'h']);   // check-in at the end of the day
   L.applyManualOrder(trip.items, ['b', 'a']);
-  assert.deepEqual(L.dayCards(trip)[0].events.map(e => e.item.id), ['b', 'a', 'h', 'c']);
+  assert.deepEqual(L.dayCards(trip)[0].events.map(e => e.item.id), ['b', 'a', 'c', 'h']);
 });
 
 // ---------- the day picker's dropdown ----------
@@ -2065,7 +2069,7 @@ test('a day with no coverage has no city', () => {
 
 // ---------- morning city ----------
 
-const RESOLVES = new Set(['Omaha', 'tokyo', 'rome', 'osaka', 'shibuya']);
+const RESOLVES = new Set(['omaha', 'tokyo', 'rome', 'osaka', 'shibuya']);
 const geoOk = p => RESOLVES.has(String(p).trim().toLowerCase());
 
 test('stripPlaceCode drops airport and station codes', () => {
@@ -2097,9 +2101,9 @@ test('dayMorningCity prefers the stay you woke up in', () => {
 test('dayMorningCity falls back to the departure city of a flight-only day', () => {
   const items = [{
     id: 'f', type: 'flight', title: 'Omaha (OMA) to Tokyo (HND)',
-    startDate: '2026-12-29', endDate: '', status: 'booked', createdAt: 'f',
+    startDate: '2027-10-05', endDate: '', status: 'booked', createdAt: 'f',
   }];
-  assert.deepEqual(L.dayMorningCity(items, '2026-12-29', geoOk), { city: 'Omaha', source: 'travel-origin' });
+  assert.deepEqual(L.dayMorningCity(items, '2027-10-05', geoOk), { city: 'Omaha', source: 'travel-origin' });
 });
 
 test('dayMorningCity refuses a parsed origin the geocoder does not know', () => {
@@ -2127,10 +2131,10 @@ test('dayMorningCity falls through an unresolvable origin to a located item', ()
 
 test('dayMorningCity uses only the FIRST travel item of the day', () => {
   const items = [
-    { id: 'f1', type: 'flight', title: 'Omaha (OMA) to Tokyo (HND)', startDate: '2026-12-29', startTime: '06:00', status: 'booked', createdAt: 'f1' },
-    { id: 'f2', type: 'flight', title: 'Tokyo to Osaka', startDate: '2026-12-29', startTime: '20:00', status: 'booked', createdAt: 'f2' },
+    { id: 'f1', type: 'flight', title: 'Omaha (OMA) to Tokyo (HND)', startDate: '2027-10-05', startTime: '06:00', status: 'booked', createdAt: 'f1' },
+    { id: 'f2', type: 'flight', title: 'Tokyo to Osaka', startDate: '2027-10-05', startTime: '20:00', status: 'booked', createdAt: 'f2' },
   ];
-  assert.equal(L.dayMorningCity(items, '2026-12-29', geoOk).city, 'Omaha');
+  assert.equal(L.dayMorningCity(items, '2027-10-05', geoOk).city, 'Omaha');
 });
 
 test('dayMorningCity skips cancelled items and gives up cleanly', () => {
@@ -2152,7 +2156,7 @@ test('dayMorningCity without a gate trusts any parsed origin', () => {
 // may only ever produce a LABELLED assumption, and must give up (leaving the
 // traveller to pick) the moment the origin stops being a known place.
 
-const toCountry = { Omaha: 'US', denver: 'US', athens: 'GR', toronto: 'CA', tokyo: 'JP' };
+const toCountry = { omaha: 'US', denver: 'US', athens: 'GR', toronto: 'CA', tokyo: 'JP' };
 const ccOf = p => toCountry[String(p).trim().toLowerCase()] || '';
 
 test('departureOrigin reads the first non-cancelled flight of the trip', () => {
@@ -2314,7 +2318,7 @@ test('climateEndYear ends on the latest year whose month is complete', () => {
   assert.equal(L.climateEndYear('2027-03-10', 3, today), 2026);  // Mar 2026 is past
   assert.equal(L.climateEndYear('2027-10-05', 10, today), 2025); // Oct 2026 not complete yet
   assert.equal(L.climateEndYear('2027-11-05', 11, today), 2025);
-  assert.equal(L.climateEndYear('2026-12-20', 12, today), 2025); // the old rule, unchanged
+  assert.equal(L.climateEndYear('2027-09-26', 12, today), 2025); // the old rule, unchanged
   assert.equal(L.climateEndYear('2029-09-01', 9, today), 2026);
 });
 
@@ -2477,7 +2481,7 @@ test('docGuard enforces the 10-file and 2MB limits', () => {
 test('slimTripForShare drops empties, timestamps and long ids but keeps data', () => {
   const trip = { name: 'T', currency: 'USD', budget: null, visaExtras: [],
     items: [{ id: 'f9b2c8d1-aaaa-bbbb-cccc-1234567890ab', type: 'flight', title: 'A to B',
-      location: '', startDate: '2027-01-01', endDate: '', startTime: '07:35', endTime: '',
+      location: '', startDate: '2027-10-08', endDate: '', startTime: '07:35', endTime: '',
       status: 'booked', cost: 200, costCurrency: 'USD', costNote: '', details: '',
       createdAt: '2026-07-18T00:00:00Z' }] };
   const slim = L.slimTripForShare(trip);
@@ -2494,7 +2498,7 @@ test('slimTripForShare drops empties, timestamps and long ids but keeps data', (
 
 test('slimTripForShare carries the estimate so a shared plan shows what to expect', () => {
   const trip = { name: 'T', currency: 'USD', items: [
-    { id: 'x1', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-01-01',
+    { id: 'x1', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-08',
       status: 'to-book', cost: null, estCost: 45, estCostCurrency: 'JPY', createdAt: 'z' },
   ] };
   const slim = L.slimTripForShare(trip);
@@ -2507,9 +2511,9 @@ test('slimTripForShare carries the estimate so a shared plan shows what to expec
 
 test('slimTripForShare carries the traveller roster and per-item split', () => {
   const trip = { name: 'T', currency: 'USD', travelers: ['Alex', 'Sam'], items: [
-    { id: 'x1', type: 'stay', title: 'Hotel', startDate: '2027-01-01', endDate: '2027-01-03',
+    { id: 'x1', type: 'stay', title: 'Hotel', startDate: '2027-10-08', endDate: '2027-10-10',
       status: 'booked', cost: 200, travelers: ['Alex'], createdAt: 'z' },
-    { id: 'x2', type: 'flight', title: 'Home', startDate: '2027-01-03', status: 'booked',
+    { id: 'x2', type: 'flight', title: 'Home', startDate: '2027-10-10', status: 'booked',
       cost: 100, travelers: [], createdAt: 'z' },
   ] };
   const slim = L.slimTripForShare(trip);
@@ -2529,9 +2533,9 @@ test('buildCsv appends a travelers column without disturbing the cost total', ()
   assert.equal(cols.indexOf('travelers'), 17); // appended after confirmation, and still there
   assert.equal(cols.indexOf('cost'), 10); // cost column index is unchanged by the append
   const trip = { currency: 'USD', items: [
-    { id: 'a', type: 'stay', title: 'Hotel', startDate: '2027-01-01', endDate: '2027-01-02',
+    { id: 'a', type: 'stay', title: 'Hotel', startDate: '2027-10-08', endDate: '2027-10-09',
       status: 'booked', cost: 200, travelers: ['Alex', 'Sam'] },
-    { id: 'b', type: 'flight', title: 'Home', startDate: '2027-01-02', status: 'booked', cost: 100 },
+    { id: 'b', type: 'flight', title: 'Home', startDate: '2027-10-09', status: 'booked', cost: 100 },
   ] };
   const csv = L.buildCsv(trip, 'USD', null);
   assert.ok(csv.includes('"Alex; Sam"'));
@@ -2541,7 +2545,7 @@ test('buildCsv appends a travelers column without disturbing the cost total', ()
 
 test('the ICS export has nowhere honest to put a guess, so it carries none', () => {
   const trip = { name: 'T', items: [
-    { id: 'x1', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-01-01',
+    { id: 'x1', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-08',
       status: 'to-book', estCost: 45, estCostCurrency: 'USD' },
   ] };
   const ics = L.buildIcs(trip).replace(/\r\n /g, ''); // unfold before reading values
@@ -2555,7 +2559,7 @@ test('the ICS export has nowhere honest to put a guess, so it carries none', () 
 test('a proposal price is presented as an estimate, never as a cost', () => {
   const trip = { items: [] };
   const res = L.validateTripAction({ op: 'add', item: {
-    type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-01-01', cost: 45, costCurrency: 'JPY',
+    type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-08', cost: 45, costCurrency: 'JPY',
   } }, trip);
   assert.equal(res.ok, true);
   assert.equal(res.proposal.display.estCost, 45);
@@ -2569,9 +2573,9 @@ test('slimTripForShare keeps mapsQuery so the assistant sees verified places', (
   // Dropping it here would send the model a trip with no Maps context, and it
   // would re-suggest venues the traveller has already accepted.
   const trip = { name: 'T', currency: 'JPY', items: [
-    { id: 'a', type: 'activity', title: 'Dinner: Narisawa', startDate: '2026-12-31', mapsQuery: 'Narisawa Tokyo' },
-    { id: 'b', type: 'activity', title: 'Walk', startDate: '2026-12-31' },
-    { id: 'c', type: 'activity', title: 'Blank', startDate: '2026-12-31', mapsQuery: '' },
+    { id: 'a', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-07', mapsQuery: 'Narisawa Tokyo' },
+    { id: 'b', type: 'activity', title: 'Walk', startDate: '2027-10-07' },
+    { id: 'c', type: 'activity', title: 'Blank', startDate: '2027-10-07', mapsQuery: '' },
   ] };
   const slim = L.slimTripForShare(trip);
   assert.equal(slim.items[0].mapsQuery, 'Narisawa Tokyo');
@@ -2636,9 +2640,9 @@ test('hashForView is the inverse, with timeline as the clean default URL', () =>
 function bigTrip(itemCount, withMapsQuery) {
   const items = [];
   for (let i = 0; i < itemCount; i++) {
-    const base = { id: `f9b2c8d1-aaaa-bbbb-cccc-${String(i).padStart(12, '0')}`, startDate: '2026-12-31', status: 'to-book', cost: 12000, costCurrency: 'JPY' };
+    const base = { id: `f9b2c8d1-aaaa-bbbb-cccc-${String(i).padStart(12, '0')}`, startDate: '2027-10-07', status: 'to-book', cost: 12000, costCurrency: 'JPY' };
     const k = i % 5;
-    if (k === 0) items.push({ ...base, type: 'stay', title: 'Park Hotel Tokyo', location: 'Minato City, Tokyo', endDate: '2027-01-03' });
+    if (k === 0) items.push({ ...base, type: 'stay', title: 'Park Hotel Tokyo', location: 'Minato City, Tokyo', endDate: '2027-10-10' });
     else if (k === 1) items.push({ ...base, type: 'flight', title: 'NRT to ITM', startTime: '09:20', endTime: '10:45' });
     else items.push({ ...base, type: 'activity', title: 'Dinner: Narisawa', location: 'Minato City, Tokyo', startTime: '19:00', endTime: '21:00', details: 'Booked via concierge, 8 course tasting menu.', mapsQuery: withMapsQuery ? 'Narisawa, Minato City, Tokyo' : undefined });
   }
@@ -3145,7 +3149,7 @@ test('linkifySegments returns data only, never markup', () => {
 // ---------- assistant: buildPlanRequest ----------
 
 const planPrefs = over => ({
-  date: '2026-12-31',
+  date: '2027-10-07',
   activities: 3,
   drinks: 0,
   meals: { breakfast: true, lunch: true, dinner: true },
@@ -3170,7 +3174,7 @@ test('buildPlanRequest defaults ask for 2-3 activities and all three meals', () 
   assert.ok(out.includes('breakfast'));
   assert.ok(out.includes('lunch'));
   assert.ok(out.includes('dinner'));
-  assert.ok(out.includes('2026-12-31'));
+  assert.ok(out.includes('2027-10-07'));
 });
 
 test('buildPlanRequest activity count follows the top of the selected range, 0 skips activities', () => {
@@ -3280,10 +3284,10 @@ test('buildPlanRequest: a missing or unrecognisable non-array budget still defau
 
 test('buildPlanRequest lists existing activities as places not to repeat', () => {
   const trip = tripWith([
-    { id: 'a', type: 'activity', title: 'Senso-ji', startDate: '2026-12-30' },
-    { id: 'b', type: 'activity', title: 'Dinner: Narisawa', startDate: '2026-12-30' },
-    { id: 'c', type: 'stay', title: 'Park Hotel', startDate: '2026-12-29', endDate: '2027-01-03' },
-    { id: 'd', type: 'activity', title: 'Cancelled thing', startDate: '2026-12-30', status: 'cancelled' },
+    { id: 'a', type: 'activity', title: 'Senso-ji', startDate: '2027-10-06' },
+    { id: 'b', type: 'activity', title: 'Dinner: Narisawa', startDate: '2027-10-06' },
+    { id: 'c', type: 'stay', title: 'Park Hotel', startDate: '2027-10-05', endDate: '2027-10-10' },
+    { id: 'd', type: 'activity', title: 'Cancelled thing', startDate: '2027-10-06', status: 'cancelled' },
   ]);
   const out = L.buildPlanRequest(planPrefs(), trip);
   assert.match(out, /Do not repeat/);
@@ -3295,7 +3299,7 @@ test('buildPlanRequest lists existing activities as places not to repeat', () =>
 
 test('buildPlanRequest emits no dangling repeat sentence when there is nothing to avoid', () => {
   assert.doesNotMatch(L.buildPlanRequest(planPrefs(), emptyTrip()), /repeat/i);
-  const trip = tripWith([{ id: 'a', type: 'activity', title: 'Senso-ji', startDate: '2026-12-30' }]);
+  const trip = tripWith([{ id: 'a', type: 'activity', title: 'Senso-ji', startDate: '2027-10-06' }]);
   assert.doesNotMatch(L.buildPlanRequest(planPrefs({ repeatOk: true }), trip), /repeat/i);
 });
 
@@ -3309,7 +3313,7 @@ test('buildPlanRequest appends a non-empty note verbatim as the last line', () =
 
 test('buildPlanRequest caps the request at 900 characters and keeps the note', () => {
   const items = [];
-  for (let i = 0; i < 40; i++) items.push({ id: 'a' + i, type: 'activity', title: `A very long existing activity title number ${i}`, startDate: '2026-12-30' });
+  for (let i = 0; i < 40; i++) items.push({ id: 'a' + i, type: 'activity', title: `A very long existing activity title number ${i}`, startDate: '2027-10-06' });
   const out = L.buildPlanRequest(planPrefs({ note: 'Keep it walkable.' }), tripWith(items));
   assert.ok(out.length <= 900, `length was ${out.length}`);
   assert.ok(out.includes('Also: Keep it walkable.'), out);
@@ -3363,7 +3367,7 @@ test('buildPlanRequest states breakfast as the only thing to plan for the report
     meals: { breakfast: true, lunch: false, dinner: false },
   }), emptyTrip());
   assert.equal(out, [
-    'Plan my day for 2026-12-31.',
+    'Plan my day for 2027-10-07.',
     'I want to be at my first planned stop at 6:30 AM, with any travel to it before that time, and want to be back at my hotel by 8:00 PM.',
     'Plan breakfast, and give me 3 options for each one.',
     'Only plan breakfast. Do not suggest activities, lunch, dinner or drinks.',
@@ -3373,7 +3377,7 @@ test('buildPlanRequest states breakfast as the only thing to plan for the report
 
 test('buildPlanRequest stays under 900 chars with the longest exclusion plus a full note', () => {
   const items = [];
-  for (let i = 0; i < 40; i++) items.push({ id: 'a' + i, type: 'activity', title: `A very long existing activity title number ${i}`, startDate: '2026-12-30' });
+  for (let i = 0; i < 40; i++) items.push({ id: 'a' + i, type: 'activity', title: `A very long existing activity title number ${i}`, startDate: '2027-10-06' });
   const out = L.buildPlanRequest(planPrefs({
     activities: 0, drinks: 0, meals: { breakfast: false, lunch: false, dinner: true },
     note: 'x'.repeat(300),
@@ -3388,7 +3392,7 @@ test('buildPlanRequest never emits an em dash', () => {
     drinks: 3, activities: 4, budget: 4,
     styles: { activities: ['art'], drinks: ['rooftop', 'classy'], meals: ['local'] },
     note: 'nothing fancy',
-  }), tripWith([{ id: 'a', type: 'activity', title: 'Senso-ji', startDate: '2026-12-30' }]));
+  }), tripWith([{ id: 'a', type: 'activity', title: 'Senso-ji', startDate: '2027-10-06' }]));
   assert.doesNotMatch(out, /—/);
 });
 
@@ -3790,7 +3794,7 @@ test('special characters survive unescaped exactly once, so the DOM escape is th
 });
 
 test('a reply carrying a tripActions fence renders only the prose', () => {
-  const raw = 'Here is the plan:\n\n- **Day 1:** Shibuya\n\n```json\n{"tripActions":[{"op":"add","item":{"type":"activity","title":"Shibuya Sky","startDate":"2027-01-16"}}]}\n```\n\nEnjoy!';
+  const raw = 'Here is the plan:\n\n- **Day 1:** Shibuya\n\n```json\n{"tripActions":[{"op":"add","item":{"type":"activity","title":"Shibuya Sky","startDate":"2027-10-23"}}]}\n```\n\nEnjoy!';
   const { actions, cleanedText } = L.extractTripActions(raw);
   assert.equal(actions.length, 1);
   const blocks = L.parseMarkdown(cleanedText);
@@ -4831,7 +4835,7 @@ test('normalizeBudgetFrom keeps a floor that is one and drops one that is not', 
 });
 
 test('a share link carries the lower end of a budget range but never invents one', () => {
-  const items = [{ id: 'x', type: 'note', title: 'n', startDate: '2027-01-01', status: 'to-book' }];
+  const items = [{ id: 'x', type: 'note', title: 'n', startDate: '2027-10-08', status: 'to-book' }];
   const ranged = L.slimTripForShare({ name: 'T', currency: 'USD', budget: 5000, budgetFrom: 3000, items });
   assert.equal(ranged.budget, 5000);
   assert.equal(ranged.budgetFrom, 3000);
@@ -6153,9 +6157,9 @@ function bookedItem(extra) {
 }
 
 test('slimTripForShare carries the booking deadline and the payment tag', () => {
-  const trip = { name: 'T', currency: 'USD', items: [bookedItem({ bookBy: '2027-02-10', payment: 'prepaid' })] };
+  const trip = { name: 'T', currency: 'USD', items: [bookedItem({ bookBy: '2027-11-17', payment: 'prepaid' })] };
   const slim = L.slimTripForShare(trip);
-  assert.equal(slim.items[0].bookBy, '2027-02-10');
+  assert.equal(slim.items[0].bookBy, '2027-11-17');
   assert.equal(slim.items[0].payment, 'prepaid');
 });
 
@@ -6173,17 +6177,20 @@ test('a trip using neither field shares byte-for-byte the payload it did before'
   // The fragment carries the whole trip, warns past 8k and is refused past 30k,
   // so "two more optional fields" may not cost a single byte on a trip that
   // never uses them. This literal is the pre-change output, captured before the
-  // fields were added to the keep list.
+  // fields were added to the keep list. Since 2026-12-09 the payload lists its
+  // keys in the canonical order (confirmation before cost), so the pin is the
+  // same keys and values in the same number of bytes.
   const trip = { name: 'T', currency: 'USD', items: [
     { id: 'f9b2c8d1-aaaa-bbbb-cccc-1234567890ab', type: 'flight', title: 'A to B', location: 'JFK',
       startDate: '2027-03-01', endDate: '', startTime: '07:35', endTime: '', status: 'to-book',
       cost: 200, costCurrency: 'USD', costNote: '', confirmation: 'XJ7K2Q', details: '',
       bookBy: '', createdAt: '2026-07-18T00:00:00Z' },
   ] };
-  assert.equal(
-    JSON.stringify(L.slimTripForShare(trip)),
-    '{"name":"T","currency":"USD","items":[{"id":"i1","type":"flight","title":"A to B","location":"JFK","startDate":"2027-03-01","startTime":"07:35","status":"to-book","cost":200,"costCurrency":"USD","confirmation":"XJ7K2Q"}]}',
-  );
+  const before = '{"name":"T","currency":"USD","items":[{"id":"i1","type":"flight","title":"A to B","location":"JFK","startDate":"2027-03-01","startTime":"07:35","status":"to-book","cost":200,"costCurrency":"USD","confirmation":"XJ7K2Q"}]}';
+  const now = JSON.stringify(L.slimTripForShare(trip));
+  assert.equal(now.length, before.length);
+  assert.deepEqual(JSON.parse(now), JSON.parse(before));
+  assert.equal(now, '{"name":"T","currency":"USD","items":[{"id":"i1","type":"flight","title":"A to B","location":"JFK","startDate":"2027-03-01","startTime":"07:35","status":"to-book","confirmation":"XJ7K2Q","cost":200,"costCurrency":"USD"}]}');
 });
 
 // The link itself: slim -> JSON -> deflate -> base64url, and back. Same steps
@@ -6198,12 +6205,12 @@ async function through(Ctor, bytes) {
 }
 
 test('both fields survive the real share link round trip and the receiver guards', async () => {
-  const trip = { name: 'T', currency: 'USD', items: [bookedItem({ bookBy: '2027-02-10', payment: 'cash' })] };
+  const trip = { name: 'T', currency: 'USD', items: [bookedItem({ bookBy: '2027-11-17', payment: 'cash' })] };
   const json = JSON.stringify({ version: 1, trip: L.slimTripForShare(trip) });
   const link = L.bytesToBase64url(await through(CompressionStream, new TextEncoder().encode(json)));
   const back = JSON.parse(new TextDecoder().decode(await through(DecompressionStream, L.base64urlToBytes(link))));
   const item = back.trip.items[0];
-  assert.equal(item.bookBy, '2027-02-10');
+  assert.equal(item.bookBy, '2027-11-17');
   assert.equal(item.payment, 'cash');
   // sanitizeItem (app.js) clears a bookBy that is not a real date and drops a
   // payment outside the picker's three, so a payload that failed either guard
@@ -6211,15 +6218,15 @@ test('both fields survive the real share link round trip and the receiver guards
   assert.equal(L.isIsoDate(item.bookBy), true);
   assert.ok(['cash', 'card', 'prepaid'].includes(item.payment));
   // and the deadline is still actionable on the far side
-  assert.deepEqual(L.bookingDeadlines([{ ...item, id: 'x1' }], '2027-02-08'),
-    [{ id: 'x1', title: 'Museum', date: '2027-02-10', daysLeft: 2, kind: 'due' }]);
+  assert.deepEqual(L.bookingDeadlines([{ ...item, id: 'x1' }], '2027-11-15'),
+    [{ id: 'x1', title: 'Museum', date: '2027-11-17', daysLeft: 2, kind: 'due' }]);
 });
 
 test('buildCsv APPENDS new columns, leaving every prior column where it was', () => {
   const cols = L.csvColumns('USD');
   // the running contract: every column added since the first export has gone
   // on the END, so a spreadsheet built against an older file keeps its indexes
-  assert.deepEqual(cols.slice(-3), ['bookBy', 'paymentMethod', 'category']);
+  assert.deepEqual(cols.slice(-4), ['bookBy', 'paymentMethod', 'category', 'plan']);
   assert.equal(cols.indexOf('cost'), 10);
   assert.equal(cols.indexOf('confirmation'), 16);
   assert.equal(cols.indexOf('travelers'), 17);
@@ -6240,14 +6247,14 @@ test('CSV carries the food & drink category in its own column, never in the titl
 
 test('CSV prints the payment wording a person reads, not the stored token', () => {
   const trip = { name: 'T', currency: 'USD', items: [
-    bookedItem({ id: 'a', bookBy: '2027-02-10', payment: 'prepaid' }),
+    bookedItem({ id: 'a', bookBy: '2027-11-17', payment: 'prepaid' }),
     bookedItem({ id: 'b', startDate: '2027-03-02', payment: 'cash' }),
     bookedItem({ id: 'c', startDate: '2027-03-03', payment: 'card' }),
   ] };
   const rows = parseCsv(L.buildCsv(trip, 'USD', null));
   const head = rows[0];
   const bookByCol = head.indexOf('bookBy'), payCol = head.indexOf('paymentMethod');
-  assert.equal(rows[1][bookByCol], '2027-02-10');
+  assert.equal(rows[1][bookByCol], '2027-11-17');
   assert.deepEqual(rows.slice(1).map(r => r[payCol]), ['Prepaid / already paid', 'Cash', 'Card']);
   assert.ok(!/"prepaid"/.test(L.buildCsv(trip, 'USD', null)));
 });
@@ -6264,13 +6271,13 @@ test('an item using neither field gets two empty cells, not the word undefined',
 
 test('a comma and a quote earlier in the row cannot shift the two new columns', () => {
   const trip = { name: 'T', currency: 'USD', items: [
-    bookedItem({ title: 'Dinner: Ki"chi, Rome', costNote: 'split, later', bookBy: '2027-02-10', payment: 'cash' }),
+    bookedItem({ title: 'Dinner: Ki"chi, Rome', costNote: 'split, later', bookBy: '2027-11-17', payment: 'cash' }),
   ] };
   const rows = parseCsv(L.buildCsv(trip, 'USD', null));
   const head = rows[0];
   assert.equal(rows[1].length, head.length);
   assert.equal(rows[1][head.indexOf('title')], 'Dinner: Ki"chi, Rome');
-  assert.equal(rows[1][head.indexOf('bookBy')], '2027-02-10');
+  assert.equal(rows[1][head.indexOf('bookBy')], '2027-11-17');
   assert.equal(rows[1][head.indexOf('paymentMethod')], 'Cash');
 });
 
@@ -6284,15 +6291,15 @@ function icsDesc(item) {
 }
 
 test('the calendar entry carries the deadline and the payment, as readable text', () => {
-  const desc = icsDesc(bookedItem({ confirmation: 'XJ7K2Q', bookBy: '2027-02-10', payment: 'prepaid', costNote: 'cash, on arrival' }));
+  const desc = icsDesc(bookedItem({ confirmation: 'XJ7K2Q', bookBy: '2027-11-17', payment: 'prepaid', costNote: 'cash, on arrival' }));
   // a raw ISO string in the middle of a sentence is not what a calendar shows
-  assert.ok(!desc.includes('2027-02-10'));
-  assert.equal(desc, 'DESCRIPTION:Ref: XJ7K2Q\\nStatus: To book\\nBook by: February 10\\, 2027\\nPayment: Prepaid / already paid\\ncash\\, on arrival');
+  assert.ok(!desc.includes('2027-11-17'));
+  assert.equal(desc, 'DESCRIPTION:Ref: XJ7K2Q\\nStatus: To book\\nBook by: November 17\\, 2027\\nPayment: Prepaid / already paid\\ncash\\, on arrival');
 });
 
 test('each ICS line appears only with its own field', () => {
-  const onlyDeadline = icsDesc(bookedItem({ bookBy: '2027-02-10' }));
-  assert.ok(onlyDeadline.includes('Book by: February 10'));
+  const onlyDeadline = icsDesc(bookedItem({ bookBy: '2027-11-17' }));
+  assert.ok(onlyDeadline.includes('Book by: November 17'));
   assert.ok(!onlyDeadline.includes('Payment:'));
   const onlyPayment = icsDesc(bookedItem({ payment: 'card' }));
   assert.ok(onlyPayment.includes('Payment: Card'));
@@ -6820,7 +6827,7 @@ test('naming a metro finds its gateway even when the data files it elsewhere', (
 });
 
 test('Washington answers DCA, not Dulles (owner decision)', () => {
-  // Dulles is the intercontinental gateway, but Reagan National is inside the
+  // Dulles is the baycrest gateway, but Reagan National is inside the
   // city and is what its city field says it is. IAD is deliberately absent
   // from PRIMARY_HUBS so no metro promotion fires and the plain city match
   // wins. Pinned because the "obvious" change is to add IAD back.
@@ -7183,20 +7190,20 @@ test('pickVenueFeature refuses a top hit the query does not account for', () => 
 
 test('dayAnchor starts the day at its covering stay, else at the morning city', () => {
   const items = [
-    stay('s1', 'Tokyo', '2027-01-16', '2027-01-19'),
-    { id: 'a1', type: 'activity', title: 'teamLab', location: 'Tokyo', startDate: '2027-01-20', startTime: '10:00', status: 'to-book' },
+    stay('s1', 'Tokyo', '2027-10-23', '2027-10-26'),
+    { id: 'a1', type: 'activity', title: 'teamLab', location: 'Tokyo', startDate: '2027-10-27', startTime: '10:00', status: 'to-book' },
   ];
-  const inStay = L.dayAnchor(items, '2027-01-17');
+  const inStay = L.dayAnchor(items, '2027-10-24');
   assert.equal(inStay.source, 'stay');
   assert.equal(inStay.item.id, 's1');
   assert.equal(inStay.label, 'Tokyo hotel');
   assert.equal(inStay.city, 'Tokyo');
   // no bed that day: the anchor is the city the day-card chip already names
-  const noStay = L.dayAnchor(items, '2027-01-20');
+  const noStay = L.dayAnchor(items, '2027-10-27');
   assert.equal(noStay.source, 'city');
   assert.equal(noStay.item, null);
   assert.equal(noStay.label, 'Tokyo');
-  assert.equal(L.dayAnchor([], '2027-01-20'), null);
+  assert.equal(L.dayAnchor([], '2027-10-27'), null);
 });
 
 test('parseTravelArrival takes the LAST "to" half, with label, city and code', () => {
@@ -7216,43 +7223,43 @@ test('parseTravelArrival takes the LAST "to" half, with label, city and code', (
 // (a morning in the departure city) switches the rule off entirely.
 test('dayArrival finds the leg that opens the day and yields to earlier plans', () => {
   const flight = { id: 'f1', type: 'flight', title: 'Boston (BOS) to Keflavik (KEF)',
-    startDate: '2027-01-16', startTime: '21:30', endDate: '2027-01-17', endTime: '06:45', status: 'booked' };
-  const hotel = stay('s1', 'Reykjavik', '2027-01-17', '2027-01-20');
+    startDate: '2027-10-23', startTime: '21:30', endDate: '2027-10-24', endTime: '06:45', status: 'booked' };
+  const hotel = stay('s1', 'Reykjavik', '2027-10-24', '2027-10-27');
   // the overnight leg claims its LANDING day, not its takeoff day
-  assert.equal(L.dayArrival([flight, hotel], '2027-01-16'), null);
-  const arr = L.dayArrival([flight, hotel], '2027-01-17');
+  assert.equal(L.dayArrival([flight, hotel], '2027-10-23'), null);
+  const arr = L.dayArrival([flight, hotel], '2027-10-24');
   assert.equal(arr.item.id, 'f1');
   assert.equal(arr.iata, 'KEF');
   assert.equal(arr.city, 'Keflavik');
   // a stay check-in never blocks; a located activity BEFORE the arrival does
   const early = { id: 'a1', type: 'activity', title: 'Breakfast: somewhere', location: 'Boston',
-    startDate: '2027-01-17', startTime: '05:00', status: 'to-book' };
-  assert.equal(L.dayArrival([flight, hotel, early], '2027-01-17'), null);
+    startDate: '2027-10-24', startTime: '05:00', status: 'to-book' };
+  assert.equal(L.dayArrival([flight, hotel, early], '2027-10-24'), null);
   // a located activity AFTER the arrival is exactly the point, and blocks nothing
   const later = { ...early, id: 'a2', startTime: '10:00', location: 'Reykjavik' };
-  assert.equal(L.dayArrival([flight, hotel, later], '2027-01-17').item.id, 'f1');
+  assert.equal(L.dayArrival([flight, hotel, later], '2027-10-24').item.id, 'f1');
   // a same-day leg claims its own day via its end (or start) time
   const train = { id: 't1', type: 'transport', title: 'Reykjavik to Akureyri',
-    startDate: '2027-01-20', startTime: '09:00', endTime: '16:30', status: 'booked' };
-  assert.equal(L.dayArrival([train], '2027-01-20').city, 'Akureyri');
+    startDate: '2027-10-27', startTime: '09:00', endTime: '16:30', status: 'booked' };
+  assert.equal(L.dayArrival([train], '2027-10-27').city, 'Akureyri');
   // a timeless leg cannot be ordered against the day and claims nothing
-  const timeless = { id: 't2', type: 'transport', title: 'A to B', startDate: '2027-01-21', status: 'booked' };
-  assert.equal(L.dayArrival([timeless], '2027-01-21'), null);
+  const timeless = { id: 't2', type: 'transport', title: 'A to B', startDate: '2027-10-28', status: 'booked' };
+  assert.equal(L.dayArrival([timeless], '2027-10-28'), null);
   // cancelled legs never anchor anything
-  assert.equal(L.dayArrival([{ ...flight, status: 'cancelled' }], '2027-01-17'), null);
+  assert.equal(L.dayArrival([{ ...flight, status: 'cancelled' }], '2027-10-24'), null);
 });
 
 test('dayAnchor prefers the day-opening arrival over the covering stay', () => {
   const flight = { id: 'f1', type: 'flight', title: 'Boston (BOS) to Keflavik (KEF)',
-    startDate: '2027-01-16', startTime: '21:30', endDate: '2027-01-17', endTime: '06:45', status: 'booked' };
-  const hotel = stay('s1', 'Reykjavik', '2027-01-17', '2027-01-20');
-  const a = L.dayAnchor([flight, hotel], '2027-01-17');
+    startDate: '2027-10-23', startTime: '21:30', endDate: '2027-10-24', endTime: '06:45', status: 'booked' };
+  const hotel = stay('s1', 'Reykjavik', '2027-10-24', '2027-10-27');
+  const a = L.dayAnchor([flight, hotel], '2027-10-24');
   assert.equal(a.source, 'arrival');
   assert.equal(a.item.id, 'f1');
   assert.equal(a.label, 'Keflavik (KEF)');
   assert.equal(a.iata, 'KEF');
   // the next morning there is no arrival, so the stay anchors as always
-  assert.equal(L.dayAnchor([flight, hotel], '2027-01-18').source, 'stay');
+  assert.equal(L.dayAnchor([flight, hotel], '2027-10-25').source, 'stay');
 });
 
 test('dayDistanceChain measures from the anchor, then from each located stop', () => {
@@ -7443,40 +7450,40 @@ test('distance wording prints exactly ONE unit, chosen by the preference', () =>
 
 const BKK_FLIGHT = {
   id: 'f1', type: 'flight', title: 'Tokyo (HND) to Bangkok (BKK)',
-  startDate: '2027-01-16', startTime: '09:00', endTime: '13:30', status: 'booked',
+  startDate: '2027-10-23', startTime: '09:00', endTime: '13:30', status: 'booked',
 };
 const BKK_HOTEL = {
-  id: 's1', type: 'stay', title: 'Riverside Grand Bangkok', location: 'Bangkok',
-  startDate: '2027-01-16', endDate: '2027-01-20', status: 'booked',
+  id: 's1', type: 'stay', title: 'Kaiyoka Grand Lumio Bangkok', location: 'Bangkok',
+  startDate: '2027-10-23', endDate: '2027-10-27', status: 'booked',
 };
 
 test('proposalOrigin: an evening on the arrival day starts at the hotel, not the airport', () => {
   const items = [BKK_FLIGHT, BKK_HOTEL];
   // the DAY still opens at the airport - the Days-view chain is untouched
-  assert.equal(L.dayAnchor(items, '2027-01-16').source, 'arrival');
+  assert.equal(L.dayAnchor(items, '2027-10-23').source, 'arrival');
   // but by 20:00 the traveller has landed AND checked in
-  const evening = L.proposalOrigin(items, '2027-01-16', '20:00');
+  const evening = L.proposalOrigin(items, '2027-10-23', '20:00');
   assert.equal(evening.source, 'stay');
-  assert.equal(evening.label, 'Riverside Grand Bangkok');
+  assert.equal(evening.label, 'Kaiyoka Grand Lumio Bangkok');
   assert.equal(evening.city, 'Bangkok');
   // ...with no bed booked, the airport is still the honest answer
-  assert.equal(L.proposalOrigin([BKK_FLIGHT], '2027-01-16', '20:00').iata, 'BKK');
+  assert.equal(L.proposalOrigin([BKK_FLIGHT], '2027-10-23', '20:00').iata, 'BKK');
 });
 
 test('proposalOrigin: the previous scheduled activity wins over the day anchor', () => {
   const lunch = {
     id: 'a1', type: 'activity', title: 'Lunch: Jay Fai', location: 'Bangkok',
-    mapsQuery: 'Jay Fai Bangkok', startDate: '2027-01-17', startTime: '13:00', status: 'to-book',
+    mapsQuery: 'Jay Fai Bangkok', startDate: '2027-10-24', startTime: '13:00', status: 'to-book',
   };
   const items = [BKK_HOTEL, lunch];
-  const after = L.proposalOrigin(items, '2027-01-17', '20:00');
+  const after = L.proposalOrigin(items, '2027-10-24', '20:00');
   assert.equal(after.source, 'item');
   assert.equal(after.item.id, 'a1');
   assert.equal(after.label, 'Lunch: Jay Fai');
   // a suggestion BEFORE it falls back to the bed, not forward to lunch
-  assert.equal(L.proposalOrigin(items, '2027-01-17', '09:00').source, 'stay');
+  assert.equal(L.proposalOrigin(items, '2027-10-24', '09:00').source, 'stay');
   // and a cancelled plan is not somewhere the traveller will be
-  assert.equal(L.proposalOrigin([BKK_HOTEL, { ...lunch, status: 'cancelled' }], '2027-01-17', '20:00').source, 'stay');
+  assert.equal(L.proposalOrigin([BKK_HOTEL, { ...lunch, status: 'cancelled' }], '2027-10-24', '20:00').source, 'stay');
 });
 
 test('proposalOrigin: a mid-day leg puts the traveller where it LANDS', () => {
@@ -7484,23 +7491,23 @@ test('proposalOrigin: a mid-day leg puts the traveller where it LANDS', () => {
   // keeps the code the bundled airports table can pin exactly
   const hop = {
     id: 't1', type: 'transport', title: 'Bangkok to Ayutthaya', location: '',
-    startDate: '2027-01-18', startTime: '10:00', endTime: '11:30', status: 'booked',
+    startDate: '2027-10-25', startTime: '10:00', endTime: '11:30', status: 'booked',
   };
-  const o = L.proposalOrigin([hop], '2027-01-18', '13:00');
+  const o = L.proposalOrigin([hop], '2027-10-25', '13:00');
   assert.equal(o.source, 'arrival');
   assert.equal(o.city, 'Ayutthaya');
   // an unparseable leg title names nowhere and is skipped rather than guessed
-  assert.equal(L.proposalOrigin([{ ...hop, title: 'Day trip' }], '2027-01-18', '13:00'), null);
+  assert.equal(L.proposalOrigin([{ ...hop, title: 'Day trip' }], '2027-10-25', '13:00'), null);
 });
 
 test('proposalOrigin: a stay never claims a day it does not cover, and empty is null', () => {
   // multiple hotels on one trip: each day measures from ITS OWN bed
-  const kyoto = { id: 's2', type: 'stay', title: 'Kyoto Ryokan', location: 'Kyoto', startDate: '2027-01-20', endDate: '2027-01-23', status: 'booked' };
+  const kyoto = { id: 's2', type: 'stay', title: 'Kyoto Ryokan', location: 'Kyoto', startDate: '2027-10-27', endDate: '2027-10-30', status: 'booked' };
   const items = [BKK_HOTEL, kyoto];
-  assert.equal(L.proposalOrigin(items, '2027-01-17', '20:00').label, 'Riverside Grand Bangkok');
-  assert.equal(L.proposalOrigin(items, '2027-01-21', '20:00').label, 'Kyoto Ryokan');
+  assert.equal(L.proposalOrigin(items, '2027-10-24', '20:00').label, 'Kaiyoka Grand Lumio Bangkok');
+  assert.equal(L.proposalOrigin(items, '2027-10-28', '20:00').label, 'Kyoto Ryokan');
   // nothing at all to measure from: no origin, which renders as no chip
-  assert.equal(L.proposalOrigin([], '2027-01-16', '20:00'), null);
+  assert.equal(L.proposalOrigin([], '2027-10-23', '20:00'), null);
   assert.equal(L.proposalOrigin(null, '', ''), null);
   assert.equal(L.proposalOrigin([BKK_HOTEL], 'not-a-date', '20:00'), null);
 });
@@ -7508,22 +7515,22 @@ test('proposalOrigin: a stay never claims a day it does not cover, and empty is 
 test('proposalOrigin: a garbage time degrades to the day anchor rather than throwing', () => {
   const items = [BKK_HOTEL];
   for (const t of [null, undefined, '', '25:99', 'evening', 7, {}]) {
-    assert.equal(L.proposalOrigin(items, '2027-01-17', t).source, 'stay', String(t));
+    assert.equal(L.proposalOrigin(items, '2027-10-24', t).source, 'stay', String(t));
   }
 });
 
 // ---------- assistant: chaining a BATCH of suggestions ----------
 
 test('suggestionOrigins: a later card measures from an earlier card, not the hotel', () => {
-  const hotel = { key: 'c:bangkok', lat: 13.75, lon: 100.5, label: 'Riverside Grand Bangkok' };
+  const hotel = { key: 'c:bangkok', lat: 13.75, lon: 100.5, label: 'Kaiyoka Grand Lumio Bangkok' };
   const bar = { key: 'v:above eleven', lat: 13.743, lon: 100.556, label: 'Drinks: Above Eleven' };
   const cards = [
-    { id: 'bar', date: '2027-01-16', time: '20:00', point: bar },
-    { id: 'home', date: '2027-01-16', time: '21:30', point: hotel },
+    { id: 'bar', date: '2027-10-23', time: '20:00', point: bar },
+    { id: 'home', date: '2027-10-23', time: '21:30', point: hotel },
   ];
   const out = L.suggestionOrigins(cards, () => hotel);
   // the first card of the evening starts at the fallback (the itinerary answer)
-  assert.equal(out.get('bar').label, 'Riverside Grand Bangkok');
+  assert.equal(out.get('bar').label, 'Kaiyoka Grand Lumio Bangkok');
   // the ride home is the leg FROM the bar, which is the whole point of it
   assert.equal(out.get('home').label, 'Drinks: Above Eleven');
 });
@@ -7572,8 +7579,8 @@ test('the assistant chip names the travel time, the distance and the origin', ()
   try {
     L.setDistanceUnit('km');
     // the time leads, because "20 minutes away" is what a traveller decides on
-    assert.equal(L.assistDistanceChipLabel(1.3, 'Riverside Grand Bangkok'),
-      '\u{1F6B6} ~20 min walk \u00b7 ~1.3 km from Riverside Grand Bangkok');
+    assert.equal(L.assistDistanceChipLabel(1.3, 'Kaiyoka Grand Lumio Bangkok'),
+      '\u{1F6B6} ~20 min walk \u00b7 ~1.3 km from Kaiyoka Grand Lumio Bangkok');
     // ...and it still carries the same NUMBER the itinerary chip prints, which is
     // the property that makes a pre-add figure trustworthy after the add
     assert.ok(L.assistDistanceChipLabel(1.3, 'X').includes(L.distanceChipLabel(1.3)));
@@ -7636,7 +7643,7 @@ test('the assistant tooltip adds a travel estimate from the app own route speeds
 
 test('the assistant distance wording carries no em dash', () => {
   for (const s of [L.assistDistanceChipLabel(2, 'X'), L.assistDistanceChipTitle(2, 'X'),
-    L.assistDistanceChipTitle(6, 'X'), L.assistOriginNote({ date: '2027-01-16', label: 'X', city: 'Y', source: 'stay' }),
+    L.assistDistanceChipTitle(6, 'X'), L.assistOriginNote({ date: '2027-10-23', label: 'X', city: 'Y', source: 'stay' }),
     L.assistOptionRules('chat'), L.assistOptionRules('plan')]) {
     assert.ok(!s.includes('—'), `em dash in "${s}"`);
   }
@@ -7645,8 +7652,8 @@ test('the assistant distance wording carries no em dash', () => {
 // ---------- assistant: the origin the MODEL is told about ----------
 
 test('assistOriginNote names the origin, why it is the origin, and stays silent without one', () => {
-  const note = L.assistOriginNote({ date: '2027-01-16', label: 'Riverside Grand Bangkok', city: 'Bangkok', source: 'stay' });
-  assert.match(note, /is based on 2027-01-16 at Riverside Grand Bangkok in Bangkok/);
+  const note = L.assistOriginNote({ date: '2027-10-23', label: 'Kaiyoka Grand Lumio Bangkok', city: 'Bangkok', source: 'stay' });
+  assert.match(note, /is based on 2027-10-23 at Kaiyoka Grand Lumio Bangkok in Bangkok/);
   assert.match(note, /the place they are booked into that night/);
   assert.match(note, /Each card is then measured from wherever the traveller will actually be at that hour/);
   assert.match(L.assistOriginNote({ label: 'Bangkok (BKK)', source: 'arrival' }), /where they arrive that day/);
@@ -7664,12 +7671,12 @@ test('assistOriginNote names the origin, why it is the origin, and stays silent 
 
 test('the prompt builders carry the origin only when there is one', () => {
   const trip = { name: 'T', currency: 'USD', items: [] };
-  const origin = { date: '2027-01-16', label: 'Riverside Grand Bangkok', city: 'Bangkok', source: 'stay' };
+  const origin = { date: '2027-10-23', label: 'Kaiyoka Grand Lumio Bangkok', city: 'Bangkok', source: 'stay' };
   for (const build of [
-    (o) => L.buildAssistSystemPrompt({ trip, focusDate: '2027-01-16', today: '2027-01-01', origin: o }),
-    (o) => L.buildAssistPackage({ trip, focusDate: '2027-01-16', request: 'rooftop bars', origin: o }),
+    (o) => L.buildAssistSystemPrompt({ trip, focusDate: '2027-10-23', today: '2027-10-08', origin: o }),
+    (o) => L.buildAssistPackage({ trip, focusDate: '2027-10-23', request: 'rooftop bars', origin: o }),
   ]) {
-    assert.match(build(origin), /is based on 2027-01-16 at Riverside Grand Bangkok/);
+    assert.match(build(origin), /is based on 2027-10-23 at Kaiyoka Grand Lumio Bangkok/);
     assert.doesNotMatch(build(null), /The traveller is based/);
     assert.doesNotMatch(build(undefined), /The traveller is based/);
   }
@@ -7678,22 +7685,22 @@ test('the prompt builders carry the origin only when there is one', () => {
 test('dayBaseOrigin names the bed the traveller is based at, even on the arrival day', () => {
   const items = [BKK_FLIGHT, BKK_HOTEL];
   // the day still OPENS at the airport, and a 10am chip still says so...
-  assert.equal(L.dayAnchor(items, '2027-01-16').source, 'arrival');
-  assert.equal(L.proposalOrigin(items, '2027-01-16', '10:00').source, 'arrival');
+  assert.equal(L.dayAnchor(items, '2027-10-23').source, 'arrival');
+  assert.equal(L.proposalOrigin(items, '2027-10-23', '10:00').source, 'arrival');
   // ...but a prompt has to name one place to reason about a whole day from,
   // and by any hour that matters that place is the hotel
-  const base = L.dayBaseOrigin(items, '2027-01-16');
+  const base = L.dayBaseOrigin(items, '2027-10-23');
   assert.equal(base.source, 'stay');
-  assert.equal(base.label, 'Riverside Grand Bangkok');
+  assert.equal(base.label, 'Kaiyoka Grand Lumio Bangkok');
   // no bed that night: the same answer proposalOrigin gives with no hour
-  assert.equal(L.dayBaseOrigin([BKK_FLIGHT], '2027-01-16').source, 'arrival');
-  assert.equal(L.dayBaseOrigin([], '2027-01-16'), null);
+  assert.equal(L.dayBaseOrigin([BKK_FLIGHT], '2027-10-23').source, 'arrival');
+  assert.equal(L.dayBaseOrigin([], '2027-10-23'), null);
   assert.equal(L.dayBaseOrigin([BKK_HOTEL], 'nope'), null);
 });
 
 test('assistOriginNote says based-at rather than starts-from and does not overclaim', () => {
-  const note = L.assistOriginNote({ date: '2027-01-16', label: 'H', city: 'Bangkok', source: 'stay' });
-  assert.match(note, /is based on 2027-01-16 at H in Bangkok/);
+  const note = L.assistOriginNote({ date: '2027-10-23', label: 'H', city: 'Bangkok', source: 'stay' });
+  assert.match(note, /is based on 2027-10-23 at H in Bangkok/);
   // the cards measure per hour, so the prompt must not promise they all match
   assert.match(note, /unless something you suggested earlier that day has moved them/);
 });
@@ -7702,15 +7709,15 @@ test('proposalOrigin orders a leg by when it LANDS, not when it leaves', () => {
   const items = [BKK_FLIGHT, BKK_HOTEL];   // departs 09:00, lands 13:30
   // mid-flight: the traveller is in the air, so the destination is where the
   // DAY is anchored, never "you are already at the hotel"
-  assert.equal(L.proposalOrigin(items, '2027-01-16', '10:00').source, 'arrival');
+  assert.equal(L.proposalOrigin(items, '2027-10-23', '10:00').source, 'arrival');
   // after landing, with a bed booked, it is the bed
-  assert.equal(L.proposalOrigin(items, '2027-01-16', '20:00').source, 'stay');
+  assert.equal(L.proposalOrigin(items, '2027-10-23', '20:00').source, 'stay');
   // an overnight leg lands on a day it did not start on and still counts there
   const overnight = {
     id: 'f9', type: 'flight', title: 'Boston (BOS) to Keflavik (KEF)',
-    startDate: '2027-01-15', startTime: '21:30', endDate: '2027-01-16', endTime: '06:45', status: 'booked',
+    startDate: '2027-10-22', startTime: '21:30', endDate: '2027-10-23', endTime: '06:45', status: 'booked',
   };
-  const after = L.proposalOrigin([overnight], '2027-01-16', '10:00');
+  const after = L.proposalOrigin([overnight], '2027-10-23', '10:00');
   assert.equal(after.source, 'arrival');
   assert.equal(after.iata, 'KEF');
 });
@@ -7718,14 +7725,14 @@ test('proposalOrigin orders a leg by when it LANDS, not when it leaves', () => {
 test('proposalOrigin: a later plan wins over an earlier one on the same day', () => {
   const at = (id, time, title) => ({
     id, type: 'activity', title, location: 'Bangkok', mapsQuery: title + ' Bangkok',
-    startDate: '2027-01-17', startTime: time, status: 'to-book',
+    startDate: '2027-10-24', startTime: time, status: 'to-book',
   });
   const items = [BKK_HOTEL, at('a1', '10:00', 'Wat Pho'), at('a2', '16:00', 'Jim Thompson House')];
-  assert.equal(L.proposalOrigin(items, '2027-01-17', '20:00').item.id, 'a2');
-  assert.equal(L.proposalOrigin(items, '2027-01-17', '12:00').item.id, 'a1');
+  assert.equal(L.proposalOrigin(items, '2027-10-24', '20:00').item.id, 'a2');
+  assert.equal(L.proposalOrigin(items, '2027-10-24', '12:00').item.id, 'a1');
   // exactly AT the same time is not "after" it: two things at 16:00 are one
   // moment, not a leg between them
-  assert.equal(L.proposalOrigin(items, '2027-01-17', '16:00').item.id, 'a1');
+  assert.equal(L.proposalOrigin(items, '2027-10-24', '16:00').item.id, 'a1');
 });
 
 // ---------- guided planner: the picker's controls are the contract ----------
@@ -7739,7 +7746,7 @@ test('proposalOrigin: a later plan wins over an earlier one on the same day', ()
 // The regression to guard is the prompt's fixed candidate counts silently
 // overriding a slot count the traveller actually chose.
 const PLAN_BASE = {
-  date: '2027-01-16',
+  date: '2027-10-23',
   meals: { breakfast: true, lunch: true, dinner: true },
   styles: { activities: [], drinks: [], meals: [] },
   wakeTime: '08:00', returnTime: '22:00', repeatOk: true, budget: [2], note: '',
@@ -7815,9 +7822,10 @@ test('dayTravelTotals sums the chain legs by the same mode judgement the chips p
   assert.equal(L.dayTravelTotals(undefined).km, 0);
 });
 
-test('dayRouteMode is walking only when EVERY leg is walkable, else driving', () => {
+test('dayRouteMode is walking only when EVERY leg is walkable, else no mode at all (Google picks)', () => {
   assert.equal(L.dayRouteMode([{ km: 0.5 }, { km: 1.9 }]), 'walking');
-  assert.equal(L.dayRouteMode([{ km: 0.5 }, { km: 3.1 }]), 'driving');
+  // a train-and-metro day is not a drive: the app does not know the mode
+  assert.equal(L.dayRouteMode([{ km: 0.5 }, { km: 3.1 }]), '');
   assert.equal(L.dayRouteMode([{ km: L.WALKABLE_KM }]), 'walking');
   // no located legs: walking is the harmless default for a link that will not
   // be offered anyway (the caller needs a chain to build the URL at all)
@@ -7835,9 +7843,11 @@ test('directionsRouteUrl carries origin, ordered waypoints, destination and one 
   // link's affordance, not the route's
   assert.equal(L.directionsRouteUrl('', ['A'], 'B', 'walking'), '');
   assert.equal(L.directionsRouteUrl('A', ['B'], '', 'walking'), '');
-  // transit does not support waypoints in the Maps URL API; anything but the
-  // two supported modes falls back to driving rather than lying
-  assert.match(L.directionsRouteUrl('A', [], 'B', 'transit'), /travelmode=driving/);
+  // any mode but walking or driving is left to Google: no travelmode at all
+  assert.ok(!/travelmode/.test(L.directionsRouteUrl('A', ['C'], 'B', 'transit')));
+  assert.ok(!/travelmode/.test(L.directionsRouteUrl('A', ['C'], 'B', '')));
+  assert.match(L.directionsRouteUrl('A', ['C'], 'B', 'walking'), /&travelmode=walking$/);
+  assert.equal(L.ROUTE_URL_MAX_WAYPOINTS_MOBILE, 3);
   // unlocatable waypoints are dropped from the URL, never turned into ""
   assert.ok(!L.directionsRouteUrl('A', ['', null, 'C'], 'B', 'driving').includes('%7C%7C'));
 });

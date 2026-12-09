@@ -77,7 +77,7 @@ const VENUES = {
   'DMC Restaurant': { lat: 7.7392, lon: 98.7702, rating: 4.3, count: 1220, pid: 'PID_DMC', kind: 'restaurant' },
   'Efe Mediterranean Cuisine': { lat: 7.7399, lon: 98.7716, rating: 4.7, count: 1510, pid: 'PID_EFE', kind: 'restaurant' },
   'Papaya Restaurant': { lat: 7.7388, lon: 98.7726, rating: 4.4, count: 2100, pid: 'PID_PAPAYA', kind: 'restaurant' },
-  'Chao Koh Restaurant': { lat: 7.7383, lon: 98.7731, rating: 4.2, count: 780, pid: 'PID_Palmcove', kind: 'restaurant' },
+  'Chao Koh Restaurant': { lat: 7.7383, lon: 98.7731, rating: 4.2, count: 780, pid: 'PID_TALAYON', kind: 'restaurant' },
   'Phi Phi Viewpoint': { lat: 7.7452, lon: 98.7745, rating: 4.6, count: 8900, pid: 'PID_VIEWPOINT', kind: 'tourist_attraction' },
   'Loh Dalum Beach': { lat: 7.740278, lon: 98.7703457, rating: 4.1, count: 1077, pid: 'ChIJ4RXOeeDeUTARjyay8ON3bRY', kind: 'beach' },
   'Monkey Beach': { lat: 7.7288, lon: 98.7626, rating: 4.2, count: 3400, pid: 'PID_MONKEY', kind: 'beach' },
@@ -273,7 +273,7 @@ export async function run({ base, cdpPort }) {
     }
   };
 
-  const DAY = '2027-01-27';
+  const DAY = '2027-11-03';
 
   /* =====================================================================
      A. KO PHI PHI - the day that came back empty.
@@ -283,7 +283,7 @@ export async function run({ base, cdpPort }) {
     const log = [];
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29',
+      startDate: '2027-11-02', endDate: '2027-11-05',
       mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const phiPhi = trip({ name: 'Thailand', items: [stay] });
@@ -409,10 +409,10 @@ export async function run({ base, cdpPort }) {
   freshIds();
   {
     const log = [];
-    const day = '2027-02-10';
+    const day = '2027-11-17';
     const hotel = item({
       type: 'stay', title: 'Coral Lagoon Hotel - SEASIDE - Kata Beach', location: 'Phuket',
-      startDate: '2027-02-09', endDate: '2027-02-12',
+      startDate: '2027-11-16', endDate: '2027-11-19',
       mapsQuery: 'Coral Lagoon Hotel - SEASIDE - Kata Beach',
     });
     const dinner = item({
@@ -429,7 +429,7 @@ export async function run({ base, cdpPort }) {
       'trip-planner:geo:v3': {
         // Nominatim answers "Phuket" with the PROVINCE, 14 km north of Kata.
         phuket: { ...PHUKET_PROVINCE, country: 'Thailand', cc: 'TH', conf: 'confident', kind: 'province' },
-        'Coral Lagoon Hotel - SEASIDE - Kata Beach': { ...KATA, country: 'Thailand', cc: 'TH', conf: 'confident' },
+        'coral lagoon hotel - seaside - kata beach': { ...KATA, country: 'Thailand', cc: 'TH', conf: 'confident' },
       },
     };
 
@@ -512,10 +512,10 @@ export async function run({ base, cdpPort }) {
   freshIds();
   {
     const log = [];
-    const day = '2027-01-28';
+    const day = '2027-11-04';
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const mayaTrip = trip({ name: 'Thailand', items: [stay] });
     const stores = {
@@ -600,10 +600,10 @@ export async function run({ base, cdpPort }) {
   freshIds();
   {
     const log = [];
-    const day = '2027-01-29';
+    const day = '2027-11-05';
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-31', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-07', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const mixedTrip = trip({ name: 'Thailand', items: [stay] });
     const stores = {
@@ -646,7 +646,7 @@ export async function run({ base, cdpPort }) {
   {
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const offTrip = trip({ name: 'Thailand', items: [stay] });
     const stores = {
@@ -690,7 +690,7 @@ export async function run({ base, cdpPort }) {
     const log = [];
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const phoneTrip = trip({ name: 'Thailand', items: [stay] });
     const stores = {

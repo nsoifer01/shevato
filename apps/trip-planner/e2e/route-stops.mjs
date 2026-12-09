@@ -1,6 +1,6 @@
 // Trip Planner E2E: WHAT IS A STOP ON A ROUTE (owner report, 2026-12-08).
 //
-// Jan 23 2027, Railay. The day footer read "Gym: Cliffside Bay Resort & Spa not
+// Jan 23 2027, Railay. The day footer read "Gym: Railay Tidewater Resort & Spa not
 // located". That item is a NOTE: a ranked list of gyms with Maps and
 // directions links, not a place anyone goes to. Every Days-view row except a
 // check-out row was stamped as a stop, so the note joined the day's route
@@ -32,7 +32,7 @@
 import {
   recorder, freshIds, item, trip, dbOf, iso,
   openApp, tpErrors, closePage, evaluate, waitForExpr, clickSel,
-  switchView, menuAct, escape, pressKey, setValue,
+  switchView, menuAct, escape, pressKey, setValue, expandTimeline, saveItem, readDb,
 } from './helpers.mjs';
 import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 import TripLogic from '../js/trip-logic.js';
@@ -94,10 +94,13 @@ const RETURNS = {
     legs: [[E.P, E.Q], [E.Q, E.MARKET], [E.MARKET, E.Q]], chips: ['Old Town to Bay Town', 'Night Market'],
     stops: ['Bay Hotel Bay Town', 'Night Market Bay Town', 'Bay Hotel Bay Town'],
     pins: ['Old Town Hotel', 'Bay Hotel', 'Night Market', 'Bay Hotel'] },
+  // tonight's bed (Cliff Lodge) has no check-in time, so it is reached at the
+  // END of the day, not at the assumed 15:00 between two visits (owner
+  // report, 2026-12-09); the other check-in (Harbour Inn) is a visit where it sorts
   [E3]: { why: 'two check-ins: the day ends at the later one',
-    legs: [[E.Q, E.R], [E.R, E.S], [E.S, E.SUNSET], [E.SUNSET, E.S]], chips: ['Harbour Inn', 'Cliff Lodge', 'Sunset Point'],
-    stops: ['Bay Hotel Bay Town', 'Harbour Inn Bay Town', 'Cliff Lodge Bay Town', 'Sunset Point Bay Town', 'Cliff Lodge Bay Town'],
-    pins: ['Bay Hotel', 'Harbour Inn', 'Cliff Lodge', 'Sunset Point', 'Cliff Lodge'] },
+    legs: [[E.Q, E.R], [E.R, E.SUNSET], [E.SUNSET, E.S]], chips: ['Harbour Inn', 'Sunset Point'],
+    stops: ['Bay Hotel Bay Town', 'Harbour Inn Bay Town', 'Sunset Point Bay Town', 'Cliff Lodge Bay Town'],
+    pins: ['Bay Hotel', 'Harbour Inn', 'Sunset Point', 'Cliff Lodge'] },
   [E5]: { why: 'a night bus and no bed tonight: no way back is invented, and the late note plays no part',
     legs: [[E.S, E.CAFE]], chips: ['Beach Cafe'],
     stops: ['Cliff Lodge Bay Town', 'Beach Cafe Bay Town'],
@@ -289,7 +292,7 @@ function routeStops(href) {
   const via = u.searchParams.get('waypoints');
   return [u.searchParams.get('origin'), ...(via ? via.split('|') : []), u.searchParams.get('destination')];
 }
-// The footer's figures, in miles (the default unit): "🚶 0.6 mi · 🚕 21 mi".
+// The footer's figures, in miles (the default unit): "📏 21 mi · ⇄ 19 mi transfer".
 const footerMiles = tot => [...String(tot).matchAll(/([\d.]+) mi/g)].reduce((a, m) => a + Number(m[1]), 0);
 
 // Nominatim, answering the four names this fixture uses, for the cold cache.
@@ -354,7 +357,7 @@ export async function run({ base, cdpPort }) {
           const want = km(...exp.transfer) / MI;
           const got = Number((day.tot.match(/⇄ ([\d.]+) mi transfer/) || [])[1]);
           await t(`${tag}: the boat is a transfer of ${want.toFixed(1)} mi, not a walk or a ride`,
-            Math.abs(got - want) <= Math.max(0.06, want * 0.05) && !day.tot.includes(`🚕 ${(want).toFixed(0)} mi`), day.tot, s);
+            Math.abs(got - want) <= Math.max(0.06, want * 0.05) && !day.tot.includes(`📏 ${(want).toFixed(0)} mi`), day.tot, s);
         }
         await t(`${tag}: the Google Maps route is exactly the real stops`,
           day && day.gm.length === 1 && JSON.stringify(routeStops(day.gm[0])) === JSON.stringify(exp.stops),
@@ -375,24 +378,23 @@ export async function run({ base, cdpPort }) {
         d2 && !d2.stops.includes('Gym ideas') && !d2.stops.includes('Old Kayak Tour'), JSON.stringify(d2 && d2.stops), s);
       await t(`${tag}: the cancelled plan gets no distance chip`,
         d2 && !d2.chips.includes('Old Kayak Tour'), JSON.stringify(d2 && d2.chips), s);
-      // Cold, the unlocatable bar has no point, so the chain passes over it and
-      // the way back is measured from the lagoon. Populated, the bar stands in
-      // at the Railay Beach centroid, and a leg FROM a same-city stand-in is
-      // never measured (unmeasurableLeg), so the way back is not drawn rather
-      // than drawn from a guess.
-      const d2Route = cache === 'cold'
-        ? ['Cliffside Resort Railay Beach', 'Princess Lagoon Hike Railay Beach', 'Cliffside Resort Railay Beach']
-        : ['Cliffside Resort Railay Beach', 'Princess Lagoon Hike Railay Beach'];
-      await t(`${tag}: the route is ${d2Route.length === 3 ? 'hotel, lagoon, back to the hotel' : 'hotel to lagoon, no way back from a stand-in'}, and nowhere else`,
+      // The unlocatable bar measures nothing (cold: no point; populated: a
+      // Railay Beach centroid stand-in, and a leg from a same-city stand-in is
+      // never measured), but it is still a stop of the day: the Google Maps
+      // route passes it by NAME, in its place, and ends back at the hotel
+      // (owner report, 2026-12-09: the route used to drop every unrated venue).
+      const d2Route = ['Cliffside Resort Railay Beach', 'Princess Lagoon Hike Railay Beach', 'Unmapped Noodle Bar Railay Beach', 'Cliffside Resort Railay Beach'];
+      await t(`${tag}: the route is hotel, lagoon, the unlocated bar by name, back to the hotel, and nowhere else`,
         d2 && d2.gm.length === 1 && JSON.stringify(routeStops(d2.gm[0])) === JSON.stringify(d2Route),
         JSON.stringify(d2 && d2.gm.map(routeStops)), s);
       if (cache === 'cold') {
         await t(`${tag}: an activity nobody could locate is STILL named, and only it`,
           d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot), d2 && d2.tot, s);
       } else {
-        // a centroid stand-in is a point, so it is located but measures nothing
-        await t(`${tag}: the unresolved activity sits on its city centroid and draws no leg`,
-          d2 && !/not located/.test(d2.tot) && !d2.chips.includes('Unmapped Noodle Bar'), `${d2 && d2.tot} ${JSON.stringify(d2 && d2.chips)}`, s);
+        // a centroid stand-in measures nothing, and is now NAMED as not
+        // located rather than skipped without a word (2026-12-09)
+        await t(`${tag}: the unresolved activity on its city centroid draws no leg and is named as not located`,
+          d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot) && !d2.chips.includes('Unmapped Noodle Bar'), `${d2 && d2.tot} ${JSON.stringify(d2 && d2.chips)}`, s);
       }
 
       // The note itself is unchanged on the card: its place label, its text
@@ -591,7 +593,7 @@ export async function run({ base, cdpPort }) {
       const f12 = await readDay(s, F12);
       const lodgeMi = km(F.GUEST, F.LODGE) / MI;
       await t(`${L} a transfer with no time: the day's legs are distances only, with no Google Maps route`,
-        f12 && f12.gm.length === 0 && !/🚕|🚶/.test(f12.tot)
+        f12 && f12.gm.length === 0 && !/📏/.test(f12.tot)
           && Math.abs(Number((f12.tot.match(/⇄ ([\d.]+) mi transfer/) || [])[1]) - lodgeMi) <= lodgeMi * 0.05
           && /No time set: Porto to Pinhao, so today's legs are distances only/.test(f12.tot),
         JSON.stringify(f12), s);
@@ -669,6 +671,435 @@ export async function run({ base, cdpPort }) {
       const ok = await waitForExpr(s, `/Japan/.test(document.getElementById('visaResults').textContent) && /Thailand/.test(document.getElementById('visaResults').textContent)`, { timeout: 8000 }).catch(() => false);
       const txt = await evaluate(s, `document.getElementById('visaResults').textContent.replace(/\\s+/g, ' ').slice(0, 300)`);
       await t(`${L}: the note's Tokyo still lists Japan beside Thailand`, ok !== false, txt, s);
+    });
+  }
+
+  /* =====================================================================
+     H. A hotel-change day with bags dropped in the morning (owner audit,
+     2026-12-09, Jan 8). The untimed check-in is tonight's bed, reached at the
+     end of the day, not a stop at the assumed 15:00; the 09:00 leg titled
+     "Sakura Lodge to Bayview Grand Hotel" lands AT the new hotel, so the
+     10:00 stop is measured from there; a stop nobody has located is still
+     handed to Google Maps by name and named on the strip; every Directions
+     link starts at the stop before it; "Locate this day's places" looks
+     up this card's places only, after a confirmation with the count.
+     ===================================================================== */
+  {
+    const L = 'tp-route H (bag-drop day)';
+    const H = { LODGE: { lat: 35.6467, lon: 139.7101 }, BAY: { lat: 35.6286, lon: 139.7387 }, AQUA: { lat: 35.6283, lon: 139.7352 },
+      RAMEN: { lat: 35.6795, lon: 139.7649 }, DINNER: { lat: 35.6229, lon: 139.7472 } };
+    const H0 = iso(100), H1 = iso(101), H3 = iso(103);
+    freshIds();
+    const fx = trip({ name: 'Bag drop', items: [
+      item({ type: 'stay', title: 'Sakura Lodge', location: 'Harbourtown', startDate: H0, endDate: H1, status: 'booked', place: place('PID_LODGE', H.LODGE, 'Harbourtown') }),
+      item({ type: 'local', title: 'Sakura Lodge to Bayview Grand Hotel', location: '', startDate: H1, startTime: '09:00', status: 'to-book' }),
+      item({ type: 'stay', title: 'Bayview Grand Hotel', location: 'Harbourtown', startDate: H1, endDate: H3, status: 'booked', place: place('PID_BAY', H.BAY, 'Harbourtown') }),
+      item({ type: 'activity', title: 'Aqua Park', location: 'Harbourtown', startDate: H1, startTime: '10:00', mapsQuery: 'Aqua Park Harbourtown', place: place('PID_AQUA', H.AQUA, 'Harbourtown') }),
+      item({ type: 'activity', title: 'Ramen Counter', location: 'Harbourtown', startDate: H1, startTime: '12:00', mapsQuery: 'Ramen Counter Harbourtown', place: place('PID_RAMEN', H.RAMEN, 'Harbourtown') }),
+      item({ type: 'activity', title: 'Unmapped Gallery', location: 'Harbourtown', startDate: H1, startTime: '15:00', mapsQuery: 'Unmapped Gallery Harbourtown' }),
+      item({ type: 'activity', title: 'Harbour Dinner', location: 'Harbourtown', startDate: H1, startTime: '19:00', mapsQuery: 'Harbour Dinner Harbourtown', place: place('PID_DIN', H.DINNER, 'Harbourtown') }),
+    ] });
+    const lookups = [];
+    const net = (url, request) => {
+      if (url.includes('tp-places')) {
+        let body = {};
+        try { body = JSON.parse(request.postData || '{}'); } catch { /* empty */ }
+        if (body.budget === true) return { status: 200, body: { left: 500, scope: 'free_month', resetAt: Date.now() + 86400000 } };
+        const qs = Array.isArray(body.queries) ? body.queries : [];
+        lookups.push(...qs.map(q => (typeof q === 'string' ? q : q.q)));
+        return { status: 200, body: { attribution: { text: 'Google Maps', url: 'https://www.google.com/maps' }, results: qs.map((q, i) => ({
+          id: q.id || q, query: q.q || q, status: 'ok', name: q.q || q, rating: 4.2, userRatingCount: 100 + i, ratingIncluded: true,
+          mapsUri: 'https://maps.google.com/?cid=1', confidence: 1, placeId: 'pid-' + i, verified: true, areaBasis: 'point' })) } };
+      }
+      return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+    };
+    await withPage(L, { db: dbOf([fx]), net }, async (s) => {
+      await switchView(s, 'days');
+      const sel = `#daysList .day-card[data-date="${H1}"]`;
+      await waitForExpr(s, `!!document.querySelector('${sel} .dc-route')`, { timeout: 8000 }).catch(() => false);
+      const day = await readDay(s, H1);
+      const rows = await evaluate(s, `[...document.querySelectorAll('${sel} .dc-event')].map(r => {
+        const own = (() => { const el = r.querySelector('.dc-title'); return el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : ''; })();
+        const d = r.querySelector('.dc-dist'); const dir = r.querySelector('a.dc-dir, a[data-dir]') || [...r.querySelectorAll('a')].find(a => /Directions|From my location/.test(a.textContent));
+        return { title: own, chip: d ? d.textContent.trim() : '', dir: dir ? dir.getAttribute('href') : '', dirText: dir ? dir.textContent.trim() : '' };
+      })`);
+      const row = t => rows.find(r => r.title === t) || {};
+      // the 10:00 stop is measured from the hotel the 09:00 leg lands at
+      const aquaMi = km(H.BAY, H.AQUA) / MI;
+      const aquaShown = Number((row('Aqua Park').chip.match(/~([\d.]+) mi/) || [])[1]);
+      await t(`${L}: the 10:00 stop is measured from the hotel the morning leg lands at (${aquaMi.toFixed(2)} mi)`,
+        Math.abs(aquaShown - aquaMi) <= 0.06, JSON.stringify(row('Aqua Park')), s);
+      await t(`${L}: the untimed check-in is not a mid-day stop (no leg of its own)`,
+        !row('Bayview Grand Hotel').chip, JSON.stringify(row('Bayview Grand Hotel')), s);
+      // the check-in row is LISTED where the route reaches the hotel (2026-12-09):
+      // right after the 09:00 leg that arrives there, with no note undoing its
+      // position, and no time printed; the check-out row sits above that leg
+      const rowExtra = await evaluate(s, `(() => { const rs = [...document.querySelectorAll('${sel} .dc-event')];
+        const titleOf = r => { const el = r.querySelector('.dc-title'); return el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : ''; };
+        const ci = rs.filter(r => titleOf(r) === 'Bayview Grand Hotel').find(r => /Check in/.test(r.textContent));
+        return { note: ci && ci.querySelector('.dc-defer') ? 'dc-defer' : '', when: ci && ci.querySelector('.dc-when') ? ci.querySelector('.dc-when').textContent : '',
+          order: rs.map(titleOf), at: rs.indexOf(ci) }; })()`);
+      await t(`${L}: the check-in row is listed right after the leg that arrives at the hotel, with no time and no correcting note`,
+        rowExtra.at > 0 && rowExtra.order[rowExtra.at - 1] === 'Sakura Lodge to Bayview Grand Hotel' && !rowExtra.note && !rowExtra.when,
+        JSON.stringify(rowExtra), s);
+      const ciDir = await evaluate(s, `(() => { const r = [...document.querySelectorAll('${sel} .dc-event')].find(r => /Check in/.test(r.textContent));
+        const a = r && r.querySelector('.tp-dir-link'); return a ? a.getAttribute('href') : '' })()`);
+      await t(`${L}: its Directions start where the arriving leg starts (the old hotel), not at the end of the day`,
+        /Sakura Lodge/.test(new URL(ciDir || 'https://x.invalid/').searchParams.get('origin') || ''), ciDir, s);
+      await t(`${L}: the check-out row sits above the morning leg that leaves that hotel`,
+        rowExtra.order.indexOf('Sakura Lodge') >= 0 && rowExtra.order.indexOf('Sakura Lodge') < rowExtra.order.indexOf('Sakura Lodge to Bayview Grand Hotel'),
+        JSON.stringify(rowExtra.order), s);
+      // the day's legs, by the rule: lodge -> bay (the morning leg), bay -> aqua,
+      // aqua -> ramen, ramen -> dinner (the gallery is not located), dinner -> bay
+      const legs = [[H.LODGE, H.BAY], [H.BAY, H.AQUA], [H.AQUA, H.RAMEN], [H.RAMEN, H.DINNER], [H.DINNER, H.BAY]];
+      const wantMi = legs.reduce((a, [p, q]) => a + km(p, q), 0) / MI;
+      await t(`${L}: the total is the straight-line sum of those five legs (${wantMi.toFixed(2)} mi)`,
+        Math.abs(footerMiles(day.tot) - wantMi) <= Math.max(0.06, wantMi * 0.05), day.tot, s);
+      // which rows carry a leg: the morning leg itself, then each located stop
+      await t(`${L}: the legs are the morning leg and the located stops, never the check-in`,
+        JSON.stringify(day.chips) === JSON.stringify(['Sakura Lodge to Bayview Grand Hotel', 'Aqua Park', 'Ramen Counter', 'Harbour Dinner']), JSON.stringify(day.chips), s);
+      const strip = await evaluate(s, `(document.querySelector('${sel} .dc-route') || {}).textContent || ''`);
+      await t(`${L}: the strip says what the figures are, and names the stop it could not place`,
+        /straight-line/.test(strip) && /ends at tonight's stay/.test(strip) && /Unmapped Gallery/.test(strip) && /not located/.test(strip), strip.replace(/\s+/g, ' '), s);
+      const stops = day.gm.length === 1 ? routeStops(day.gm[0]) : [];
+      await t(`${L}: Google Maps gets every stop in order, the unlocated one by name, ending at tonight's hotel`,
+        stops.length === 7 && /Sakura Lodge/.test(stops[0]) && /Bayview Grand Hotel/.test(stops[1]) && /Aqua Park/.test(stops[2])
+          && /Ramen Counter/.test(stops[3]) && stops[4] === 'Unmapped Gallery Harbourtown' && /Harbour Dinner/.test(stops[5]) && /Bayview Grand Hotel/.test(stops[6]),
+        JSON.stringify(day.gm.map(routeStops)), s);
+      const dirOrigin = href => { try { return new URL(href).searchParams.get('origin') || ''; } catch { return ''; } };
+      await t(`${L}: Directions to the 10:00 stop start at the hotel the morning leg lands at`,
+        /Bayview Grand Hotel/.test(dirOrigin(row('Aqua Park').dir)) && /Directions/.test(row('Aqua Park').dirText), JSON.stringify(row('Aqua Park')), s);
+      await t(`${L}: Directions after the unlocated stop start at it, by name`,
+        dirOrigin(row('Harbour Dinner').dir) === 'Unmapped Gallery Harbourtown', JSON.stringify(row('Harbour Dinner')), s);
+
+      // ---- Locate this day's places ----
+      await clickSel(s, `${sel} [data-act="day-menu"]`, { settle: 250 });
+      await clickSel(s, `${sel} [data-act="day-places"]`, { settle: 400 });
+      const dlg = await evaluate(s, `(() => { const o = document.getElementById('confirmOverlay'); return o && o.classList.contains('open')
+        ? { title: (document.getElementById('confirmTitle') || {}).textContent || '', body: (document.getElementById('confirmText') || {}).textContent || '', yes: document.getElementById('confirmYes').textContent } : null })()`);
+      // the card's own places: four activities and tonight's check-in. The
+      // check-out marker carries no Maps link, the morning leg is travel.
+      await t(`${L}: the day action asks first, with this card's count`,
+        !!dlg && dlg.yes === 'Look up 5 places' && /exact location/.test(dlg.body) && lookups.length === 0, JSON.stringify(dlg), s);
+      const offered = Number(((dlg && dlg.yes) || '').match(/Look up (\d+)/)?.[1] || 0);
+      await clickSel(s, '#confirmYes', { settle: 300 });
+      await waitForExpr(s, `[...document.querySelectorAll('#toasts .toast')].some(t => /found with a rating/.test(t.textContent))`, { timeout: 8000 }).catch(() => false);
+      const toastText = await evaluate(s, `[...document.querySelectorAll('#toasts .toast')].map(t => t.textContent).join(' | ')`);
+      await t(`${L}: exactly the offered places were looked up, all from this day`,
+        lookups.length === offered && ['Bayview Grand Hotel', 'Aqua Park', 'Ramen Counter', 'Unmapped Gallery', 'Harbour Dinner']
+          .every(n => lookups.filter(q => q.includes(n)).length === 1), JSON.stringify(lookups), s);
+      await t(`${L}: one toast reports what came back`, new RegExp(`${offered} places found with a rating`).test(toastText), toastText, s);
+    });
+  }
+
+  /* =====================================================================
+     I. The day action under load, expired locations, the mode and phones
+     (owner review, 2026-12-09). Two days looked up at once each get their
+     own summary, whatever order they finish in; a second press while a day
+     is still being looked up says so instead of "already looked up"; a saved
+     position past Google's 29 days is named as expired and the Google Maps
+     link still opens that exact place by its ID; a day of long hops sends
+     Google no travel mode; and a touch device gets at most three waypoints
+     per link.
+     ===================================================================== */
+  {
+    const L = 'tp-route I (batches, expiry, mode, phones)';
+    const P = { HOTEL: { lat: 35.6300, lon: 139.7400 }, FAR: { lat: 35.7100, lon: 139.8100 },
+      A: { lat: 35.6400, lon: 139.7500 }, B: { lat: 35.6500, lon: 139.7600 }, C: { lat: 35.6600, lon: 139.7700 },
+      D: { lat: 35.6700, lon: 139.7800 }, E: { lat: 35.6800, lon: 139.7900 } };
+    const I0 = iso(110), I1 = iso(111), I2 = iso(112), I3 = iso(113), I4 = iso(114), I5 = iso(115);
+    const old = Date.now() - 31 * 86400000;
+    freshIds();
+    const act = (title, date, time, extra = {}) => item({ type: 'activity', title, location: 'Riverton', startDate: date, startTime: time, mapsQuery: `${title} Riverton`, ...extra });
+    const fx = trip({ name: 'Batches', items: [
+      item({ type: 'stay', title: 'Riverton Inn', location: 'Riverton', startDate: I0, endDate: I5, status: 'booked', place: place('ChIJriverInn0001', P.HOTEL, 'Riverton') }),
+      act('Alpha Hall', I1, '10:00'), act('Beta Bridge', I1, '14:00'),
+      act('Gamma Garden', I2, '10:00'), act('Delta Deli', I2, '13:00'),
+      act('Expired Museum', I3, '11:00', { place: { id: 'ChIJexpiredMuseum1', lat: P.FAR.lat, lon: P.FAR.lon, city: 'Riverton', at: old } }),
+      ...['A', 'B', 'C', 'D', 'E'].map((k, i) => act(`Stop ${k}`, I4, `${10 + i}:00`, { place: place(`ChIJstop${k}000001`, P[k], 'Riverton') })),
+    ] });
+    let holding = true;
+    const held = [];
+    const lookups = [];
+    const answer = (qs) => ({ attribution: { text: 'Google Maps', url: 'https://www.google.com/maps' }, results: qs.map((q, i) => ({
+      id: q.id || q, query: q.q || q, status: 'ok', name: q.q || q, rating: 4.1, userRatingCount: 50 + i, ratingIncluded: true,
+      mapsUri: 'https://maps.google.com/?cid=1', confidence: 1, placeId: 'pid-' + (q.id || i), verified: true, areaBasis: 'point' })) });
+    const parse = request => { try { return JSON.parse(request.postData || '{}'); } catch { return {}; } };
+    const net = (url, request) => {
+      if (url.includes('tp-places')) {
+        const body = parse(request);
+        if (body.budget === true) return { status: 200, body: { left: 500, scope: 'free_month', resetAt: Date.now() + 86400000 } };
+        const qs = Array.isArray(body.queries) ? body.queries : [];
+        lookups.push(...qs.map(q => (typeof q === 'string' ? q : q.q)));
+        if (holding) return 'hold';
+        return { status: 200, body: answer(qs) };
+      }
+      return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+    };
+    await withPage(L, { db: dbOf([fx]), net }, async (s) => {
+      s.on((method, p) => { if (method === 'Fetch.requestPaused' && holding && p.request.url.includes('tp-places') && !parse(p.request).budget) held.push(p); });
+      await switchView(s, 'days');
+      const card = d => `#daysList .day-card[data-date="${d}"]`;
+      await waitForExpr(s, `!!document.querySelector('${card(I4)} .dc-route')`, { timeout: 8000 }).catch(() => false);
+      const press = async (d) => {
+        await clickSel(s, `${card(d)} [data-act="day-menu"]`, { settle: 200 });
+        await clickSel(s, `${card(d)} [data-act="day-places"]`, { settle: 300 });
+        return evaluate(s, `(() => { const o = document.getElementById('confirmOverlay'); return !!(o && o.classList.contains('open')) })()`);
+      };
+      const toasts = () => evaluate(s, `[...document.querySelectorAll('#toasts .toast')].map(t => t.textContent)`);
+      // day 1: confirmed, its lookups held at the network
+      const open1 = await press(I1);
+      if (open1) await clickSel(s, '#confirmYes', { settle: 600 });
+      await waitForExpr(s, `true`, { timeout: 100 });
+      const heldCount = held.length;
+      // a second press on the same day while it is still being looked up
+      const reopen = await press(I1);
+      const busyToast = (await toasts()).join(' | ');
+      await t(`${L}: a second press while the day is being looked up says so, with no dialog`,
+        open1 && heldCount > 0 && reopen === false && /2 places on .* are still being looked up/.test(busyToast), `${heldCount} held; ${busyToast}`, s);
+      // day 2, answered at once, finishes first
+      holding = false;
+      const open2 = await press(I2);
+      if (open2) await clickSel(s, '#confirmYes', { settle: 300 });
+      await waitForExpr(s, `[...document.querySelectorAll('#toasts .toast')].some(t => /found with a rating/.test(t.textContent))`, { timeout: 8000 }).catch(() => false);
+      let found = (await toasts()).filter(x => /found with a rating/.test(x));
+      await t(`${L}: the day that finished first gets its own summary, and only that one`,
+        found.length === 1 && /^.*2 places found with a rating\.?$/.test(found[0]), JSON.stringify(found), s);
+      // release day 1: its batch was not overwritten by day 2
+      for (const p of held) {
+        const qs = (parse(p.request).queries) || [];
+        await s.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+          body: Buffer.from(JSON.stringify(answer(qs))).toString('base64') }).catch(() => {});
+      }
+      await waitForExpr(s, `[...document.querySelectorAll('#toasts .toast')].filter(t => /found with a rating/.test(t.textContent)).length >= 2`, { timeout: 8000 }).catch(() => false);
+      found = (await toasts()).filter(x => /found with a rating/.test(x));
+      await t(`${L}: the day started first still gets its summary when it finishes last`,
+        found.length === 2 && found.every(x => /2 places found with a rating/.test(x)) && found[0] !== found[1], JSON.stringify(found), s);
+      await t(`${L}: exactly the four places of the two days were looked up, once each`,
+        ['Alpha Hall', 'Beta Bridge', 'Gamma Garden', 'Delta Deli'].every(n => lookups.filter(q => q.includes(n)).length === 1)
+          && !lookups.some(q => /Expired|Stop /.test(q)), JSON.stringify(lookups), s);
+
+      // expired saved position: named as expired, and Maps still opens it by ID
+      const d3 = await readDay(s, I3);
+      await t(`${L}: a saved position past 29 days is named as expired, not as never found`,
+        /Expired Museum: saved location expired/.test(d3.tot) && !/Expired Museum not located/.test(d3.tot), d3.tot, s);
+      const gm3 = d3.gm[0] || '';
+      await t(`${L}: the Google Maps link still carries the expired place's ID and no travel mode`,
+        /waypoint_place_ids=ChIJexpiredMuseum1/.test(gm3) && /origin_place_id=ChIJriverInn0001/.test(gm3) && !/travelmode/.test(gm3), gm3, s);
+
+      // phones: at most three waypoints per link
+      const d4 = await readDay(s, I4);
+      await evaluate(s, `(() => { const real = window.matchMedia.bind(window); window.matchMedia = q => /coarse/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : real(q); return 1 })()`);
+      await switchView(s, 'timeline');
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('${card(I4)} .dc-route-gm')`, { timeout: 8000 }).catch(() => false);
+      const d4m = await readDay(s, I4);
+      const stopsOf = list => list.map(routeStops);
+      const flat = list => stopsOf(list).flatMap((st, i) => (i ? st.slice(1) : st));
+      await t(`${L}: a desktop link carries the whole day; a touch device gets parts of at most three waypoints, no stop lost`,
+        d4.gm.length === 1 && routeStops(d4.gm[0]).length === 7 && d4m.gm.length === 2
+          && stopsOf(d4m.gm).every(st => st.length <= 5) && JSON.stringify(flat(d4m.gm)) === JSON.stringify(routeStops(d4.gm[0])),
+        JSON.stringify({ desktop: stopsOf(d4.gm), touch: stopsOf(d4m.gm) }), s);
+    });
+  }
+
+  /* =====================================================================
+     J. A leg that names its hotel by id (2026-12-09). "Morning transfer"
+     names no hotel in its title, and the stay it arrives at has been renamed
+     since, so no title match can find it: `toStay` holds the stay's id. The
+     10:00 stop is measured from that stay. Clearing "Arrives at stay" in the
+     real item form falls back to the title, which names nothing, so the day
+     is measured from the hotel slept in. An activity's form has no such
+     fields.
+     ===================================================================== */
+  {
+    const L = 'tp-route J (leg endpoints by id)';
+    const J = { LODGE: { lat: 35.6467, lon: 139.7101 }, PLAZA: { lat: 35.6286, lon: 139.7387 }, AQUA: { lat: 35.6283, lon: 139.7352 } };
+    const J0 = iso(120), J1 = iso(121), J3 = iso(123), J5 = iso(125), J6 = iso(126);
+    freshIds();
+    const lodge = item({ type: 'stay', title: 'Sakura Lodge', location: 'Harbourtown', startDate: J0, endDate: J1, status: 'booked', place: place('PID_JLODGE', J.LODGE, 'Harbourtown') });
+    const plaza = item({ type: 'stay', title: 'Seafront Plaza', location: 'Harbourtown', startDate: J1, endDate: J3, status: 'booked', place: place('PID_JPLAZA', J.PLAZA, 'Harbourtown') });
+    const later = item({ type: 'stay', title: 'Far Hills Inn', location: 'Hillcrest', startDate: J5, endDate: J6, status: 'booked' });
+    const legRow = item({ type: 'local', title: 'Morning transfer', location: '', startDate: J1, startTime: '09:00', status: 'to-book', toStay: plaza.id });
+    const aqua = item({ type: 'activity', title: 'Aqua Park', location: 'Harbourtown', startDate: J1, startTime: '10:00', mapsQuery: 'Aqua Park Harbourtown', place: place('PID_JAQUA', J.AQUA, 'Harbourtown') });
+    const fx = trip({ name: 'Endpoints', items: [lodge, legRow, plaza, aqua, later] });
+    await withPage(L, { db: dbOf([fx]) }, async (s) => {
+      const sel = `#daysList .day-card[data-date="${J1}"]`;
+      const aquaChip = async () => {
+        await switchView(s, 'days');
+        await waitForExpr(s, `!!document.querySelector('${sel} .dc-route')`, { timeout: 8000 }).catch(() => false);
+        const chip = await evaluate(s, `(() => { const r = [...document.querySelectorAll('${sel} .dc-event')].find(r => /Aqua Park/.test((r.querySelector('.dc-title') || {}).textContent || ''));
+          const d = r && r.querySelector('.dc-dist'); return d ? d.textContent.trim() : '' })()`);
+        return Number((chip.match(/~([\d.]+) mi/) || [])[1]);
+      };
+      const fromPlaza = km(J.PLAZA, J.AQUA) / MI;
+      const linked = await aquaChip();
+      await t(`${L}: the 10:00 stop is measured from the stay the leg names by id (${fromPlaza.toFixed(2)} mi)`,
+        Math.abs(linked - fromPlaza) <= 0.06, String(linked), s);
+
+      await switchView(s, 'timeline');
+      await expandTimeline(s);
+      await clickSel(s, `.tp-row[data-id="${legRow.id}"] [data-act="edit"]`, { settle: 500 });
+      const form = await evaluate(s, `(() => { const f = document.getElementById('fLegStays'), to = document.getElementById('inToStay'), from = document.getElementById('inFromStay');
+        return { shown: !!f.offsetParent, to: to.value, from: from.value, opts: [...to.options].map(o => [o.value, o.textContent]) } })()`);
+      await t(`${L}: the leg's form shows both selects, "Arrives at stay" preselected`,
+        form.shown && form.to === plaza.id && form.from === '' && form.opts[0][0] === '' && form.opts[0][1] === 'Not a hotel / read from the title'
+          && form.opts.length === 4 && form.opts[3][0] === later.id && /^Seafront Plaza \(/.test((form.opts.find(o => o[0] === plaza.id) || [])[1] || ''),
+        JSON.stringify(form), s);
+      await setValue(s, '#inToStay', '');
+      await saveItem(s);
+      const saved = (await readDb(s)).trips[0].items.find(x => x.id === legRow.id);
+      await t(`${L}: saving an empty "Arrives at stay" deletes the field`,
+        saved && !('toStay' in saved) && !('fromStay' in saved), JSON.stringify(saved), s);
+
+      const fromLodge = km(J.LODGE, J.AQUA) / MI;
+      const fallback = await aquaChip();
+      await t(`${L}: with the link gone the title names no hotel, so the stop is measured from the hotel slept in (${fromLodge.toFixed(2)} mi)`,
+        Math.abs(fallback - fromLodge) <= 0.06, String(fallback), s);
+
+      await switchView(s, 'timeline');
+      await expandTimeline(s);
+      await clickSel(s, `.tp-row[data-id="${aqua.id}"] [data-act="edit"]`, { settle: 500 });
+      const hidden = await evaluate(s, `!document.getElementById('fLegStays').offsetParent && getComputedStyle(document.getElementById('fLegStays')).display === 'none'`);
+      await t(`${L}: an activity's form has no stay selects`, hidden === true, String(hidden), s);
+      await escape(s);
+    });
+  }
+
+  /* =====================================================================
+     K. Untimed stops and hotel visits (owner spec, 2026-12-09, sections 4
+     and 5). K1: a hotel change with daytime sights in the old town that have
+     no time and a timed dinner in the new one; the sights are listed under
+     "No time set", are NOT on the route (no leg back to the old town after
+     dinner) and are named on the strip; the check-in is listed last, where
+     the route reaches it. K2: a time of day places a sight in its window;
+     one whose window a transfer leaves in is named, not routed. K3: a
+     planned departure and a planned arrival are timed stops, printed at
+     their times. K4: on a flight day a leg that arrives at the hotel by id
+     is followed by its check-in. Distances are haversines from the fixture.
+     ===================================================================== */
+  {
+    const L = 'tp-route K (untimed stops, hotel visits)';
+    const P = {
+      W: { lat: 35.0000, lon: 139.0000 }, CASTLE: { lat: 35.0050, lon: 139.0040 }, MILL: { lat: 35.0080, lon: 138.9960 },
+      E: { lat: 35.0000, lon: 139.3300 }, DINNER: { lat: 35.0030, lon: 139.3340 },
+      TEMPLE: { lat: 35.0040, lon: 139.3260 }, GALLERY: { lat: 35.0060, lon: 139.3380 },
+      N: { lat: 35.2300, lon: 139.3300 }, NDIN: { lat: 35.2320, lon: 139.3350 }, BAR: { lat: 35.2340, lon: 139.3310 },
+      CAFE: { lat: 35.2360, lon: 139.3400 }, S: { lat: 35.0500, lon: 139.3300 }, MARKET: { lat: 35.0520, lon: 139.3350 },
+      RIVER: { lat: 13.7300, lon: 100.5150 },
+    };
+    const K0 = iso(140), K1 = iso(141), K2 = iso(142), K3 = iso(143), K4 = iso(144), K5 = iso(146);
+    freshIds();
+    const W = item({ type: 'stay', title: 'Westbury Lodge', location: 'Westbury', startDate: K0, endDate: K1, place: place('PID_KW', P.W, 'Westbury') });
+    const E = item({ type: 'stay', title: 'Eastport Inn', location: 'Eastport', startDate: K1, endDate: K2, place: place('PID_KE', P.E, 'Eastport') });
+    const N = item({ type: 'stay', title: 'Northgate Rooms', location: 'Northgate', startDate: K2, endDate: K3, leaveTime: '10:30', place: place('PID_KN', P.N, 'Northgate') });
+    const S = item({ type: 'stay', title: 'Southmoor House', location: 'Southmoor', startDate: K3, endDate: K4, arriveTime: '16:00', place: place('PID_KS', P.S, 'Southmoor') });
+    const R = item({ type: 'stay', title: 'Riverside Bangkok', location: 'Bangkok', startDate: K4, endDate: K5, place: place('PID_KR', P.RIVER, 'Bangkok') });
+    const act = (title, city, date, p, extra = {}) => item({ type: 'activity', title, location: city, startDate: date, mapsQuery: `${title} ${city}`, status: 'to-book', place: place('PID_' + title.replace(/\W/g, ''), p, city), ...extra });
+    const fx = trip({ name: 'Untimed', items: [W, E, N, S, R,
+      // K1: no time on the two sights, a timed dinner in the new town
+      act('Castle Walk', 'Westbury', K1, P.CASTLE),
+      act('Old Mill', 'Westbury', K1, P.MILL),
+      item({ type: 'transport', title: 'Westbury to Eastport', location: '', startDate: K1, startTime: '16:00', endTime: '17:00', status: 'booked' }),
+      act('Harbour Dinner', 'Eastport', K1, P.DINNER, { startTime: '19:30' }),
+      // K2: a morning sight, an afternoon one a 14:00 train leaves inside, an evening bar
+      act('Hill Temple', 'Eastport', K2, P.TEMPLE, { daypart: 'morning' }),
+      act('Glass Gallery', 'Eastport', K2, P.GALLERY, { daypart: 'afternoon' }),
+      item({ type: 'transport', title: 'Eastport to Northgate', location: '', startDate: K2, startTime: '14:00', endTime: '15:00', status: 'booked' }),
+      act('Northgate Grill', 'Northgate', K2, P.NDIN, { startTime: '19:00' }),
+      act('Lantern Bar', 'Northgate', K2, P.BAR, { daypart: 'evening' }),
+      // K3: breakfast out, back to the hotel for the planned 10:30 departure,
+      // a transfer, the planned 16:00 arrival, then a market
+      act('Corner Cafe', 'Northgate', K3, P.CAFE, { startTime: '08:00' }),
+      item({ type: 'transport', title: 'Northgate to Southmoor', location: '', startDate: K3, startTime: '11:00', endTime: '12:30', status: 'booked' }),
+      act('Night Market', 'Southmoor', K3, P.MARKET, { startTime: '18:00' }),
+      // K4: a flight, then a cab that arrives at the hotel by id
+      // (after the assumed 15:00 a check-in used to be listed at)
+      item({ type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: K4, startTime: '12:00', endTime: '16:00', status: 'booked' }),
+      item({ type: 'local', title: 'Airport cab', location: '', startDate: K4, startTime: '16:45', status: 'to-book', toStay: R.id }),
+    ] });
+    await withPage(L, { db: dbOf([fx]) }, async (s) => {
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="${K3}"] .dc-route')`, { timeout: 8000 }).catch(() => false);
+      const look = date => evaluate(s, `(() => {
+        const card = document.querySelector('#daysList .day-card[data-date="${date}"]');
+        const own = r => { const el = r.querySelector('.dc-title'); return el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : ''; };
+        const rows = [...card.querySelectorAll('.dc-event')].map(r => ({ title: own(r), tag: [...r.querySelectorAll('.dc-tag')].map(x => x.textContent).join(','),
+          when: (r.querySelector('.dc-when') || {}).textContent || '', chip: (r.querySelector('.dc-dist') || {}).textContent || '',
+          untimed: !!r.closest('.dc-untimed') }));
+        const tot = card.querySelector('.dc-route-tot');
+        return { rows, tot: tot ? tot.textContent.replace(/\\s+/g, ' ').trim() : '', gm: [...card.querySelectorAll('.dc-route-gm')].map(a => ({ href: a.getAttribute('href'), title: a.title })),
+          label: (card.querySelector('.dc-untimed-label') || {}).textContent || '' };
+      })()`);
+      const sumMi = legs => legs.reduce((a, [p, q]) => a + km(p, q), 0) / MI;
+      const near = (got, want) => Math.abs(got - want) <= Math.max(0.06, want * 0.03);
+      // the strip's two figures apart: "📏 2.0 mi" and "⇄ 12 mi transfer" (whole miles from 10)
+      const groundMi = tot => Number((String(tot).match(/📏 ([\d.]+) mi/) || [])[1] || 0);
+      const transferMi = tot => Number((String(tot).match(/⇄ ([\d.]+) mi transfer/) || [])[1] || 0);
+      const nearRounded = (got, want) => Math.abs(got - want) <= (want >= 10 ? 0.5 : 0.06);
+
+      // ---- K1 ----
+      const d1 = await look(K1);
+      await t(`${L}: K1 the sights with no time stay visible under "No time set"`,
+        d1.label === 'No time set' && d1.rows.filter(r => r.untimed).map(r => r.title).join('|') === 'Castle Walk|Old Mill', JSON.stringify(d1.rows), s);
+      await t(`${L}: K1 they carry no leg, and the strip names them as not on the route`,
+        d1.rows.filter(r => r.untimed).every(r => !r.chip) && /No time set: Castle Walk and Old Mill not on the route/.test(d1.tot), d1.tot, s);
+      // the route: the old hotel, across the 16:00 transfer to dinner, then
+      // tonight's bed (no leg arrives at it, so it is reached last)
+      const k1Legs = [[P.W, P.DINNER], [P.DINNER, P.E]];
+      await t(`${L}: K1 nothing goes back to the old town after dinner (${sumMi(k1Legs).toFixed(1)} mi in all)`,
+        near(groundMi(d1.tot), sumMi([k1Legs[1]])) && nearRounded(transferMi(d1.tot), sumMi([k1Legs[0]])), d1.tot, s);
+      const k1Stops = d1.gm.map(g => routeStops(g.href));
+      await t(`${L}: K1 Google Maps is handed dinner and the new hotel only, and says what is left out`,
+        k1Stops.length === 1 && k1Stops[0].length === 2 && /Harbour Dinner/.test(k1Stops[0][0]) && /Eastport Inn/.test(k1Stops[0][1])
+          && /2 stops are not in this route/.test(d1.gm[0].title),
+        JSON.stringify(d1.gm), s);
+      await t(`${L}: K1 the check-in is listed last, where the route reaches the hotel, with no time printed`,
+        d1.rows.filter(r => !r.untimed).map(r => r.title).pop() === 'Eastport Inn' && d1.rows.find(r => /Check in/.test(r.tag)).when === '',
+        JSON.stringify(d1.rows.map(r => r.title)), s);
+
+      // ---- K2 ----
+      const d2 = await look(K2);
+      const tagOf = n => (d2.rows.find(r => r.title === n) || {}).tag || '';
+      await t(`${L}: K2 a time of day is printed in words, never as a clock`,
+        /Morning/.test(tagOf('Hill Temple')) && /Afternoon/.test(tagOf('Glass Gallery')) && /Evening/.test(tagOf('Lantern Bar'))
+          && d2.rows.filter(r => /Morning|Afternoon|Evening/.test(r.tag)).every(r => !r.when && !r.untimed), JSON.stringify(d2.rows), s);
+      await t(`${L}: K2 rows in window order: morning sight, train, check-in after the train, dinner, evening bar`,
+        d2.rows.map(r => r.title).join('|') === 'Eastport Inn|Hill Temple|Eastport to Northgate|Northgate Rooms|Glass Gallery|Northgate Grill|Lantern Bar',
+        JSON.stringify(d2.rows.map(r => r.title)), s);
+      await t(`${L}: K2 the afternoon sight the 14:00 train leaves inside is named, not routed`,
+        /Time of day only: Glass Gallery not on the route/.test(d2.tot) && !(d2.rows.find(r => r.title === 'Glass Gallery') || {}).chip, d2.tot, s);
+      // E hotel -> temple -> (train, a transfer) -> N hotel -> grill -> bar -> N hotel
+      const k2Ground = [[P.E, P.TEMPLE], [P.N, P.NDIN], [P.NDIN, P.BAR], [P.BAR, P.N]];
+      const k2Transfer = [[P.TEMPLE, P.N]];
+      await t(`${L}: K2 the morning and evening sights are on the route (${sumMi(k2Ground).toFixed(2)} mi + ${sumMi(k2Transfer).toFixed(1)} mi transfer)`,
+        near(groundMi(d2.tot), sumMi(k2Ground)) && nearRounded(transferMi(d2.tot), sumMi(k2Transfer)), d2.tot, s);
+
+      // ---- K3 ----
+      const d3 = await look(K3);
+      const r3 = n => d3.rows.filter(r => r.title === n);
+      await t(`${L}: K3 the planned departure and arrival are printed at their times`,
+        /10:30/.test((r3('Northgate Rooms')[0] || {}).when) && /4:00/.test((r3('Southmoor House')[0] || {}).when),
+        JSON.stringify(d3.rows), s);
+      await t(`${L}: K3 the rows are in time order: cafe, departure, transfer, arrival, market`,
+        d3.rows.map(r => r.title).join('|') === 'Corner Cafe|Northgate Rooms|Northgate to Southmoor|Southmoor House|Night Market', JSON.stringify(d3.rows.map(r => r.title)), s);
+      // N -> cafe -> N (back for the 10:30 departure) -> (transfer) S -> market -> S
+      const k3Ground = [[P.N, P.CAFE], [P.CAFE, P.N], [P.S, P.MARKET], [P.MARKET, P.S]];
+      const k3Transfer = [[P.N, P.S]];
+      await t(`${L}: K3 the route goes back to the hotel for the departure and reaches the new one at the planned arrival`,
+        near(groundMi(d3.tot), sumMi(k3Ground)) && nearRounded(transferMi(d3.tot), sumMi(k3Transfer)) && !!(r3('Northgate Rooms')[0] || {}).chip && !!(r3('Night Market')[0] || {}).chip,
+        `${d3.tot} ${JSON.stringify(d3.rows)}`, s);
+
+      // ---- K4 ----
+      const d4 = await look(K4);
+      const ord4 = d4.rows.map(r => r.title);
+      await t(`${L}: K4 on a flight day the check-in follows the cab that arrives at the hotel by id, and has no leg of its own`,
+        ord4.indexOf('Riverside Bangkok') === ord4.indexOf('Airport cab') + 1 && !(d4.rows.find(r => /Check in/.test(r.tag)) || {}).chip,
+        JSON.stringify(d4.rows), s);
+      const stored = (await readDb(s)).trips[0].items;
+      await t(`${L}: nothing was written`, JSON.stringify(stored.map(x => x.id)) === JSON.stringify(fx.items.map(x => x.id))
+        && stored.find(x => x.id === S.id).arriveTime === '16:00', '', s);
     });
   }
 

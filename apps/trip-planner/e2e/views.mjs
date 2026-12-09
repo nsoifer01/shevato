@@ -5,6 +5,8 @@
 //      "Mark booked")
 //   O. Days view rendering (check-in/out, timed rows, covered-empty day,
 //      no-bed day, cancelled rows, Maps link, manual tie ordering)
+//   O4. an overnight leg's landing row on the landing day (no route stop)
+//   O5. untimed items, a time of day and planned hotel times (rows, Timeline, forms)
 //   O2. the day-card header overflow menu (open/close/Escape/outside click)
 //   O3. Food & Drink as a real type + category (migration, form, filters,
 //       icon-only cards with an accessible category name)
@@ -13,7 +15,7 @@ import {
   LS_KEY, APP, recorder, freshIds, iso, item, trip, dbOf,
   openApp, readDb, rowCount, tpErrors,
   switchView, closePage, evaluate, waitForExpr,
-  clickSel, setValue, expandTimeline, menuAct, gotoHard, escape, sleep,
+  clickSel, setValue, expandTimeline, menuAct, gotoHard, escape, sleep, saveItem,
 } from './helpers.mjs';
 import TripLogic from '../js/trip-logic.js';
 
@@ -163,6 +165,18 @@ export async function run({ base, cdpPort }) {
     // "show" jumps to and flashes the named row
     await clickSel(s, `.issue-jump[data-jump]`, { settle: 600 });
     await t('tp-views L: warning "show" flashes the row', await evaluate(s, `!!document.querySelector('#board .tp-row.flash')`), '', s);
+    await t('tp-views L: focus follows "show" to the flashed row',
+      await evaluate(s, `document.activeElement === document.querySelector('#board .tp-row.flash')`),
+      await evaluate(s, `document.activeElement.tagName + '.' + document.activeElement.className`), s);
+    // reduced motion: the jump scrolls instantly instead of smoothly
+    await s.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await evaluate(s, `(()=>{ window.__siv = []; const o = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (a) { window.__siv.push(a && a.behavior); return o.call(this, a); };
+      document.getElementById('issuesDetails').open = true; return 1 })()`);
+    await clickSel(s, `.issue-jump[data-jump]`, { settle: 600 });
+    const siv = await evaluate(s, `window.__siv`);
+    await t('tp-views L: under reduced motion the jump never scrolls smoothly', siv.length > 0 && !siv.includes('smooth'), JSON.stringify(siv), s);
+    await s.send('Emulation.setEmulatedMedia', { features: [] });
 
     // gap "show" rings exactly the uncovered night cells in the strip
     await evaluate(s, `document.getElementById('issuesDetails').open = true`);
@@ -236,6 +250,104 @@ export async function run({ base, cdpPort }) {
     await switchView(s, 'timeline');
     await switchView(s, 'days');
     await t('tp-views O: switching views never writes data', (await evaluate(s, `localStorage.getItem(${JSON.stringify(LS_KEY)})`)) === bytesAfterOrder && bytesAfterOrder !== bytesBefore, '', s);
+  });
+
+  /* ------------- O4. an overnight leg's landing on the landing day -------- */
+  // 2026-12-09 audit: the flight home's landing day read "No plans yet".
+  freshIds();
+  const homeFlight = item({ type: 'flight', title: 'Tokyo (HND) to Boise (BOI)', location: 'Tokyo', startDate: iso(32), startTime: '22:55', endDate: iso(33), endTime: '11:35', status: 'booked', cost: 700, costCurrency: 'USD' });
+  const o4Trip = trip({
+    name: 'Landing trip',
+    items: [
+      item({ type: 'stay', title: 'Harbour Hotel', location: 'Tokyo', startDate: iso(30), endDate: iso(32), status: 'booked' }),
+      homeFlight,
+    ],
+  });
+  await withPage('tp-views O4', { db: dbOf([o4Trip]) }, async (s) => {
+    await switchView(s, 'days');
+    const land = await evaluate(s, `(()=>{const c=[...document.querySelectorAll('.day-card')].find(x=>x.dataset.date===${JSON.stringify(iso(33))});
+      if(!c) return null; const rows=[...c.querySelectorAll('.dc-event')];
+      return { text: c.innerText, rows: rows.length, arrival: rows.filter(r=>r.classList.contains('dc-arrival')).map(r=>({ text: r.innerText,
+        data: [...r.attributes].filter(a=>a.name.startsWith('data-')).map(a=>a.name), del: !!r.querySelector('[data-act="delete"]') })) }})()`);
+    await t('tp-views O4: the landing day shows the landing, with its time and +1d',
+      !!land && land.arrival.length === 1 && /Lands/i.test(land.arrival[0].text) && /11:35/.test(land.arrival[0].text) && /\+1d/.test(land.arrival[0].text)
+        && !/No plans yet/.test(land.text), JSON.stringify(land), s);
+    await t('tp-views O4: the landing row is no route stop and cannot delete the flight',
+      !!land && land.rows === 1 && land.arrival.length === 1 && land.arrival[0].data.length === 0 && !land.arrival[0].del, JSON.stringify(land), s);
+    const dep = await evaluate(s, `[...document.querySelectorAll('#daysList .dc-event[data-flight]')].map(r=>r.closest('.day-card').dataset.date)`);
+    await t('tp-views O4: the flight is a route row on its departure day only', JSON.stringify(dep) === JSON.stringify([iso(32)]), JSON.stringify(dep), s);
+  });
+
+  /* ------- O5. untimed items, a time of day and planned hotel times ------- */
+  // 2026-12-09 owner spec, sections 4 and 5. What the traveller sees and
+  // sets: an untimed sight under "No time set", a time of day as words, the
+  // check-in listed where the route reaches the hotel (last, with no time),
+  // the Timeline saying the same, and the two forms that set them. The route
+  // half is e2e/route-stops.mjs block K.
+  freshIds();
+  const o5Stay = item({ type: 'stay', title: 'Fjord Hotel', location: 'Bergen', startDate: iso(50), endDate: iso(52), status: 'booked' });
+  const o5Walk = item({ title: 'Lava Walk', location: 'Bergen', startDate: iso(50), status: 'to-book' });
+  const o5View = item({ title: 'Glacier View', location: 'Bergen', startDate: iso(50), daypart: 'afternoon', status: 'to-book' });
+  const o5Dinner = item({ title: 'Harbour Dinner', location: 'Bergen', startDate: iso(50), startTime: '19:00', status: 'booked' });
+  const o5Trip = trip({ name: 'Untimed trip', items: [o5Stay, o5Walk, o5View, o5Dinner] });
+  await withPage('tp-views O5', { db: dbOf([o5Trip]) }, async (s) => {
+    const dayRows = () => evaluate(s, `(()=>{const c=[...document.querySelectorAll('.day-card')].find(x=>x.dataset.date===${JSON.stringify(iso(50))});
+      return [...c.querySelectorAll('.dc-event')].map(r=>({ title: (r.querySelector('.dc-title')||{}).textContent.trim(), when: (r.querySelector('.dc-when')||{}).textContent||'',
+        tags: [...r.querySelectorAll('.dc-tag')].map(x=>x.textContent).join(','), untimed: !!r.closest('.dc-untimed') }))})()`);
+    await switchView(s, 'days');
+    let rows = await dayRows();
+    const at = (list, n) => list.findIndex(r => r.title.startsWith(n));
+    await t('tp-views O5: an untimed sight stays visible under "No time set"',
+      rows.filter(r => r.untimed).map(r => r.title).join('|').startsWith('Lava Walk'), JSON.stringify(rows), s);
+    await t('tp-views O5: a time of day reads as words in the timed list, with no clock',
+      /Afternoon/.test((rows.find(r => r.title.startsWith('Glacier View')) || {}).tags) && !rows.find(r => r.title.startsWith('Glacier View')).when
+        && !rows.find(r => r.title.startsWith('Glacier View')).untimed && at(rows, 'Glacier View') < at(rows, 'Harbour Dinner'), JSON.stringify(rows), s);
+    await t('tp-views O5: the check-in with no arrival time is listed last of the timed rows, with no time',
+      at(rows, 'Fjord Hotel') === rows.filter(r => !r.untimed).length - 1 && !rows[at(rows, 'Fjord Hotel')].when, JSON.stringify(rows), s);
+
+    await switchView(s, 'timeline');
+    await expandTimeline(s);
+    const tlTime = id => evaluate(s, `((document.querySelector('.tp-row[data-id="${id}"] .c-time')||{}).textContent||'').trim()`);
+    await t('tp-views O5: the Timeline prints the time of day too', (await tlTime(o5View.id)) === 'Afternoon', await tlTime(o5View.id), s);
+
+    // the stay form: planned arrival and departure, no time of day
+    await clickSel(s, `.tp-row[data-id="${o5Stay.id}"] [data-act="edit"]`, { settle: 500 });
+    const stayForm = await evaluate(s, `({ times: !!document.getElementById('fStayTimes').offsetParent, daypart: !!document.getElementById('fDaypart').offsetParent })`);
+    await t('tp-views O5: a stay\'s form asks for planned arrival and departure, not a time of day', stayForm.times && !stayForm.daypart, JSON.stringify(stayForm), s);
+    await setValue(s, '#inArrive', '17:30');
+    await saveItem(s);
+    let saved = (await readDb(s)).trips[0].items;
+    await t('tp-views O5: the planned arrival is stored, and nothing else is invented',
+      saved.find(x => x.id === o5Stay.id).arriveTime === '17:30' && !('leaveTime' in saved.find(x => x.id === o5Stay.id))
+        && !saved.find(x => x.id === o5Stay.id).startTime, JSON.stringify(saved.find(x => x.id === o5Stay.id)), s);
+    await expandTimeline(s);
+    await t('tp-views O5: the Timeline stay row says when you arrive', /arrive 5:30/.test(await tlTime(o5Stay.id)), await tlTime(o5Stay.id), s);
+
+    // an untimed activity's form offers a time of day
+    await clickSel(s, `.tp-row[data-id="${o5Walk.id}"] [data-act="edit"]`, { settle: 500 });
+    await t('tp-views O5: an activity\'s form offers a time of day',
+      await evaluate(s, `!!document.getElementById('fDaypart').offsetParent && !document.getElementById('fStayTimes').offsetParent`), '', s);
+    await setValue(s, '#inDaypart', 'morning');
+    await saveItem(s);
+    saved = (await readDb(s)).trips[0].items;
+    await t('tp-views O5: the time of day is stored', saved.find(x => x.id === o5Walk.id).daypart === 'morning', JSON.stringify(saved.find(x => x.id === o5Walk.id)), s);
+
+    await switchView(s, 'days');
+    rows = await dayRows();
+    await t('tp-views O5: the morning sight joins the timed list and the planned check-in prints its time in order',
+      !rows.some(r => r.untimed) && /Morning/.test(rows[at(rows, 'Lava Walk')].tags) && /5:30/.test(rows[at(rows, 'Fjord Hotel')].when)
+        && at(rows, 'Lava Walk') < at(rows, 'Glacier View') && at(rows, 'Glacier View') < at(rows, 'Fjord Hotel') && at(rows, 'Fjord Hotel') < at(rows, 'Harbour Dinner'),
+      JSON.stringify(rows), s);
+
+    // a clock time wins: setting one drops the time of day on save
+    await switchView(s, 'timeline');
+    await expandTimeline(s);
+    await clickSel(s, `.tp-row[data-id="${o5View.id}"] [data-act="edit"]`, { settle: 500 });
+    await setValue(s, '#inTime', '15:00');
+    await saveItem(s);
+    saved = (await readDb(s)).trips[0].items;
+    await t('tp-views O5: a clock time replaces the time of day', saved.find(x => x.id === o5View.id).startTime === '15:00' && !('daypart' in saved.find(x => x.id === o5View.id)),
+      JSON.stringify(saved.find(x => x.id === o5View.id)), s);
   });
 
   /* ---------------- O3. Food & Drink: structured, not prefixed ------------ */
@@ -384,8 +496,8 @@ export async function run({ base, cdpPort }) {
     st = await state();
     await t('tp-views O2: toggle opens it and lifts the card',
       !!st && st.open === true && st.hidden === false && st.expanded === 'true' && st.lifted === true, JSON.stringify(st), s);
-    await t('tp-views O2: it holds exactly the three day operations',
-      !!st && JSON.stringify(st.acts) === JSON.stringify(['share-day', 'duplicate-day', 'clear-day']), JSON.stringify(st && st.acts), s);
+    await t('tp-views O2: it holds exactly the four day operations',
+      !!st && JSON.stringify(st.acts) === JSON.stringify(['share-day', 'day-places', 'duplicate-day', 'clear-day']), JSON.stringify(st && st.acts), s);
     await escape(s);
     st = await state();
     await t('tp-views O2: Escape closes it and hands focus back to the toggle',
@@ -614,19 +726,20 @@ export async function run({ base, cdpPort }) {
       dirOf('Return to hotel'), s);
     // the totals strip: same legs, split walk vs ride, ONE unit (default mi)
     const strip = snap.strip;
-    await t('tp-views S: the day strip sums walking and riding separately, in one unit',
-      !!strip && /🚶 [\d.]+ mi/.test(strip.tot) && /🚕 [\d.]+ mi/.test(strip.tot) && !strip.tot.includes('km'),
+    await t('tp-views S: the day strip gives one straight-line figure, no travel mode, in one unit',
+      !!strip && /^📏 [\d.]+ mi/.test(strip.tot) && /straight-line, not routed/.test(strip.tot) && !/🚶|🚕|🚆/.test(strip.tot) && !strip.tot.includes('km'),
       JSON.stringify(strip && strip.tot), s);
-    // the external route: the whole chain in order, one honest mode (driving,
-    // because the day mixes walk and ride and Maps takes one mode per URL)
+    // the external route: the whole chain in order, and NO mode: the day mixes
+    // short and long hops and the app does not know how they are travelled,
+    // so Google is left to offer the relevant modes
     const gmDecoded = strip ? decodeURIComponent(strip.gm) : '';
-    await t('tp-views S: the external route is ordered and single-mode driving',
+    await t('tp-views S: the external route is ordered and leaves the mode to Google',
       gmDecoded.includes('origin=Shibuya Stream Hotel')
         && gmDecoded.indexOf('Breakfast Cafe Shibuya') < gmDecoded.indexOf('Meiji Jingu')
         && gmDecoded.indexOf('Meiji Jingu') < gmDecoded.indexOf('Lunch Udon Shibuya')
         && gmDecoded.indexOf('Lunch Udon Shibuya') < gmDecoded.indexOf('Dinner Odaiba')
         && gmDecoded.includes('destination=Shibuya Stream Hotel')
-        && gmDecoded.includes('travelmode=driving'),
+        && !gmDecoded.includes('travelmode'),
       gmDecoded, s);
     // the internal Day route: numbered pins in schedule order, scoped to the day
     await clickSel(s, '[data-act="day-route"]', { settle: 800 });

@@ -107,9 +107,9 @@ const discover = (spec, clientId = 'c-hours') => handler(new Request(
   },
 ));
 
-// Ao Nang, and 2027-01-27 is a Wednesday - a real future itinerary date.
+// Ao Nang, and 2027-11-03 is a Wednesday - a real future itinerary date.
 const AO_NANG = { city: 'Ao Nang', country: 'Thailand', lat: 8.0320, lon: 98.8210 };
-const BREAKFAST = { date: '2027-01-27', time: '08:00', windowMin: 45 };
+const BREAKFAST = { date: '2027-11-03', time: '08:00', windowMin: 45 };
 
 test('the reported case: a breakfast search skips the venues that open at 10:30', opts, async () => {
   const body = await (await discover({
@@ -169,7 +169,7 @@ test('no schedule on the spec means no hours filtering at all - every other call
 });
 
 test('a FUTURE weekday is what decides, not today and not "open now"', opts, async () => {
-  // Open Mondays only, 07:00-11:00. 2027-02-01 is a Monday; 2027-02-02 a Tuesday.
+  // Open Mondays only, 07:00-11:00. 2027-11-08 is a Monday; 2027-11-09 a Tuesday.
   const mondayOnly = {
     ...PLACES.earlyOne,
     displayName: { text: 'Monday Only Kitchen' },
@@ -180,13 +180,13 @@ test('a FUTURE weekday is what decides, not today and not "open now"', opts, asy
 
   const monday = await (await discover({
     q: 'breakfast restaurant Ao Nang', ...AO_NANG, limit: 1, meal: 'breakfast',
-    schedule: { date: '2027-02-01', time: '08:00', windowMin: 45 },
+    schedule: { date: '2027-11-08', time: '08:00', windowMin: 45 },
   })).json();
   assert.deepEqual(monday.results.map(r => r.name), ['Monday Only Kitchen']);
 
   const tuesday = await (await discover({
     q: 'breakfast restaurant Ao Nang', ...AO_NANG, limit: 1, meal: 'breakfast',
-    schedule: { date: '2027-02-02', time: '08:00', windowMin: 45 },
+    schedule: { date: '2027-11-09', time: '08:00', windowMin: 45 },
   })).json();
   assert.deepEqual(tuesday.results, []);
   assert.equal(tuesday.reason, 'no_open_candidates');
@@ -253,21 +253,21 @@ test('a place with no types at all still answers, it just says nothing about its
 
 test('the schedule is validated to shape like everything else in the body', opts, () => {
   const base = { q: 'breakfast restaurant', limit: 2 };
-  assert.deepEqual(clampDiscover({ ...base, schedule: { date: '2027-01-27', time: '08:00', windowMin: 45 } }).schedule,
-    { date: '2027-01-27', time: '08:00', windowMin: 45 });
+  assert.deepEqual(clampDiscover({ ...base, schedule: { date: '2027-11-03', time: '08:00', windowMin: 45 } }).schedule,
+    { date: '2027-11-03', time: '08:00', windowMin: 45 });
   // a malformed schedule is DROPPED entirely, never half-applied: a partial
   // hours filter would silently refuse real venues
   for (const bad of [
     { date: '27/01/2027', time: '08:00' },
-    { date: '2027-01-27', time: '8:00' },
-    { date: '2027-01-27' },
+    { date: '2027-11-03', time: '8:00' },
+    { date: '2027-11-03' },
     { time: '08:00' },
     'nonsense', null, 42, [],
   ]) {
     assert.equal(clampDiscover({ ...base, schedule: bad }).schedule, undefined, JSON.stringify(bad));
   }
   // an absurd window is clamped rather than trusted
-  assert.equal(clampDiscover({ ...base, schedule: { date: '2027-01-27', time: '08:00', windowMin: 99999 } }).schedule.windowMin, 240);
-  assert.equal(clampDiscover({ ...base, schedule: { date: '2027-01-27', time: '08:00', windowMin: -5 } }).schedule.windowMin, 0);
-  assert.equal(clampDiscover({ ...base, schedule: { date: '2027-01-27', time: '08:00' } }).schedule.windowMin, 0);
+  assert.equal(clampDiscover({ ...base, schedule: { date: '2027-11-03', time: '08:00', windowMin: 99999 } }).schedule.windowMin, 240);
+  assert.equal(clampDiscover({ ...base, schedule: { date: '2027-11-03', time: '08:00', windowMin: -5 } }).schedule.windowMin, 0);
+  assert.equal(clampDiscover({ ...base, schedule: { date: '2027-11-03', time: '08:00' } }).schedule.windowMin, 0);
 });

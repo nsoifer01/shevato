@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 96;
+  const TP_BUILD = 101;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -56,6 +56,27 @@
     'decide':    { label: 'Decide later', cls: 'st-decide' },
     'cancelled': { label: 'Cancelled',    cls: 'st-cancelled' },
   };
+  // What the status controls offer: the four stored statuses plus "No booking
+  // needed", which is STORED as To book + `noBooking: true` rather than as a
+  // fifth status, because every deployed copy of the app coerces a status it
+  // does not know to To book and writes that back (repairTrips), so a new
+  // value would be destroyed by one stale tab; an unknown field rides along.
+  const STATUS_CHOICES = {
+    'booked':    STATUS_META.booked,
+    'to-book':   STATUS_META['to-book'],
+    'none':      { label: 'No booking needed', cls: 'st-none' },
+    'decide':    STATUS_META.decide,
+    'cancelled': STATUS_META.cancelled,
+  };
+  const statusKeyOf = it => (it && it.status === 'to-book' && it.noBooking === true) ? 'none'
+    : (STATUS_META[it && it.status] ? it.status : 'to-book');
+  const statusMetaOf = it => STATUS_CHOICES[statusKeyOf(it)];
+  function applyStatusKey(it, key) {
+    if (key === 'none') { it.status = 'to-book'; it.noBooking = true; }
+    else { it.status = key; delete it.noBooking; }
+  }
+  const statusOptionsHtml = sel => Object.entries(STATUS_CHOICES)
+    .map(([k, v]) => `<option value="${k}"${k === sel ? ' selected' : ''}>${v.label}</option>`).join('');
 
   // One icon per food & drink kind (itemMealKind: the structured `meal` field
   // first, the legacy title prefix as fallback). The icon plus the meal class
@@ -106,7 +127,7 @@
     nextUpEvent, defaultPackingItems,
     packingWho, packingRowsFor, packingProgress, packingRosterDrops, applyPackingRoster,
     tripAsTemplate,
-    validateItem, coverageGaps, tripStats, overlappingTrips, DATE_MIN, DATE_MAX, isDateInRange,
+    validateItem, carryHiddenEnd, coverageGaps, tripStats, overlappingTrips, DATE_MIN, DATE_MAX, isDateInRange,
     isIslandPlace, seaCrossing, distKm, validCoord, flagEmoji, compass, fmtDur, modeOptions,
     routeBadges, routeFlags, routeTips, routeLinks, modeLink, ROUTE_HONESTY,
     classifyGeoMatch, geoMatchNote, GEO_MATCH_RANK, GEO_MATCH_TEXT, geoAdminNames,
@@ -122,8 +143,9 @@
     bytesToBase64url, base64urlToBytes,
     transportGaps, connectionWarnings, sameTimeCollisions, TIGHT_CONNECTION_MIN, tripPhase, isPastRow,
     bookingDeadlines, paceAdvisory,
+    PLAN_LABELS, PLAN_GROUP_MAX, planStateOf, isPlanOn, planGroupKey, countsTowardPlan, planLabel, normalizePlanFields,
     dayShareText, tripShareText, shareHostStay, weekStart, spendByWeek,
-    dayCards, dayMorningCity, dayHostStay, emptyDayNote, departureOrigin, suggestedPassport, passportAssumptionParts, defaultPlanDay, planDayGroups, overnightTransit, arrivalConflicts,
+    dayCards, itemDaypart, stayArriveTime, stayLeaveTime, DAYPARTS, DAYPART_LABELS, DAYPART_WINDOWS, dayMorningCity, dayHostStay, emptyDayNote, departureOrigin, suggestedPassport, passportAssumptionParts, defaultPlanDay, planDayGroups, overnightTransit, arrivalConflicts,
     timelineGroups, isLongDetails, itemMapsQuery, displayTitle,
     // Food & Drink is a structured field now (`meal`), so app.js asks
     // itemMealKind rather than re-reading a title prefix; mealKind /
@@ -133,9 +155,10 @@
     weatherKey, summarizeClimate, weatherLine, weatherRange, pickMonthSamples, docGuard,
     byokErrorMessage, FORECAST_DAYS, forecastEligible, climateEndYear, forecastKey, forecastFresh, freshForecasts, summarizeForecast, forecastLine, forecastChipParts,
     extractTripActions, validateTripAction, buildAssistPackage, buildAssistSystemPrompt,
+    proposalAttention, proposalBase, planProposalBatch, itemFieldChanges, wordDiff, diffExcerpt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
     agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
-    packDetailsForStorage, unpackDetailsFromStorage, textHash,
+    packDetailsForStorage, unpackDetailsFromStorage, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown, parseNote,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -155,11 +178,12 @@
     slotReplacementNeed, selectSlotCandidates,
     PLAN_MEAL_OPTIONS, PLAN_ACTIVITY_OPTIONS,
     hoursVerdict, hoursIntervalsForDate, hoursLineText, HOURS_CLOSING_SOON_MIN, recommendWindowMin,
+    hoursSchedulingChanged, normalizeHoursOverride, hoursOverrideFor, hoursOverrideMatches,
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
-    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, directionsUrl, legTravelMode, impossibleHops, warnablePair,
-    setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
+    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legOriginStay, legStayRef, remapLegStayRefs, legArrivalIata, parseTravelArrival, directionsUrl, legTravelMode, impossibleHops, warnablePair,
+    setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, WALKABLE_KM, directionsRouteUrl, ROUTE_URL_MAX_WAYPOINTS_MOBILE, placeCoordsExpired, candidateBadges,
     hasEstimate, displayCostOf, parseMoney, roundMoney, budgetVerdict, refundParts,
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
     matchSampleTrip, sampleTripOptions, buildSampleTrip,
@@ -271,12 +295,15 @@
   // "delete on A, switch to B, Undo" used to land back on A with the item still
   // deleted, and only a SECOND Undo restored it.
   let lastSavedKey = null;
-  const historyKey = () => JSON.stringify(db.trips);
+  // Key order is not content: an edit that only rebuilt an object in another
+  // key order must not become an Undo step or a repair write.
+  const historyKey = () => canonicalKey(db.trips);
   // THE STORED FORM. Notes over 500 characters are split so that copies of
   // the app from before build 89, which cut `details` to 500 on every load,
   // never see one over their limit (packDetailsForStorage). Every write of
-  // the db, and every snapshot compared against storage, goes through here.
-  const serializeDb = () => JSON.stringify(packDetailsForStorage(db));
+  // the db, and every snapshot compared against storage, goes through here,
+  // in the canonical key order every export uses (canonicalTripFile).
+  const serializeDb = () => JSON.stringify(canonicalTripFile(packDetailsForStorage(db)));
   function markSaved() { lastSaved = serializeDb(); lastSavedKey = historyKey(); }
   function noteRewrittenNotes(n) { if (n > 0) rewrittenNotesPending += n; }
 
@@ -340,6 +367,15 @@
     if (failed === saveFailed) return;
     saveFailed = failed;
     renderSaveBanner();
+    // The banner sits at the top of the page, often scrolled out of view, so
+    // the first failure of a streak is also said where the traveller is
+    // looking. After the current task, so a caller that takes its change back
+    // and clears the state (an import) says it in its own words instead.
+    if (failed) {
+      queueMicrotask(() => {
+        if (saveFailed) toastError('Could not save: this device\'s storage is full. Your changes stay in this tab only until it closes.');
+      });
+    }
   }
   function renderSaveBanner() {
     let b = $('#saveBanner');
@@ -393,7 +429,7 @@
     restoreSnapshot(snapshot);
     syncDeletedChats();
     const restore = assistUndo.get(snapshot);
-    if (restore) { assistUndo.delete(snapshot); restore(); }
+    if (restore) { assistUndo.delete(snapshot); restore(); refreshAllBulkBars(); }
     toast('Undone');
   }
   function redo() {
@@ -432,7 +468,7 @@
   // something other than this app's form, importer or assistant, all of which
   // cap first) is never cut away. Repair runs on every load and writes back,
   // so a plain slice silently destroyed the end of the owner's 103-character
-  // flight note ("...to cancel the QWERTY Jan 18 leg only" became "...to cancel
+  // flight note ("...to cancel the KP4WZR Jan 18 leg only" became "...to cancel
   // the"). The field keeps a shortened copy ending in an ellipsis, and the
   // whole original moves into `details`, labelled, which is already safe from
   // older app copies (packDetailsForStorage). Once moved the field is within
@@ -477,6 +513,14 @@
     if (it.travelers !== undefined && !Array.isArray(it.travelers)) delete it.travelers;
     // a split is keyed BY traveller name, so an array or a primitive is not one
     if (it.splitAmounts !== undefined && (typeof it.splitAmounts !== 'object' || it.splitAmounts === null || Array.isArray(it.splitAmounts))) delete it.splitAmounts;
+    for (const f of ['fromStay', 'toStay']) if (it[f] !== undefined && !legStayRef(it[f])) delete it[f];
+    // a time of day or a planned hotel time that is not one is no claim at all
+    if (it.daypart !== undefined && !DAYPARTS.includes(it.daypart)) delete it.daypart;
+    for (const f of ['arriveTime', 'leaveTime']) if (it[f] !== undefined && !(typeof it[f] === 'string' && CLOCK_RE.test(it[f]))) delete it[f];
+    if (it.hoursOverride !== undefined) {
+      const kept = normalizeHoursOverride(it.hoursOverride);
+      if (kept) it.hoursOverride = kept; else delete it.hoursOverride;
+    }
   }
 
   // Repair anything structurally broken (hand-edited storage, partial imports)
@@ -519,6 +563,10 @@
       if (!Array.isArray(t.visaExtras)) t.visaExtras = [];
       t.visaExtras = t.visaExtras.filter(c => typeof c === 'string' && /^[A-Z]{2}$/.test(c));
       t.items = t.items.filter(it => it && typeof it === 'object');
+      // the planning state's persistence boundary: junk values go, and an
+      // alternative group never holds two chosen items (the first stays),
+      // whatever a hand-edited file or two devices produced
+      normalizePlanFields(t.items);
       // Every action - edit, delete, duplicate, the assistant's own update -
       // finds its target by id and acts on the FIRST match, so two rows sharing
       // one id means deleting the second removes the first. Reachable only
@@ -529,6 +577,7 @@
         seenIds.add(it.id);
         if (!Object.prototype.hasOwnProperty.call(TYPE_META, it.type)) it.type = 'note';
         if (!Object.prototype.hasOwnProperty.call(STATUS_META, it.status)) it.status = 'to-book';
+        if (it.noBooking !== undefined && it.noBooking !== true) delete it.noBooking;
         repairItemFields(it);
         // structured food & drink: junk `meal` values drop, and a legacy
         // prefixed title ("Dinner: Saba") migrates to meal:'dinner' +
@@ -934,8 +983,12 @@
     const base = trip.currency || 'USD';
     const ratesObj = activeRates(trip);
     const items = trip.items.filter(it => it.status !== 'cancelled');
+    // Confirmed is money handed over, whatever the plan says. Full plan is
+    // what the trip will cost as planned: everything on the plan, plus any
+    // booked item off it (paid is paid). An unbooked optional item, an
+    // inactive conditional one and an alternative not chosen count in neither.
     const confirmed = sumInCurrency(items.filter(it => it.status === 'booked'), base, ratesObj);
-    const planned = sumInCurrency(items, base, ratesObj);
+    const planned = sumInCurrency(items.filter(countsTowardPlan), base, ratesObj);
     const stale = !!(ratesObj && Date.now() - ratesObj.at > RATES_TTL);
     return { confirmed, planned, base, ratesObj, stale };
   }
@@ -1012,7 +1065,8 @@
 
     // items dated before today but still "to book"
     for (const it of items) {
-      if (it.status === 'to-book' && isIsoDate(it.startDate) && it.startDate < todayIso()) {
+      // nothing to book, or not on the plan: a past date is no reminder
+      if (it.status === 'to-book' && it.noBooking !== true && isPlanOn(it) && isIsoDate(it.startDate) && it.startDate < todayIso()) {
         // `bookId` marks a warning that ONE still-to-book item can answer, so the
         // panel can offer the status change beside it. Only this line and the
         // deadline below qualify: every other warning is about a clash between
@@ -1056,7 +1110,9 @@
     // back-to-back legs that cannot hold: the second one leaves before the
     // first one lands, or so soon after that a small delay breaks the trip
     for (const c of connectionWarnings(items)) {
-      const text = c.kind === 'impossible'
+      const text = c.kind === 'duplicate'
+        ? `Likely duplicate: "${c.fromTitle}" is on the plan twice, both leaving ${fmtDate(c.departDate)} at ${fmtTime(c.departTime)}. Delete one if it was added twice.`
+        : c.kind === 'impossible'
         ? `Impossible connection: "${c.toTitle}" leaves ${fmtDate(c.departDate)} at ${fmtTime(c.departTime)}, before "${c.fromTitle}" arrives (${fmtDate(c.arriveDate)} at ${fmtTime(c.arriveTime)}). Check both times.`
         : `Tight connection: only ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'} between "${c.fromTitle}" arriving (${fmtTime(c.arriveTime)}) and "${c.toTitle}" leaving (${fmtTime(c.departTime)}) on ${fmtDate(c.departDate)}. Under ${TIGHT_CONNECTION_MIN} minutes is easy to miss.`;
       issues.push({ level: 'warn', text, ids: [c.fromId, c.toId] });
@@ -1405,7 +1461,7 @@
   // also come back 'closingSoon' - technically open, too little time left to
   // recommend. Days-view slots pass none, so a traveller's own rows keep the
   // purely advisory behaviour.
-  function hoursSlotHtml(cls, lookup, date, time, windowMin, unconfirmed) {
+  function hoursSlotHtml(cls, lookup, date, time, windowMin, unconfirmed, kept) {
     if (!lookup || !lookup.key || !isIsoDate(date)) return '';
     const t = /^\d{2}:\d{2}$/.test(String(time || '')) ? time : '';
     const win = Number.isInteger(windowMin) && windowMin > 0 ? ` data-hours-window="${windowMin}"` : '';
@@ -1416,7 +1472,9 @@
     // one, and is showing it because there was nothing better - which the card
     // has to say out loud rather than leave as an absence.
     const unc = unconfirmed ? ' data-hours-unconfirmed="1"' : '';
-    return `<span class="${cls} tp-hours" data-place-key="${esc(lookup.key)}" data-hours-date="${esc(date)}"${t ? ` data-hours-time="${esc(t)}"` : ''}${win}${unc}></span>`;
+    // the traveller kept this time against the listed hours ("Keep this time")
+    const keep = kept ? ' data-hours-kept="1"' : '';
+    return `<span class="${cls} tp-hours" data-place-key="${esc(lookup.key)}" data-hours-date="${esc(date)}"${t ? ` data-hours-time="${esc(t)}"` : ''}${win}${unc}${keep}></span>`;
   }
 
   // A travel leg that names a real destination (a "Return to hotel" carries the
@@ -1428,7 +1486,12 @@
   // through the stay's own lookup and the Photon top-up, so the distance chip
   // is unaffected.
   function tripDirectionsHtml(it) {
-    const dest = itemMapsQuery(it);
+    // where the leg lands: its own query, else the stay or the airport its
+    // title names (legEndAttrs), so "Old Inn to Grand Bay Hotel" opens
+    // directions to the Grand Bay Hotel rather than offering nothing
+    const stay = legDestStay(it);
+    const arr = !stay && legArrivalIata(it) ? parseTravelArrival(it.title) : null;
+    const dest = itemMapsQuery(it) || (stay ? itemMapsQuery(stay) : '') || (arr ? arr.label : '');
     const href = dest ? directionsUrl('', dest, legTravelMode(it.type, null)) : '';
     if (!href) return '';
     return `<a class="tp-maps-link tp-dir-link" data-dir-dest="${esc(dest)}" data-dir-type="${esc(it.type)}"`
@@ -1567,6 +1630,8 @@
       const b = $(id);
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
+      // roving tabindex: Tab reaches the selected tab, the arrows the others
+      b.tabIndex = on ? 0 : -1;
     }
     document.body.classList.toggle('view-days', v === 'days');
     // Ratings belong to the two views that draw rows; the Map has none and an
@@ -1614,7 +1679,7 @@
       if (booked) { cls = 'cv-booked'; tip = `${fmtDate(d)}: ${booked.title}`; id = booked.id; }
       else if (other) {
         cls = other.status === 'decide' ? 'cv-decide' : 'cv-to-book';
-        tip = `${fmtDate(d)}: ${other.title} (${STATUS_META[other.status].label})`;
+        tip = `${fmtDate(d)}: ${other.title} (${statusMetaOf(other).label})`;
         id = other.id;
       } else if (transit) {
         cls = 'cv-transit';
@@ -1856,6 +1921,9 @@
   // draws them. There is no row to flash (that is the whole point of the
   // warning), so the highlight is temporary and clears itself rather than
   // leaving a second, permanent-looking state on the strip.
+  function scrollMotion() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  }
   let gapFlashTimer = null;
   function flashGapNights(gap) {
     const box = $('#stripBox');
@@ -1865,7 +1933,7 @@
       const d = cell.dataset.date;
       cell.classList.toggle('is-flash', !!d && d >= gap.start && d < gap.end);
     }
-    box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    box.scrollIntoView({ block: 'center', behavior: scrollMotion() });
     clearTimeout(gapFlashTimer);
     gapFlashTimer = setTimeout(() => {
       for (const cell of [...$('#strip').children]) cell.classList.remove('is-flash');
@@ -1884,7 +1952,7 @@
       else if (ui.filterType === 'activity') { if (it.type !== 'activity' || kind) return false; }
       else if (it.type !== ui.filterType) return false;
     }
-    if (ui.filterStatus && it.status !== ui.filterStatus) return false;
+    if (ui.filterStatus && statusKeyOf(it) !== ui.filterStatus) return false;
     // "Show me only Sam's day". An item assigned to nobody is Everyone's, so it
     // stays visible under every name: the same reading of an empty `travelers`
     // that travelerTotals uses to split a cost across the whole trip. This only
@@ -2098,7 +2166,7 @@
       <span class="bulk-count" id="bulkCount">0 selected</span>
       <select class="bulk-status" id="bulkStatus" aria-label="Set the status of the selected items">
         <option value="">Set status</option>
-        ${Object.entries(STATUS_META).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}
+        ${statusOptionsHtml('')}
       </select>
       <!-- .bulk-status carries the colour and sizing pins that hold main.css off
            this select; the inline margin only undoes that class's margin-left:auto,
@@ -2130,8 +2198,8 @@
     if (!status || !selIds.size) return;
     const trip = activeTrip();
     const n = selIds.size;
-    for (const it of trip.items) if (selIds.has(it.id)) it.status = status;
-    save(`${n} item${n === 1 ? '' : 's'} set to ${STATUS_META[status].label}`);
+    for (const it of trip.items) if (selIds.has(it.id)) applyStatusKey(it, status);
+    save(`${n} item${n === 1 ? '' : 's'} set to ${STATUS_CHOICES[status].label}`);
     render();
   }
 
@@ -2437,7 +2505,12 @@
 
     if (ui.flashId) {
       const el = board.querySelector(`[data-id="${ui.flashId}"]`);
-      if (el) { el.classList.add('flash'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      if (el) {
+        el.classList.add('flash');
+        el.scrollIntoView({ behavior: scrollMotion(), block: 'center' });
+        // the warning's "show" button was redrawn away, so focus follows the jump
+        if (ui.flashFocus) { el.tabIndex = -1; el.focus({ preventScroll: true }); }
+      }
       // A jump into a row the filters hide used to do nothing at all: every
       // entry point (Issues panel, night strip, Up next chip, trip search,
       // duplicate) burned ui.flashId on a row that was never drawn. The item is
@@ -2449,6 +2522,7 @@
           () => { ui.flashId = wanted; clearFilters(); }, { action: 'Clear filters' });
       }
       ui.flashId = null;
+      ui.flashFocus = false;
     }
   }
 
@@ -2540,11 +2614,18 @@
   // digit by digit. The bar is decoration for the number beside it, never a
   // second claim: it stays the neutral accent even on an amber incomplete row,
   // because the honesty cue belongs on the text that names what is missing.
+  // A row whose every amount failed to convert shows the note ALONE, the Days
+  // card's rule (daySpendHtml): "$0.00 + 1 not converted" reads as "cost
+  // nothing", which is the one thing it does not say.
+  function breakdownValHtml(trip, total, missing) {
+    return (total || !missing ? moneyHtml(trip, total, undefined, 'total') : '')
+      + (missing ? `${total ? ' ' : ''}<small>+ ${missing} not converted</small>` : '');
+  }
+
   function typeTotalsHtml(trip) {
     const rows = costsByType(trip, activeRates(trip));
     if (!rows.length) return '';
     const shares = typeBarShares(rows);
-    const short = n => n ? ` <small>+ ${n} not converted</small>` : '';
     const html = rows.map((r, i) => {
       // costsByType emits the display grouping, so 'food' is a real row key
       // here: MODAL_TYPE_META is the table that has it (see rowLook).
@@ -2552,7 +2633,7 @@
       const missing = r.unconverted.length;
       return `<div class="tt-row${missing ? ' incomplete' : ''}" data-type="${esc(r.type)}">`
         + `<span class="tt-name"><span class="ty-ico" aria-hidden="true">${meta.icon}</span>${esc(meta.label)}</span>`
-        + `<span class="tt-val">${moneyHtml(trip, r.total, undefined, 'total')}${short(missing)}</span>`
+        + `<span class="tt-val">${breakdownValHtml(trip, r.total, missing)}</span>`
         + `<span class="tt-bar" aria-hidden="true"><i style="width:${(shares[i] * 100).toFixed(2)}%"></i></span>`
         + `</div>`;
     }).join('');
@@ -2581,12 +2662,11 @@
     const weeks = spendByWeek(trip, activeRates(trip));
     if (!weeks.length) return '';
     const shares = typeBarShares(weeks);
-    const short = n => n ? ` <small>+ ${n} not converted</small>` : '';
     const html = weeks.map((w, i) => {
       const missing = w.unconverted.length;
       return `<div class="tt-row${missing ? ' incomplete' : ''}" data-week="${esc(w.start)}">`
         + `<span class="tt-name" title="${esc(fmtRange(w.start, addDays(w.start, 6)))}">Week of ${esc(fmtDate(w.start, false))}</span>`
-        + `<span class="tt-val">${moneyHtml(trip, w.total, undefined, 'total')}${short(missing)}</span>`
+        + `<span class="tt-val">${breakdownValHtml(trip, w.total, missing)}</span>`
         + `<span class="tt-bar" aria-hidden="true"><i style="width:${(shares[i] * 100).toFixed(2)}%"></i></span>`
         + `</div>`;
     }).join('');
@@ -2752,14 +2832,20 @@
   function rowHtml(trip, it, issueEntry, isPast, pickable) {
     const issueLevel = issueLevelOf(issueEntry);
     const look = rowLook(it);
-    const sm = STATUS_META[it.status] || STATUS_META['to-book'];
+    const sm = statusMetaOf(it);
     const n = nights(it);
     const validStart = isIsoDate(it.startDate);
     const dates = isStay(it) && validStart && isIsoDate(it.endDate)
       ? fmtRange(it.startDate, it.endDate)
       : (validStart ? fmtDate(it.startDate) : 'No date');
     // travel legs: show departure -> arrival, with a +Nd badge for overnight legs
-    let timeText = it.startTime ? fmtTime(it.startTime) : '';
+    // no clock time: the time of day in words; a stay: the hotel times the
+    // traveller planned (its row spans the dates, so each says which end)
+    let timeText = it.startTime ? fmtTime(it.startTime) : (itemDaypart(it) ? esc(DAYPART_LABELS[itemDaypart(it)]) : '');
+    if (isStay(it)) {
+      timeText = [stayArriveTime(it) ? `arrive ${fmtTime(stayArriveTime(it))}` : '', stayLeaveTime(it) ? `leave ${fmtTime(stayLeaveTime(it))}` : '']
+        .filter(Boolean).join(' · ');
+    }
     if (!isStay(it) && validStart && isIsoDate(it.endDate)) {
       const plus = diffDays(it.startDate, it.endDate);
       const arr = it.endTime ? fmtTime(it.endTime) : (plus > 0 ? fmtDate(it.endDate, false) : '');
@@ -2780,7 +2866,7 @@
       ? `<span class="status-sel status-pill ${sm.cls}" aria-label="Status: ${esc(sm.label)}">${esc(sm.label)}</span>`
       : `
       <select class="status-sel ${sm.cls}" data-status-for="${it.id}" aria-label="Status">
-        ${Object.entries(STATUS_META).map(([k, v]) => `<option value="${k}" ${k === it.status ? 'selected' : ''}>${v.label}</option>`).join('')}
+        ${statusOptionsHtml(statusKeyOf(it))}
       </select>`;
     // Travel is the trip's connective tissue, not a destination: a dashed rail
     // and a flatter card keep a taxi hop from competing with the museum it
@@ -2793,7 +2879,7 @@
       ? `<label class="c-sel"><input type="checkbox" data-sel-id="${it.id}" ${picked ? 'checked' : ''} aria-label="Select ${esc(displayTitle(it))}"></label>`
       : '';
     return `
-      <div class="tp-row ${look.cls}${travelCls} ${issueCls} ${it.status === 'cancelled' ? 'is-cancelled' : ''} ${isPast ? 'is-past' : ''}${pickable ? ' is-selectable' : ''}${picked ? ' is-sel' : ''}" data-id="${it.id}">
+      <div class="tp-row ${look.cls}${travelCls} ${issueCls} ${it.status === 'cancelled' ? 'is-cancelled' : ''} ${isPast ? 'is-past' : ''}${pickable ? ' is-selectable' : ''}${picked ? ' is-sel' : ''}${isPlanOn(it) ? '' : ' is-offplan'}" data-id="${it.id}">
         ${selBox}
         <span class="c-dot" role="img" aria-label="${esc(look.label)}" title="${esc(look.label)}">${look.icon}</span>
         <div class="c-when">
@@ -2802,6 +2888,7 @@
         <div class="c-main">
           <div class="c-title">${esc(displayTitle(it))}<span class="tp-clip" data-clip-for="${it.id}" title="Has attached documents" hidden>📎</span>${it.location ? `<span class="c-loc">${esc(it.location)}</span>` : ''}${issueBadge}</div>
           ${refTagHtml(it)}
+          ${planControlHtml(it)}
           ${detailsHtml(it)}
         </div>
         <div class="c-side">
@@ -2816,6 +2903,23 @@
           <button class="row-btn danger" data-act="delete" title="Delete" aria-label="Delete">${TRASH_SVG}</button>
         </div>
       </div>`;
+  }
+
+  // The planning state on a row or a card: what it is, and the ONE click that
+  // puts it on the plan or takes it off (choosing an alternative un-chooses
+  // the others in its group). Nothing for a planned item. The shared view
+  // gets the words without the button.
+  function planControlHtml(it) {
+    const state = planStateOf(it);
+    if (!state) return '';
+    const on = isPlanOn(it);
+    const alt = state === 'alternative';
+    const where = alt ? (on ? 'chosen' : 'not chosen') : (on ? 'on the plan' : 'not on the plan');
+    const tag = `<span class="plan-tag plan-${state}${on ? ' is-on' : ''}">${PLAN_LABELS[state]}${alt && it.planGroup ? ` (${esc(it.planGroup)})` : ''}: ${where}</span>`;
+    if (sharedMode) return `<span class="plan-ctl">${tag}</span>`;
+    const verb = alt ? (on ? 'Unchoose' : 'Choose') : (on ? 'Take off plan' : 'Add to plan');
+    return `<span class="plan-ctl">${tag}<button type="button" class="plan-toggle" data-act="plan-toggle" data-id="${esc(it.id)}"`
+      + ` aria-pressed="${on}" aria-label="${verb}: ${esc(displayTitle(it))}">${verb}</button></span>`;
   }
 
   // A confirmation code is the one thing a traveller needs on their feet, at a
@@ -2950,10 +3054,12 @@
     // painted from the SAME session cache the rating pass fills, so rendering
     // it never costs a request the row was not already making.
     const hrs = (ev.kind === 'checkout' || cancelled || it.type !== 'activity') ? ''
-      : hoursSlotHtml('dc-hours', placeFor(it), it.startDate, it.startTime);
+      : hoursSlotHtml('dc-hours', placeFor(it), it.startDate, it.startTime, null, false, hoursOverrideMatches(it));
     const cost = ev.kind === 'checkout' ? '' : dayCostBadge(trip, it);
     // stay rows carry no real time (the assumed ones are for ordering only), so
     // the when column stays EMPTY for them rather than printing a guess
+    // A stay row prints a time only when the traveller planned one (arrival,
+    // departure); a time of day is a tag below, never a clock reading.
     const when = ev.time ? esc(fmtTime(ev.time)) : '';
     // Delete is offered where the item BEGINS. A check-out row is the far end
     // of a booking that started on an earlier day, so deleting from there would
@@ -2981,11 +3087,26 @@
     // Status is the rail dot's colour AND the colour the time reads in, so the
     // four statuses stay legible at a glance without a pill on every row. The
     // dot carries the label in text for anyone who cannot use the colour.
-    const sm = STATUS_META[it.status] || STATUS_META['to-book'];
+    const sm = statusMetaOf(it);
     // Two tags can be true at once (a cancelled booking still checks in on this
     // day), so they share one line rather than one slot.
-    const tags = (tag ? `<span class="dc-tag">${tag}</span>` : '')
+    // Where a stay row sits, said on the tag (dayCards' `visit`): the row is
+    // placed where the day's route reaches the hotel.
+    const tagTitle = ev.kind === 'checkin'
+      ? (ev.visit === 'planned' ? 'Planned arrival at the hotel.'
+        : ev.visit === 'leg' ? 'Listed after the leg that arrives at this hotel: that is when the day\'s route reaches it.'
+        : ev.visit === 'end' ? 'No arrival time is set, so the day\'s route reaches this hotel at the end of the day. For an earlier visit (a bag drop), set a planned arrival on the stay or add a leg that arrives at it.'
+        : 'No arrival time is set, so this row sits where a hotel usually hands rooms over (mid-afternoon); on a day with a flight the route places the hotel by the flights. Set a planned arrival on the stay to place it.')
+      : ev.kind === 'checkout' ? (ev.planned ? 'Planned departure from the hotel.' : 'No departure time is set. A leg that leaves this hotel ("Leaves from stay") is how the route goes back for bags.') : '';
+    const tags = (tag ? `<span class="dc-tag"${tagTitle ? ` title="${esc(tagTitle)}"` : ''}>${tag}</span>` : '')
+      // which part of the day, said in words and never as a clock reading
+      + (ev.daypart ? `<span class="dc-tag is-daypart" title="${esc(ev.unordered
+        ? 'Time of day, no exact time. A flight or transfer also falls in this part of the day, so which side of it this is on is unknown: it is not on the day\'s route until it has a time.'
+        : 'Time of day, no exact time: listed after the timed rows of that part of the day.')}">${esc(DAYPART_LABELS[ev.daypart])}</span>` : '')
       + (cancelled ? '<span class="dc-tag is-cancelled">Cancelled</span>' : '');
+    // the plan tag and its toggle lead the fact line, which spans the card on a
+    // phone; beside the title they were squeezed into its narrow column
+    const planCtl = ev.kind === 'checkout' ? '' : planControlHtml(it);
     // What the distance pass needs to place this row, on the row itself. A
     // check-out row carries none of it, so it can neither get a leg chip nor
     // become the origin of the next one: it is the same booking a second time,
@@ -2998,21 +3119,30 @@
     // is a break between two ground segments of the day's route, never a
     // place the chain measures to. A check-in is marked so the route can take
     // it after a same-day flight it really follows (see dayRoute).
-    const dist = (ev.kind === 'checkout' || !isRouteStop(it)) ? ''
+    // A planned departure is a time the traveller is at the hotel, so that
+    // check-out row IS a stop; a planned arrival is a timed stop, not a
+    // check-in for the route to place (`data-dist-visit` says which).
+    const dist = ((ev.kind === 'checkout' && !ev.planned) || !isRouteStop(it)) ? ''
       : it.type === 'flight' ? flightDistAttrs(it)
-      : itemDistAttrs(it) + (ev.kind === 'checkin' ? ' data-dist-checkin="1"' : '')
+      : itemDistAttrs(it) + (ev.kind === 'checkin' && ev.visit !== 'planned' ? ' data-dist-checkin="1"' : '')
+        + (ev.kind === 'checkin' ? ` data-dist-visit="${esc(ev.visit || '')}"` : '')
+        // a time of day: its window, so the order around a flight with only
+        // an arrival time can be read, and whether a transfer inside the
+        // window leaves its side unknown (dayCards' `unordered`)
+        + (ev.daypart ? ` data-dist-daypart="${esc(ev.daypart)}"${ev.unordered ? ' data-dist-unordered="1"' : ''}` : '')
         // a transport is a transfer of unknown mode (a ferry, a train, a car:
         // the item has no mode field), so its leg is a distance, never a walk
         // or a drive, even when it lands at a stay
         + (it.type === 'transport' ? ' data-dist-transfer="1"' : '')
+        + (it.type === 'transport' || it.type === 'local' ? ` data-leg-type="${it.type}"` : '')
         // the row's explicit time, so the order around a flight with only an
         // arrival time can be read (see dayCardChain)
-        + (ev.kind === 'item' && ev.time ? ` data-dist-time="${esc(ev.time)}"` : '');
+        + (ev.time ? ` data-dist-time="${esc(ev.time)}"` : '');
     // A check-OUT row repeats a booking that started earlier, exactly as its
     // cost and Maps cells are suppressed, so the warning belongs on the row
     // that OWNS the stay and not on both.
     const warn = ev.kind === 'checkout' ? '' : placeWarnHtml(it, savedPlaceLookup(it));
-    return `<div class="dc-event ${look.cls}${travelCls}${isStayRow ? ' is-stay' : ''}${issueCls} ${sm.cls} ${cancelled ? 'is-cancelled' : ''}"${tie ? ` data-id="${it.id}" data-tie="${esc(tie)}"` : ''}${dist}>
+    return `<div class="dc-event ${look.cls}${travelCls}${isStayRow ? ' is-stay' : ''}${issueCls} ${sm.cls} ${cancelled ? 'is-cancelled' : ''}${isPlanOn(it) ? '' : ' is-offplan'}"${tie ? ` data-id="${it.id}" data-tie="${esc(tie)}"` : ''}${dist}>
       <div class="dc-rail">
         <span class="dc-dot" role="img" aria-label="${esc(sm.label)}" title="${esc(sm.label)}"></span>
         ${when ? `<span class="dc-when">${when}</span>` : ''}
@@ -3025,7 +3155,7 @@
             <div class="dc-title">${esc(displayTitle(it))}${clip}${loc}${issueBadge}</div>
             ${ref}
           </div>
-          <div class="dc-facts">${cost}${maps}${hrs}${dir}${warn}</div>
+          <div class="dc-facts">${planCtl}${cost}${maps}${hrs}${dir}${warn}</div>
           <div class="dc-btns">${grip}${edit}${del}</div>
         </div>
         ${details}
@@ -3072,8 +3202,38 @@
   // belongs to a stay that began earlier, so it is not "an event on this day".
   const dayClearCount = card => card.events.filter(ev => ev.kind !== 'checkout').length + card.untimed.length;
 
+  // The landing of an overnight leg listed on an earlier day (dayCards'
+  // `arrivals`). Like a check-out row it is that booking a second time, so it
+  // has no cost, no delete, no grip and no route-stop attributes: the day's
+  // route reads only `.dc-event[data-dist-label]` rows. It sits first, since
+  // nothing on the landing day happens before the landing.
+  function dayArrivalHtml(ev) {
+    const it = ev.item;
+    const look = rowLook(it);
+    const sm = statusMetaOf(it);
+    const edit = sharedMode ? '' :
+      `<button class="row-btn dc-edit" data-act="edit" data-id="${it.id}" title="Edit ${esc(it.title)}" aria-label="Edit ${esc(it.title)}">${PENCIL_SVG}</button>`;
+    return `<div class="dc-event dc-arrival ${look.cls} is-travel ${sm.cls}">
+      <div class="dc-rail">
+        <span class="dc-dot" role="img" aria-label="${esc(sm.label)}" title="${esc(sm.label)}"></span>
+        ${ev.time ? `<span class="dc-when">${esc(fmtTime(ev.time))}</span>` : ''}
+      </div>
+      <div class="dc-item">
+        <div class="dc-main">
+          <span class="dc-ico" role="img" aria-label="${esc(look.label)}" title="${esc(look.label)}">${look.icon}</span>
+          <div class="dc-label">
+            <span class="dc-tag">${it.type === 'flight' ? 'Lands' : 'Arrives'}</span>
+            <div class="dc-title">${esc(displayTitle(it))} <b style="color:var(--amber)">+${ev.plusDays}d</b></div>
+          </div>
+          <div class="dc-btns">${edit}</div>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function dayCardHtml(card, isToday, trip, issueById, tieIds) {
     const parts = [];
+    if (card.arrivals.length) parts.push(card.arrivals.map(dayArrivalHtml).join(''));
     if (card.events.length) parts.push(card.events.map(ev => dayEventHtml(ev, trip, issueById, tieIds)).join(''));
     if (card.untimed.length) {
       parts.push(`<div class="dc-untimed"><span class="dc-untimed-label">No time set</span>${card.untimed.map(ev => dayEventHtml(ev, trip, issueById, tieIds)).join('')}</div>`);
@@ -3099,6 +3259,7 @@
               <button class="row-btn dc-more" data-act="day-menu" data-date="${card.date}" aria-haspopup="menu" aria-expanded="false" title="More day actions" aria-label="More actions for ${esc(fmtDate(card.date))}">⋯</button>
               <div class="dc-menu" role="menu" aria-label="Actions for ${esc(fmtDate(card.date))}" hidden>
                 <button class="dm-item" role="menuitem" data-act="share-day" data-date="${card.date}"${canCopy ? '' : ' disabled'} title="${canCopy ? 'Copy this day as message-ready text' : 'Nothing on this day to copy'}" aria-label="Copy ${esc(fmtDate(card.date))} as text"><span class="dm-ico">📋</span>Copy day as text</button>
+                <button class="dm-item" role="menuitem" data-act="day-places" data-date="${card.date}" title="Look up this day's places on Google for their exact location (so the distances and the route use the real places), opening hours and rating. One Google Places request per place not yet looked up this session, after a confirmation with the count" aria-label="Locate the places on ${esc(fmtDate(card.date))} on Google"><span class="dm-ico">📍</span>Locate this day's places</button>
                 <button class="dm-item" role="menuitem" data-act="duplicate-day" data-date="${card.date}"${canClear ? '' : ' disabled'} title="${canClear ? 'Copy every item on this day to another date' : 'Nothing on this day to copy'}" aria-label="Copy everything on ${esc(fmtDate(card.date))} to another date"><span class="dm-ico">📄</span>Copy to another date</button>
                 <button class="dm-item danger" role="menuitem" data-act="clear-day" data-date="${card.date}"${canClear ? '' : ' disabled'} title="${canClear ? 'Delete every item on this day' : 'Nothing on this day to delete'}" aria-label="Delete every item on ${esc(fmtDate(card.date))}"><span class="dm-ico">${TRASH_SVG}</span>Delete day's items</button>
               </div>
@@ -3206,7 +3367,7 @@
     if (!it) return;
     const hadFocus = document.activeElement && document.activeElement.matches
       && document.activeElement.matches(`select[data-status-for="${CSS.escape(id)}"]`);
-    it.status = status;
+    applyStatusKey(it, status);
     save();
     render();
     // render() replaced the <select> the keyboard traveller was sitting on, so
@@ -3214,6 +3375,28 @@
     // than dropping them on <body>.
     if (hadFocus) {
       const next = document.querySelector(`select[data-status-for="${CSS.escape(id)}"]`);
+      if (next) next.focus({ preventScroll: true });
+    }
+  }
+
+  // The ONE activate / deactivate write, from a Timeline row or a Days card.
+  function togglePlan(id) {
+    const trip = activeTrip();
+    const it = trip && trip.items.find(x => x.id === id);
+    if (!it || !planStateOf(it)) return;
+    const hadFocus = document.activeElement && document.activeElement.matches
+      && document.activeElement.matches(`button[data-act="plan-toggle"][data-id="${CSS.escape(id)}"]`);
+    const on = !isPlanOn(it);
+    if (on) it.planActive = true; else delete it.planActive;
+    const alt = planStateOf(it) === 'alternative';
+    const others = on && alt ? normalizePlanFields(trip.items, id) : 0;
+    const t = displayTitle(it);
+    save(on
+      ? (alt ? `Chose "${t}"${others ? `; ${others} other alternative${others === 1 ? '' : 's'} un-chosen` : ''}` : `"${t}" is on the plan`)
+      : `"${t}" is off the plan`);
+    render();
+    if (hadFocus) {
+      const next = document.querySelector(`button[data-act="plan-toggle"][data-id="${CSS.escape(id)}"]`);
       if (next) next.focus({ preventScroll: true });
     }
   }
@@ -3469,10 +3652,10 @@
     const cards = [];
     for (const c of all) {
       const card = filtering
-        ? { ...c, events: c.events.filter(ev => matchesFilters(ev.item)), untimed: c.untimed.filter(ev => matchesFilters(ev.item)) }
+        ? { ...c, events: c.events.filter(ev => matchesFilters(ev.item)), untimed: c.untimed.filter(ev => matchesFilters(ev.item)), arrivals: c.arrivals.filter(ev => matchesFilters(ev.item)) }
         : c;
       card.clearCount = dayClearCount(c);
-      if (filtering && !card.events.length && !card.untimed.length) continue;
+      if (filtering && !card.events.length && !card.untimed.length && !card.arrivals.length) continue;
       cards.push(card);
     }
     for (const c of cards) {
@@ -3930,6 +4113,10 @@
   function ensureForecast(job) {
     const { id, place, dates } = job;
     if (!dates.length || forecastInflight.has(id) || !navigator.onLine) return;
+    // the typical-weather call's failure memo, so a failing forecast is not
+    // re-asked on every Days render
+    const failKey = 'forecast:' + id;
+    if (weatherFailedRecently(failKey)) return;
     const p = (async () => {
       const hit = await geocode(place);
       if (!hit.ok) return null;
@@ -3963,12 +4150,13 @@
       return painted;
     })()
       .then(painted => {
+        if (!painted) weatherFailAt.set(failKey, Date.now());
         if (painted && ui.view === 'days') painted.forEach(hit => applyForecast(hit.key, place, hit.rec));
         return painted;
       })
       // offline / geocode miss / bad response / timed out: the historical chip
       // stands as the answer for that day, so there is nothing to undo here
-      .catch(() => { /* fall back to the climate chip already painted */ })
+      .catch(() => { weatherFailAt.set(failKey, Date.now()); /* fall back to the climate chip already painted */ })
       .finally(() => forecastInflight.delete(id));
     forecastInflight.set(id, p);
   }
@@ -4147,16 +4335,15 @@
       const docs = await listDocs(itemId);
       if (gen !== docsListGen) return;
       list.innerHTML = docs.map(d => {
-        let preview;
-        if ((d.type || '').startsWith('image/')) {
-          const url = URL.createObjectURL(d.blob);
-          docObjectUrls.push(url);
-          preview = `<img src="${url}" alt="">`;
-        } else {
-          preview = `<span class="doc-file">📄</span>`;
-        }
+        // the thumbnail is also the way to read the document at full size: a
+        // link to the stored file, revoked with the rest on rebuild and close
+        const url = URL.createObjectURL(d.blob);
+        docObjectUrls.push(url);
+        const preview = (d.type || '').startsWith('image/')
+          ? `<img src="${url}" alt="">`
+          : `<span class="doc-file">📄</span>`;
         return `<div class="doc-thumb" data-doc-id="${d.id}">
-          <div class="doc-preview">${preview}</div>
+          <a class="doc-preview" href="${url}" target="_blank" rel="noopener" title="Open ${esc(d.name)}" aria-label="Open ${esc(d.name)} in a new tab">${preview}</a>
           <span class="doc-name" title="${esc(d.name)}">${esc(d.name)}</span>
           <button type="button" class="doc-remove" data-doc-remove="${d.id}" aria-label="Remove ${esc(d.name)}">✕</button>
         </div>`;
@@ -4246,7 +4433,7 @@
   // directly contradicting the status one field to its left.
   function syncBookByRow() {
     const status = $('#inStatus').value;
-    const pending = status !== 'booked' && status !== 'cancelled';
+    const pending = status !== 'booked' && status !== 'cancelled' && status !== 'none';
     const row = $('#fBookBy');
     const hint = $('#bookByHint');
     if (!row) return;
@@ -4255,8 +4442,19 @@
     if (hint) {
       hint.textContent = pending
         ? 'Warnings nudge you as this date nears, while the item is still "To book".'
-        : (status === 'booked' ? 'Already booked, so no reminder is needed.' : 'This item is cancelled, so no reminder is needed.');
+        : (status === 'booked' ? 'Already booked, so no reminder is needed.'
+          : status === 'none' ? 'Nothing to book, so no reminder is needed.' : 'This item is cancelled, so no reminder is needed.');
     }
+  }
+
+  // The plan control's two follow-ups: the group name only means something for
+  // an alternative, and "on the plan" / "chosen" only for a non-planned state.
+  function syncPlanRow() {
+    const state = (modalType === 'activity' || modalType === 'food') ? $('#inPlan').value : '';
+    $('#fPlan').style.display = (modalType === 'activity' || modalType === 'food') ? '' : 'none';
+    $('#fPlanGroup').style.display = state === 'alternative' ? '' : 'none';
+    $('#fPlanActive').style.display = state ? '' : 'none';
+    $('#planActiveText').textContent = state === 'alternative' ? 'Chosen (only one per group counts)' : 'On the plan (counts in the route and the total)';
   }
 
   function syncCostPrefix() {
@@ -4290,11 +4488,16 @@
   // (newItemDefaults: the type, the date, the city). The preset always wins,
   // the item being edited always wins over both, and a derived value only ever
   // lands in a field that would otherwise have opened empty.
+  // The item as its form opened, so Save can tell whether another tab or
+  // device changed it meanwhile. The resolved place is left out: a lookup
+  // landing in this tab attaches one, and the form carries it across anyway.
+  const itemEditKey = it => canonicalKey({ ...it, place: undefined });
   function openItemModal(itemId, preset) {
     ui.editingId = itemId;
     ui.itemTripId = openTripId;
     const pre = typeof preset === 'string' ? { startDate: preset } : (preset || {});
     const it = itemId ? activeTrip().items.find(x => x.id === itemId) : null;
+    ui.editingBase = it ? itemEditKey(it) : '';
     const preStay = !it && pre.type === 'stay';
     const auto = it ? null : newItemDefaults(activeTrip(), {
       today: todayIso(),
@@ -4329,6 +4532,7 @@
     autoFilled.clear();
     $('#inLocation').value = it ? (it.location || '') : (pre.location || auto.location);
     $('#inStart').value = it ? (it.startDate || '') : (pre.startDate || auto.startDate);
+    renderLegStayOptions(it ? it.fromStay : '', it ? it.toStay : '');
     // Everything a NEW form opened with came from the app, not from a person.
     if (!it) {
       if ($('#inLocation').value) autoFilled.add('location');
@@ -4342,8 +4546,15 @@
     // traveller to change), and a preset value is a PREFILL like any other -
     // on screen, editable, saved only when they save.
     $('#inTime').value = it ? (it.startTime || '') : (pre.startTime || '');
-    $('#inStatus').value = it ? it.status : 'to-book';
+    $('#inDaypart').value = it && DAYPARTS.includes(it.daypart) ? it.daypart : '';
+    $('#inArrive').value = it ? stayArriveTime(it) : '';
+    $('#inLeave').value = it ? stayLeaveTime(it) : '';
+    $('#inStatus').value = it ? statusKeyOf(it) : 'to-book';
     syncBookByRow();
+    $('#inPlan').value = it ? planStateOf(it) : '';
+    $('#inPlanGroup').value = it && typeof it.planGroup === 'string' ? it.planGroup : '';
+    $('#inPlanActive').checked = !!(it && it.planActive === true);
+    syncPlanRow();
     const base = activeTrip().currency || 'USD';
     // an estimate-only item has no costCurrency yet, so the picker opens on the
     // currency the guess is in: that is the currency adopting it would use
@@ -4641,6 +4852,8 @@
     $('#fFlightRoute').style.display = t === 'flight' ? '' : 'none';
     $('#fEnd').style.display = stay ? '' : 'none';
     $('#fTime').style.display = stay ? 'none' : '';
+    $('#fDaypart').style.display = stay || t === 'flight' ? 'none' : '';
+    $('#fStayTimes').style.display = stay ? '' : 'none';
     $('#fArrivalRow').style.display = travel ? '' : 'none';
     $('#startLabel').textContent = stay ? 'Check-in' : (travel ? 'Departs' : 'Date');
     $('#timeLabel').innerHTML = (travel ? 'Departure time' : 'Time') + ' <small>(optional)</small>';
@@ -4657,6 +4870,8 @@
     // other type sees no trace of it (the form reveals what is useful for the
     // item in hand and nothing else).
     $('#fMeal').style.display = food ? '' : 'none';
+    syncPlanRow();
+    $('#fLegStays').style.display = t === 'local' || t === 'transport' ? '' : 'none';
     // The rating belongs to a hotel that was picked from the dropdown, so
     // switching the type away from Stay retires it with the picker.
     if (!stay) clearStayRating();
@@ -4669,6 +4884,24 @@
       hint.textContent = food
         ? 'Type the venue name to look up the real place - just the name, like "Saba".'
         : 'Type the venue or attraction name to look up the real place.';
+    }
+  }
+
+  // The stays a leg can name as its ends, the ones booked around the leg's own
+  // date first. A chosen id the list does not offer (a stay since cancelled or
+  // deleted) is not kept, so the select shows exactly what saving stores.
+  function renderLegStayOptions(from, to) {
+    const d = $('#inStart').value;
+    const covers = s => isIsoDate(d) && s.startDate <= d && d <= s.endDate;
+    const stays = ((activeTrip() || {}).items || []).filter(s => isStay(s) && s.status !== 'cancelled');
+    stays.sort((a, b) => (covers(b) - covers(a)) || String(a.startDate || '').localeCompare(String(b.startDate || '')));
+    const opts = '<option value="">Not a hotel / read from the title</option>' + stays.map(s => {
+      const when = isIsoDate(s.startDate) && isIsoDate(s.endDate) ? ` (${fmtRange(s.startDate, s.endDate)})` : '';
+      return `<option value="${esc(s.id)}">${esc(displayTitle(s) + when)}</option>`;
+    }).join('');
+    for (const [sel, v] of [['#inFromStay', from], ['#inToStay', to]]) {
+      $(sel).innerHTML = opts;
+      $(sel).value = stays.some(s => s.id === v) ? v : '';
     }
   }
 
@@ -4827,15 +5060,43 @@
       bookBy: $('#inBookBy').value,
       details: $('#inDetails').value.trim(),
     };
+    if (carryEnd) Object.assign(it, carryHiddenEnd(prev, it));
+    applyStatusKey(it, $('#inStatus').value);
+    // The planning state, on activities and Food & Drink alone (the only types
+    // that show the control): Planned stores nothing at all.
+    const planState = (modalType === 'activity' || modalType === 'food') ? $('#inPlan').value : '';
+    if (PLAN_LABELS[planState]) {
+      it.plan = planState;
+      const group = $('#inPlanGroup').value.trim().slice(0, PLAN_GROUP_MAX);
+      if (planState === 'alternative' && group) it.planGroup = group;
+      if ($('#inPlanActive').checked) it.planActive = true;
+    }
+    // keys this app does not know (a newer build's field, a hand-edited file)
+    // ride the edit: the form rebuilds the item from its own fields, and a
+    // save must never discard what it cannot show (canonical JSON, 2026-12-09)
+    if (ui.editingId) keepUnknownKeys(it, prev, CANONICAL_ITEM_FIELDS);
     // Food & Drink stores the kind in its own field and NOTHING in the title:
     // the title the traveller typed is the venue's name and is saved verbatim.
     // Switching away from Food & Drink drops the field, so an item that stops
     // being a meal stops claiming to be one.
     if (modalType === 'food') it.meal = isMealKind(modalMeal) ? modalMeal : 'other';
+    // a time of day only stands in for a missing clock time; a stay's planned
+    // hotel times only on a stay. Empty stores nothing.
+    if (modalType !== 'stay' && modalType !== 'flight' && !it.startTime && DAYPARTS.includes($('#inDaypart').value)) it.daypart = $('#inDaypart').value;
+    if (modalType === 'stay') {
+      if ($('#inArrive').value) it.arriveTime = $('#inArrive').value;
+      if ($('#inLeave').value) it.leaveTime = $('#inLeave').value;
+    }
     // "Not tracked" is the absence of a claim, so it stores nothing rather than
     // an empty string every item would then carry
     const payment = $('#inPayment').value;
     if (PAYMENT_METHODS.includes(payment)) it.payment = payment;
+    // a leg's chosen hotels; an empty select stores nothing (the title is read)
+    if (modalType === 'local' || modalType === 'transport') {
+      for (const [f, sel] of [['fromStay', '#inFromStay'], ['toStay', '#inToStay']]) {
+        if ($(sel).value) it[f] = $(sel).value;
+      }
+    }
     if (it.costCurrency === undefined) delete it.costCurrency;
     // the Maps field is not user-editable, so carry it across an edit instead
     // of silently dropping it
@@ -4856,6 +5117,9 @@
     // ordered against it.
     if (Number.isInteger(prev.order) && prev.startDate === it.startDate
       && (prev.startTime || '') === (it.startTime || '')) it.order = prev.order;
+    // "Keep this time" rides an edit that left the visit where it was (same
+    // venue, date and start) and goes with one that moved it.
+    if (prev.hoursOverride && hoursOverrideMatches({ ...it, hoursOverride: prev.hoursOverride })) it.hoursOverride = prev.hoursOverride;
     // Who's this for. The control only exists with 2+ travellers, so when it is
     // absent (solo trip, or the read-only shared view) the previous assignment
     // is carried rather than blanked. All-checked and none-checked both collapse
@@ -4996,6 +5260,14 @@
         closeAllOverlays();
         return;
       }
+      // Changed since the form opened: saving would silently put the older
+      // values back. The first press says so; pressing again saves this form.
+      const nowKey = itemEditKey(trip.items[idx]);
+      if (nowKey !== ui.editingBase) {
+        ui.editingBase = nowKey;
+        formError('This item was changed in another tab or on another device after you opened it. Save again to replace that change with what is in this form, or Cancel to keep it.');
+        return;
+      }
       it.createdAt = trip.items[idx].createdAt;
       // WORK OUT WHO FOLLOWS THIS STAY *BEFORE* REPLACING IT. The legs are
       // matched against the stay's OLD name, which only exists until the next
@@ -5027,6 +5299,8 @@
     // the same save tidies the manual order: the group this item joined or left
     // is renumbered, and a row now tying with nobody drops the field entirely
     normalizeOrders(trip.items);
+    // a chosen alternative un-chooses the others in its group, in this save
+    normalizePlanFields(trip.items, it.id);
     save(ui.editingId ? 'Item updated' : 'Item added');
     closeAllOverlays();
     ui.flashId = it.id;
@@ -5452,7 +5726,9 @@
     const copy = JSON.parse(JSON.stringify(t));
     copy.id = uid();
     copy.name = `${t.name} (copy)`;
-    copy.items.forEach(it => { it.id = uid(); });
+    const ids = new Map();
+    copy.items.forEach(it => { const id = uid(); ids.set(it.id, id); it.id = id; });
+    remapLegStayRefs(copy.items, ids, false);
     db.trips.push(copy);
     setActiveTrip(copy.id);
     save('Trip duplicated'); render();
@@ -5469,7 +5745,9 @@
     const copy = tripAsTemplate(t);
     copy.id = uid();
     copy.name = `${t.name} (template)`;
-    copy.items.forEach(it => { it.id = uid(); });
+    const ids = new Map();
+    copy.items.forEach(it => { const id = uid(); ids.set(it.id, id); it.id = id; });
+    remapLegStayRefs(copy.items, ids, false);
     db.trips.push(copy);
     setActiveTrip(copy.id);
     save('Template created');
@@ -5536,13 +5814,13 @@
     e.preventDefault();
     const trip = tripForWrite(ui.essentialsTripId, '#essentialsOverlay');
     if (!trip) return;
-    const before = JSON.stringify(trip.essentials || null);
+    const before = canonicalKey(trip.essentials || null);
     const next = packEssentials(formEssentials());
     if (Object.keys(next).length) trip.essentials = next;
     else delete trip.essentials;
     // a save that changed nothing must not offer an Undo: it would step back
     // over whatever edit came before this dialog was opened
-    const changed = JSON.stringify(trip.essentials || null) !== before;
+    const changed = canonicalKey(trip.essentials || null) !== before;
     save('Trip essentials saved', changed ? undo : null);
     closeAllOverlays();
     syncUndoButtons();
@@ -5748,6 +6026,10 @@
     const icon = $('#confirmOverlay .m-icon');
     if (icon) { icon.textContent = o.icon || '🗑'; icon.classList.toggle('danger', !primary); }
     ui.confirmAction = action;
+    const alt = $('#confirmAlt');
+    alt.hidden = !o.alt;
+    alt.textContent = o.alt ? o.alt.label : '';
+    ui.confirmAlt = o.alt ? o.alt.action : null;
     openOverlay('#confirmOverlay');
   }
 
@@ -5766,7 +6048,7 @@
   function exportTrip() {
     const t = activeTrip();
     const name = jsonFile().exportFilename('trip-planner', t.name, { fallback: 'trip' });
-    toast(`Exported to ${download(name, JSON.stringify({ app: 'trip-planner', version: 1, trip: t }, null, 2))}`);
+    toast(`Exported to ${download(name, JSON.stringify(canonicalTripFile({ app: 'trip-planner', version: 1, trip: t }), null, 2))}`);
   }
   function exportIcs() {
     const t = activeTrip();
@@ -5824,7 +6106,7 @@
   // error card's "Download a backup of all data".
   function exportAll() {
     const name = jsonFile().exportFilename('trip-planner', 'full-backup');
-    toast(`Exported to ${download(name, JSON.stringify({ app: 'trip-planner', ...db }, null, 2))}`);
+    toast(`Exported to ${download(name, JSON.stringify(canonicalTripFile({ app: 'trip-planner', ...db }), null, 2))}`);
   }
   function exportCsv() {
     const t = activeTrip();
@@ -5872,6 +6154,9 @@
           const nt = buildImportedTrip(t, tripDrops);
           const key = tripContentKey(nt);
           if (here.get(key) > 0) { here.set(key, here.get(key) - 1); already++; continue; }
+          // a different version of a trip that is still here (a sync conflict's
+          // saved copy, or an older export of it) lands beside it: say which is which
+          if (db.trips.some(x => x.id === t.id)) nt.name = `${nt.name.slice(0, 44)} (imported copy)`;
           drops.push(...tripDrops);
           built.push(nt);
         }
@@ -5923,7 +6208,12 @@
       }
       return out;
     };
-    try { return JSON.stringify(strip(buildImportedTrip(JSON.parse(JSON.stringify(trip)), []))); }
+    try {
+      const nt = buildImportedTrip(JSON.parse(JSON.stringify(trip)), []);
+      // a leg's chosen stay by its position, since the ids are regenerated
+      remapLegStayRefs(nt.items, new Map(nt.items.map((it, i) => [it.id, '#' + i])), false);
+      return JSON.stringify(strip(nt));
+    }
     catch { return `unreadable:${trip && trip.id}`; }
   }
 
@@ -5953,8 +6243,21 @@
       currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : 'USD',
       budget: budget.value,
       visaExtras: (Array.isArray(t.visaExtras) ? t.visaExtras : []).filter(c => typeof c === 'string' && /^[A-Z]{2}$/.test(c)),
-      items: t.items.map(raw => sanitizeItem(raw, notes, travelers)).filter(Boolean),
+      items: [],
     };
+    const newIds = new Map();
+    for (const raw of t.items) {
+      const out = sanitizeItem(raw, notes, travelers);
+      if (!out) continue;
+      if (raw.id != null) newIds.set(raw.id, out.id);
+      // the item's own creation stamp is kept: it is provenance, and the
+      // tie-break of same-time rows (only the id is fresh, so nothing collides)
+      if (typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))) out.createdAt = raw.createdAt;
+      keepUnknownKeys(out, raw, CANONICAL_ITEM_FIELDS);
+      nt.items.push(out);
+    }
+    remapLegStayRefs(nt.items, newIds, false);
+    normalizePlanFields(nt.items);
     // an incoming file's numbering is trusted as an ORDER and never as the exact
     // numbers: each ordered group is renumbered 0..n-1 here, and a number left
     // on an item that ties with nobody is dropped
@@ -5997,8 +6300,19 @@
       if (unreadable) notes.push(`Packing list: ${unreadable} row${unreadable === 1 ? '' : 's'} had no text, so ${unreadable === 1 ? 'it was' : 'they were'} left out.`);
       if (overflow) notes.push(`Packing list: only the first 200 rows were imported, so ${overflow} more were left out.`);
     }
+    // a bare {items} file is its own envelope, so app/version are not trip keys
+    keepUnknownKeys(nt, t, [...CANONICAL_TRIP_FIELDS, ...CANONICAL_FILE_FIELDS]);
     stampCostCurrencies(nt, nt.currency);
     return nt;
+  }
+  // A key this app does not know (a newer copy's field, a hand-added note) is
+  // carried across an import as it was. Known keys always go through their own
+  // validation above, and the nested records (place, essentials, packing rows)
+  // are still rebuilt by theirs. "__proto__" is the one name never copied.
+  function keepUnknownKeys(out, raw, known) {
+    for (const k of Object.keys(raw)) {
+      if (k !== '__proto__' && !known.includes(k) && raw[k] !== undefined) out[k] = raw[k];
+    }
   }
 
   // An import that quietly rewrites money and dates hands back a different trip
@@ -6060,6 +6374,18 @@
     if (isMealKind(raw.meal)) out.meal = raw.meal;
     normalizeMealItem(out);
     if (PAYMENT_METHODS.includes(raw.payment)) out.payment = raw.payment;
+    // the planning state and "no booking needed" round-trip (export, share
+    // link, agenda); the caller's normalizePlanFields keeps one chosen
+    // alternative per group
+    if (out.status === 'to-book' && raw.noBooking === true) out.noBooking = true;
+    if (out.type === 'activity' && PLAN_LABELS[raw.plan]) {
+      out.plan = raw.plan;
+      if (raw.plan === 'alternative' && typeof raw.planGroup === 'string' && raw.planGroup.trim()) out.planGroup = raw.planGroup.trim().slice(0, PLAN_GROUP_MAX);
+      if (raw.planActive === true) out.planActive = true;
+    }
+    // a leg's chosen stays, still the SOURCE's ids: the caller maps them onto
+    // the fresh ids (remapLegStayRefs)
+    for (const f of ['fromStay', 'toStay']) if (legStayRef(raw[f])) out[f] = raw[f];
     // A hand-set same-day order round-trips: an export or a share link that
     // reshuffled the day it describes would be a worse copy than none. Anything
     // that is not a small whole number is dropped, and the group it lands in is
@@ -6085,6 +6411,9 @@
       const rec = normalizePlaceRecord(raw.place, { cityPoint: cityAnchor(String(raw.location || '').trim()) });
       if (rec) out.place = rec;
     }
+    // the traveller's "Keep this time", re-checked like any other field
+    const kept = normalizeHoursOverride(raw.hoursOverride);
+    if (kept) out.hoursOverride = kept;
     // who a cost is split between is only meaningful against names the trip
     // actually carries: an import can list anyone, so each is matched (case
     // -insensitively) to a known traveller and mapped to that canonical spelling.
@@ -6595,7 +6924,7 @@
   async function shareTrip() {
     if (typeof CompressionStream === 'undefined') { toastError('Sharing is not supported in this browser'); return; }
     const t = activeTrip();
-    const json = JSON.stringify({ version: 1, trip: slimTripForShare(t) });
+    const json = JSON.stringify(canonicalTripFile({ version: 1, trip: slimTripForShare(t) }));
     const compressed = await streamThrough(CompressionStream, new TextEncoder().encode(json));
     const url = shareBaseUrl() + SHARE_PREFIX + bytesToBase64url(compressed);
     // The fragment never travels to a server, so browsers handle very long
@@ -7126,7 +7455,7 @@
   const CITY_PRECISION = 'city';
   const VENUE_PRECISION = 'venue';
   // THE CANONICAL RUNG, and why it has to be the FIRST one (owner report,
-  // 2026-09-06: PalmCove Hotel Phi Phi Island -> The Mango Garden, a 258 m walk,
+  // 2026-09-06: TalaYon Hotel Phi Phi Island -> The Mango Garden, a 258 m walk,
   // drawn as 344 km).
   //
   // The app already held the right answer. `item.place` is the Google identity
@@ -7320,8 +7649,47 @@
   }
 
   function itemDistAttrs(it) {
-    const loc = itemLocation(it, activeTrip());
-    return distAttrs(loc.query, loc.name, loc.city, displayTitle(it), loc.key, loc.strict, loc.placeId, loc.canon);
+    const trip = activeTrip();
+    const loc = itemLocation(it, trip);
+    // the row's own saved place, or the stay a leg lands at, whose position
+    // has aged out: named as such on the strip, never silently a centroid
+    const own = (isTravelLeg(it) && legDestStay(it, trip)) || it;
+    return distAttrs(loc.query, loc.name, loc.city, displayTitle(it), loc.key, loc.strict, loc.placeId, loc.canon)
+      + (placeCoordsExpired(own.place) ? ' data-dist-expired="1"' : '')
+      + legEndAttrs(it, trip);
+  }
+
+  // THE TWO ENDS A GROUND LEG'S TITLE NAMES (owner report, 2026-12-09). A
+  // `local` or `transport` row written "A to B" says where it starts and where
+  // it lands; the chain used to read neither unless the leg carried a maps
+  // query, so "Old Inn to Grand Bay Hotel" (the 09:00 bag drop) ended
+  // nowhere and the 10:00 aquarium was measured from the Old Inn.
+  //   - B naming a stay is handled by legDestinationStay (the row IS the stay).
+  //   - B carrying an airport code ("Phuket Airport (HKT)") lands at that
+  //     airport, placed by the bundled table: `data-dist-iata`.
+  //   - A naming a stay ("Coral Reef Kata to Phuket Airport (HKT)", after a
+  //     morning check-out and a beach club) means the traveller goes back to
+  //     that hotel first, for the bags: `data-from-*`, one more stop just
+  //     before the leg, which adds nothing when the day is already there.
+  // Flights have their own airports (flightDistAttrs) and are not read here.
+  function legEndAttrs(it, trip) {
+    if (!it || !isTravelLeg(it) || it.type === 'flight') return '';
+    const items = ((trip || activeTrip()) || {}).items || [];
+    let out = '';
+    if (!legDestStay(it, trip)) {
+      const iata = legArrivalIata(it);
+      if (iata) out += ` data-dist-iata="${esc(iata)}"`;
+    }
+    const from = legOriginStay(it, items);
+    if (from && from.id !== (legDestStay(it, trip) || {}).id) {
+      const lookup = placeFor(from, trip);
+      const rec = canonicalPointFor(from, lookup);
+      out += ` data-from-q="${esc(lookup ? lookup.query : '')}" data-from-name="${esc(displayTitle(from))}"`
+        + ` data-from-key="${esc(lookup ? lookup.key : '')}" data-from-city="${esc(String(from.location || '').trim())}"`
+        + ` data-from-label="${esc(displayTitle(from))}" data-from-place="${esc(canonicalPlaceId(from, lookup))}"`
+        + (rec && validCoord(rec.lat, rec.lon) ? ` data-from-plat="${esc(String(rec.lat))}" data-from-plon="${esc(String(rec.lon))}"` : '');
+    }
+    return out;
   }
 
   // A RENAMED STAY TAKES ITS RETURN LEGS WITH IT (owner report, 2026-09-07,
@@ -7407,11 +7775,12 @@
   function readPoint(el, kind) {
     if (!el) return null;
     const d = el.dataset;
-    const k = kind === 'anchor' || kind === 'ret' ? kind : 'dist';
+    const k = kind === 'anchor' || kind === 'ret' || kind === 'from' ? kind : 'dist';
     const label = d[k + 'Label'];
     if (label === undefined) return null;
-    if (k === 'anchor' && d.anchorIata) {
-      const ap = airportPointByIata(d.anchorIata);
+    // an arrival anchor, or a ground leg that lands at an airport
+    if (d[k + 'Iata']) {
+      const ap = airportPointByIata(d[k + 'Iata']);
       if (ap) return { ...ap, label };
     }
     const query = d[k + 'Q'];
@@ -7446,7 +7815,7 @@
   function distLookupFrom(el, anchor) {
     if (!el) return null;
     const d = el.dataset;
-    const k = anchor === 'ret' ? 'ret' : anchor ? 'anchor' : 'dist';
+    const k = anchor === 'ret' || anchor === 'from' ? anchor : anchor ? 'anchor' : 'dist';
     const query = d[k + 'Q'] || '';
     const key = d[k + 'Key'] || '';
     const city = d[k + 'City'] || '';
@@ -7460,26 +7829,42 @@
     return { query, key, city, date, dayCity: (card && card.dataset.anchorCity) || city };
   }
 
-  function writeDistChip(row, leg) {
+  function writeDistChip(row, leg, from) {
     const facts = row.querySelector('.dc-facts');
     if (!facts) return;
     // A leg row renders its directions link destination-only, because the
-    // Timeline has no chain to ask. In Days view there IS one, so the link can
-    // say where the leg starts and open in the mode the distance implies rather
-    // than the safe transit default.
+    // Timeline has no chain to ask. In Days view there IS one, so the link
+    // starts at the STOP BEFORE this one on the day's route (dayRoute's `seq`),
+    // located or not: an unlocated stop is still a place Google Maps can
+    // search for by name. It used to start there only when both ends had
+    // coordinates, and otherwise fell back to the traveller's current position
+    // under the same "Directions" label, so whether the link meant "from the
+    // last stop" or "from wherever I am" depended on which venues had been
+    // rated (owner report, 2026-12-09). Now the label says which it is.
     const dir = row.querySelector('.tp-dir-link');
-    if (dir && leg) {
+    if (dir) {
+      // the measured leg counts only when it starts at that same stop
+      const same = leg && from && ((from.placeId && from.placeId === leg.fromPlaceId)
+        || normalizePlaceQuery(from.query) === normalizePlaceQuery(leg.fromQuery));
+      const km = same ? leg.km : null;
       // a PLACE row's hop is judged like any city hop (walk under WALKABLE_KM,
       // transit above); the item-type modes are for travel legs, whose own
       // type says how they move
       const type = dir.dataset.dirType || '';
-      const mode = type === 'place' ? legTravelMode('local', leg.km) : legTravelMode(type, leg.km);
+      const mode = type === 'place' ? legTravelMode('local', km) : legTravelMode(type, km);
       // The canonical identities of both ends ride along, so the link opens on
       // the entities the chain actually measured rather than on whatever Maps
       // makes of two text queries.
-      const href = directionsUrl(leg.fromQuery || '', dir.dataset.dirDest || '', mode,
-        { origin: leg.fromPlaceId || '', destination: leg.toPlaceId || row.dataset.distPlace || '' });
+      const href = directionsUrl(from ? from.query : '', dir.dataset.dirDest || '', mode,
+        { origin: from ? from.placeId || '' : '', destination: (leg && leg.toPlaceId) || row.dataset.distPlace || '' });
       if (href && dir.getAttribute('href') !== href) dir.setAttribute('href', href);
+      const icon = type === 'place' ? '🧭 ' : '';
+      const text = from ? `${icon}Directions` : `${icon}From my location`;
+      const label = dir.querySelector('.tpm-label');
+      if (label && label.textContent !== text) label.textContent = text;
+      dir.title = from
+        ? `Google Maps directions from the stop before this one, ${from.label || from.query}${from.placed ? '' : ' (found by name: it is not located in this app)'}. To start from where you are now, open the place itself on Google Maps and choose Directions there.`
+        : 'No earlier stop on today\'s route to start from, so Google Maps starts from your current location.';
     }
     let chip = facts.querySelector('.dc-dist');
     if (!leg) { if (chip) chip.remove(); return; }
@@ -7505,7 +7890,8 @@
       return;
     }
     chip.textContent = distanceChipLabel(leg.km);
-    chip.title = distanceChipTitle(leg.km, leg.from);
+    chip.title = distanceChipTitle(leg.km, leg.from)
+      + (leg.approx ? ' One end is only placed at its city\'s centre, so this is a rough figure.' : '');
   }
 
   let airportKickoff = false;
@@ -7522,7 +7908,7 @@
     // kickoff flag stays set - retrying on every paint would loop - and the
     // city rung keeps answering for the rest of the session.
     const rows = [...cardEl.querySelectorAll('.dc-event[data-dist-label]')];
-    if ((cardEl.dataset.anchorIata || rows.some(r => r.dataset.flight)) && !airportRows && !airportKickoff) {
+    if ((cardEl.dataset.anchorIata || rows.some(r => r.dataset.flight || r.dataset.distIata)) && !airportRows && !airportKickoff) {
       airportKickoff = true;
       loadAirports().then(() => { if (airportRows) refreshDistances(); });
     }
@@ -7532,21 +7918,66 @@
       const ap = airportPointByIata(code);
       return ap ? { ...ap, label } : null;
     };
-    const stops = rows.map((row, i) => {
+    const stops = [];
+    rows.forEach((row, i) => {
       const d = row.dataset;
       if (d.flight) {
-        return { id: i, flight: true, title: d.distLabel || '', lands: d.flightLands || '',
+        stops.push({ id: i, flight: true, title: d.distLabel || '', lands: d.flightLands || '',
           depTime: d.flightDepTime || '', arrTime: d.flightArrTime || '',
           depCode: d.flightDep || '', arrCode: d.flightArr || '',
           depLabel: d.flightDepLabel || '', arrLabel: d.flightArrLabel || '',
-          dep: airport(d.flightDep, d.flightDepLabel), arr: airport(d.flightArr, d.flightArrLabel) };
+          dep: airport(d.flightDep, d.flightDepLabel), arr: airport(d.flightArr, d.flightArrLabel) });
+        return;
+      }
+      // the hotel a leg's title leaves from: the traveller is back there
+      // before the leg (bags after a check-out), so it is a stop of its own
+      // just before it, with no row and so no chip (see legEndAttrs)
+      if (d.fromLabel !== undefined) {
+        wantVenue(wanted, row, 'from');
+        const fp = readPoint(row, 'from');
+        stops.push(fp ? { ...fp, id: i + ':from', row: i } : { id: i + ':from', row: i, label: d.fromLabel, query: d.fromQ || '' });
       }
       wantVenue(wanted, row, false);
       const p = readPoint(row, 'dist');
-      const stop = p ? { ...p, id: i } : { id: i };
+      // A stop nobody located still has a NAME Google Maps can search for, so
+      // it keeps its place in the route links and as a directions origin,
+      // while measuring nothing (dayRoute's `seq`).
+      const stop = p ? { ...p, id: i } : { id: i, label: d.distLabel || '', query: d.distQ || '', placeId: d.distPlace || '' };
       if (d.distCheckin) stop.checkin = true;
       if (d.distTransfer) { stop.transfer = true; stop.title = d.distLabel || ''; }
-      return stop;
+      stops.push(stop);
+    });
+    // A CHECK-IN IS A BOOKING, NOT A VISIT (owner report, 2026-12-09).
+    // A stay has no time field; its check-in row sits at an ASSUMED 15:00 so
+    // the card has an order, and that guess used to be a stop on the route:
+    // "a walk -> the new hotel 3.6 mi -> museum 6.6 mi" on a day the
+    // traveller only dropped bags there at 09:30 and checked in after a 19:45
+    // dinner, and on a train day "observatory -> the Kyoto hotel 228 mi" by taxi,
+    // because 15:00 sorts before the 16:40 train. So on a day with no flight a
+    // check-in is reached at the END of the day, as tonight's bed (the
+    // `return` stop below), and a travel row that ends at the hotel ("Station
+    // to <hotel>", a bag drop) is how an earlier visit is said. Flight days
+    // keep dayRoute's own placement of the check-in against the flights.
+    // On ANY day, a check-in that a travel row already lands at (a leg whose
+    // title or query names the hotel) is that row's to say: a 16:30 "BKK to
+    // <hotel>" carries the airport-to-hotel leg, not the
+    // check-in the card lists above it.
+    const legKeys = new Set(rows.filter(r => r.dataset.distStrict === '1').map(r => r.dataset.distKey).filter(Boolean));
+    // WHERE THE CARD LISTS TONIGHT'S CHECK-IN IS WHERE THE ROUTE REACHES IT
+    // (dayCards' `visit`, stamped as data-dist-visit, 2026-12-09). 'end': the
+    // last row of the day, so it is no stop of its own and the way back
+    // (`return`) reaches the hotel. 'leg': right after the leg that arrives
+    // there; a leg that names the hotel already lands on it (legKeys, above),
+    // and one that lands nowhere of its own ("Ko Phi Phi to Kata (via Rassada
+    // Pier)") lands here. 'planned': a timed stop like any other, and not
+    // flagged as a check-in at all. Another check-in on the same day (a
+    // day-use room, a first hotel) is a visit where it is listed.
+    const bedKey = cardEl.dataset.retKey || '';
+    stops.forEach(st => {
+      if (!st.checkin) return;
+      const d = rows[st.id].dataset;
+      if (!bedKey || d.distKey !== bedKey) return;
+      if ((st.key && legKeys.has(d.distKey)) || d.distVisit === 'end') { st.skip = true; st.deferred = true; }
     });
     // THE WAY BACK (owner report, 2026-12-08). The day ends at tonight's bed,
     // derived from the stays (dayEndStay), never stored. It is one more stop
@@ -7573,7 +8004,12 @@
     // airport and runs through the stops timed at or after it; everything
     // earlier is left off and named, and no ground leg reaches any flight
     // that cannot be ordered (`isolated`).
+    // the row a stop came from: its own, or the leg a pass-through stop precedes
+    const rowOf = st => (typeof st.id === 'number' ? st.id : (typeof st.row === 'number' ? st.row : null));
     const untimed = i => typeof i === 'number' && !!rows[i].closest('.dc-untimed');
+    // a time of day whose window a flight or a transfer leaves or lands in:
+    // which side of it the stop is on is unknown (dayCards' `unordered`)
+    const sideUnknown = i => typeof i === 'number' && rows[i].dataset.distUnordered === '1';
     const nameOf = st => {
       // named only when it could have been placed (the same test the "not
       // located" list uses); the way back has no row and is never named
@@ -7585,24 +8021,40 @@
       ? loose.map(f => f.arrTime).sort().pop() : '';
     const flightUntimed = loose.length > 0 && !landsBy;
     const unordered = [];
+    const windowOnly = [];
     const beforeLanding = [];
+    const hasFlight = stops.some(st => st.flight);
     let routeStops = stops;
     let routeFrom = anchor;
     if (flightUntimed) {
       for (const st of stops) { if (st.flight) st.isolated = true; else st.skip = true; }
       routeFrom = null;
-    } else if (stops.some(st => st.flight)) {
+    } else {
+      // A STOP WITH NO TIME IS NOT ON THE ROUTE, on any day (2026-12-09). It
+      // used to be measured after the last timed row, so daytime sights in one
+      // city and a timed dinner in another drew a way back to the sights after
+      // dinner, and the Google Maps link presented that as the day. It is named
+      // instead ("No time set: X not on the route"); a time of day
+      // (data-dist-daypart) places it, unless a flight or a transfer falls in
+      // that window. A transfer with no time keeps its place on a day with no
+      // flight: it turns every leg into a distance (looseTransfers below).
       for (const st of stops) {
-        if (st.flight || !untimed(st.id)) continue;
+        const r = rowOf(st);
+        if (st.flight || !(untimed(r) || sideUnknown(r))) continue;
+        if (st.transfer && !hasFlight) continue;
         st.skip = true;
-        if (nameOf(st) && !st.transfer) unordered.push(nameOf(st));
+        if (nameOf(st) && !st.transfer) (untimed(r) ? unordered : windowOnly).push(nameOf(st));
       }
       if (landsBy) {
         const before = [];
         const after = [];
         for (const st of stops) {
           if (loose.includes(st)) continue;
-          const t = typeof st.id === 'number' ? (rows[st.id].dataset.distTime || (st.flight ? st.depTime : '')) : '';
+          const r = rowOf(st);
+          // a time of day by its window's start (a window the landing falls in
+          // is already off the route, above)
+          const t = r !== null ? (rows[r].dataset.distTime || (st.flight ? st.depTime : '')
+            || (DAYPART_WINDOWS[rows[r].dataset.distDaypart] || [''])[0]) : '';
           const early = t ? t < landsBy : (st.flight || (!st.checkin && st.id !== 'return' && !st.skip));
           if (!early) { after.push(st); continue; }
           if (st.flight) st.isolated = true;
@@ -7621,14 +8073,14 @@
     // could sit between any two stops of the day, so no ground leg can be
     // called a walk or a drive: every leg is a distance of unknown mode, and
     // none of them reaches a Google Maps route.
-    const looseTransfers = stops.filter(st => st.transfer && untimed(st.id)).map(st => (st.title || '').trim()).filter(Boolean);
+    const looseTransfers = stops.filter(st => st.transfer && (untimed(st.id) || sideUnknown(st.id))).map(st => (st.title || '').trim()).filter(Boolean);
     if (looseTransfers.length) {
       for (const l of route.legs) if (!l.transfer) l.transfer = true;
       for (const e of route.path) if (e.leg) e.transfer = true;
     }
     const unplacedCheckins = route.unplaced.map(id => nameOf({ id })).filter(Boolean);
-    return { anchor, rows, stops, legs: route.legs, path: route.path, flightUntimed, unordered, beforeLanding,
-      unplacedCheckins, returnBlocked: route.returnBlocked, looseTransfers };
+    return { anchor, rows, stops, legs: route.legs, path: route.path, flightUntimed, unordered, windowOnly, beforeLanding,
+      unplacedCheckins, returnBlocked: route.returnBlocked, looseTransfers, seq: route.seq || [] };
   }
 
   function paintDayDistances(wanted) {
@@ -7649,7 +8101,34 @@
         });
       }
       const legs = new Map(chain.legs.map(l => [l.id, l]));
-      chain.rows.forEach((row, i) => writeDistChip(row, legs.get(i)));
+      // each stop's predecessor on the route, in the same routable segment,
+      // skipping a repeat of the same place (a leg to the hotel, then its
+      // check-in): the origin its Directions link starts from
+      // A transfer row's own link starts where the transfer does, across the
+      // break (Google Maps can plan that one trip by itself), and a check-in
+      // reached at the end of the day starts where the day's way back does.
+      const prevOf = new Map();
+      let last = null;
+      for (const e of chain.seq || []) {
+        const prior = last;
+        if (last && last.rseg !== e.rseg) last = null;
+        const ref = e.transfer ? prior : last;
+        const same = ref && ((ref.placeId && ref.placeId === e.placeId) || normalizePlaceQuery(ref.query) === normalizePlaceQuery(e.query));
+        prevOf.set(e.id, same ? prevOf.get(ref.id) || null : ref);
+        if (!(same && ref === last)) last = e;
+      }
+      // A check-in that is no stop of its own starts its Directions where the
+      // route reaches the hotel: listed after the leg that arrives there, from
+      // where that leg starts; listed at the end of the day, from where the
+      // way back starts.
+      const retKey = cardEl.dataset.retKey || '';
+      chain.stops.forEach(st => {
+        if (!st.deferred || typeof st.id !== 'number') return;
+        const d = chain.rows[st.id].dataset;
+        if (d.distVisit === 'leg' && st.id > 0) prevOf.set(st.id, prevOf.get(st.id - 1) || null);
+        else if (prevOf.has('return') && retKey && d.distKey === retKey) prevOf.set(st.id, prevOf.get('return'));
+      });
+      chain.rows.forEach((row, i) => writeDistChip(row, legs.get(i), prevOf.get(i) || null));
       paintAnchorWarning(cardEl, chain);
       paintDayRoute(cardEl, chain);
     });
@@ -7707,12 +8186,13 @@
   // external Google Maps route. Painted only when the chain has at least one
   // real leg; a day whose stops did not resolve keeps a clean card instead of
   // an empty strip.
+  // A phone or tablet: the device Google's three-waypoint limit applies to.
+  const coarsePointer = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   function paintDayRoute(cardEl, chain) {
     const old = cardEl.querySelector('.dc-route');
     const legs = chain.legs;
     const flights = (chain.path || []).filter(e => e.kind === 'flight');
     const loose = chain.looseTransfers || [];
-    if (!legs.length && !flights.length && !loose.length) { if (old) old.remove(); return; }
     // ground travel only: a flight is never in the walk/ride figures, and a
     // transfer (a transport of unknown mode) is a distance of its own
     const ground = legs.filter(l => !l.transfer);
@@ -7727,9 +8207,20 @@
     // 2026-09-06). The anchor is included for exactly that reason: it was
     // excluded before, so the one failure that silently breaks every distance
     // on the day was the one the strip never mentioned.
-    const unplacedNames = chain.stops
-      .filter(s => !s.skip && s.lat === undefined && chain.rows[s.id]
-        && (chain.rows[s.id].dataset.distQ || chain.rows[s.id].dataset.distCity))
+    //
+    // A stop placed only at its CITY'S CENTRE counts too (owner report,
+    // 2026-12-09). Inside its own city it measures nothing (unmeasurableLeg)
+    // and was skipped without a word: Jan 9 read "32 mi" over three of its
+    // eight stops, and nothing said five were missing.
+    const missing = chain.stops
+      .filter(s => (!s.skip || s.deferred) && typeof s.id === 'number' && chain.rows[s.id]
+        && (s.lat === undefined || (s.standin && s.precision === 'city'))
+        && (chain.rows[s.id].dataset.distQ || chain.rows[s.id].dataset.distCity));
+    // a saved location that EXPIRED (Google's 29-day limit) is said apart
+    // from one never found: the fix is the same lookup, the cause is not
+    const expiredNames = [...new Set(missing.filter(s => chain.rows[s.id].dataset.distExpired === '1')
+      .map(s => (chain.rows[s.id].dataset.distLabel || '').trim()).filter(Boolean))];
+    const unplacedNames = missing.filter(s => chain.rows[s.id].dataset.distExpired !== '1')
       .map(s => (chain.rows[s.id].dataset.distLabel || '').trim());
     const anchorItem = cardEl.dataset.anchorId
       ? (activeTrip() || { items: [] }).items.find(x => x.id === cardEl.dataset.anchorId) : null;
@@ -7751,60 +8242,111 @@
         if (missArr) unplacedNames.push(f.to);
       }
     }
-    const unplaced = unplacedNames.length;
+    const unplaced = [...new Set(unplacedNames.filter(Boolean))].length + expiredNames.length;
+    // The external route walks the ORDERED STOPS (dayRoute's `seq`), not the
+    // measured legs: a stop the app could not locate is still a place Google
+    // Maps can search for by its name or address, so it keeps its place in
+    // the link instead of silently vanishing from it (owner report,
+    // 2026-12-09: the day route was only complete after "Check rating" on
+    // every venue). ONE ROUTE PER SEGMENT: Google Maps cannot route across a
+    // flight or a transfer of unknown mode, so a flight day gets a link for
+    // the trip to the airport and another from the arrival airport on. Each
+    // is chunked so a very busy day never silently drops a stop. A transfer
+    // with no time could sit anywhere in the day, so then there is no link.
+    const groups = [];
+    if (!loose.length) {
+      for (const e of chain.seq || []) {
+        let g = groups[groups.length - 1];
+        if (!g || g.rseg !== e.rseg) { g = { rseg: e.rseg, stops: [] }; groups.push(g); }
+        const last = g.stops[g.stops.length - 1];
+        const same = last && ((last.placeId && last.placeId === e.placeId) || normalizePlaceQuery(last.query) === normalizePlaceQuery(e.query));
+        if (!same) g.stops.push(e);
+      }
+    }
+    const links = [];
+    for (const g of groups) {
+      if (g.stops.length < 2) continue;
+      // walking only when every hop of this part was measured as a short
+      // hop; otherwise no mode at all, and Google offers the relevant ones
+      // (an unmeasured hop says nothing about how it is travelled)
+      const mine = ground.filter(l => g.stops.some(e => e.id === l.id));
+      const mode = mine.length >= g.stops.length - 1 ? dayRouteMode(mine) : '';
+      // fewer waypoints per link on a touch device: Google documents three on
+      // mobile browsers, nine elsewhere
+      const per = (coarsePointer() ? ROUTE_URL_MAX_WAYPOINTS_MOBILE : 9) + 2;
+      for (let at = 0; at < g.stops.length - 1; at += per - 1) {
+        const c = g.stops.slice(at, at + per);
+        if (c.length < 2) break;
+        const mid = c.slice(1, -1);
+        const href = directionsRouteUrl(c[0].query, mid.map(e => e.query), c[c.length - 1].query, mode,
+          { origin: c[0].placeId, destination: c[c.length - 1].placeId, waypoints: mid.map(e => e.placeId) });
+        if (href) links.push({ href, mode, byName: c.filter(e => !e.placed).length });
+      }
+    }
+    if (!legs.length && !flights.length && !loose.length && !links.length && !unplaced) { if (old) old.remove(); return; }
     const parts = [];
-    if (totals.byMode.walk > 0) parts.push(`🚶 ${fmtDist(totals.byMode.walk)}`);
-    if (totals.byMode.ride > 0) parts.push(`🚕 ${fmtDist(totals.byMode.ride)}`);
+    // ONE figure, and no mode icon: the app records no travel mode, and a
+    // walker or a taxi beside a straight-line number reads as a claim about
+    // how the day is travelled (owner review, 2026-12-09). The short/long
+    // split is in the tooltip, as distances.
+    const groundKm = totals.byMode.walk + totals.byMode.ride;
+    if (groundKm > 0) parts.push(`📏 ${fmtDist(groundKm)}`);
     const transferKm = transfers.reduce((a, l) => a + l.km, 0);
     if (transferKm > 0) parts.push(`⇄ ${fmtDist(transferKm)} transfer`);
     for (const f of flights) {
       parts.push(f.depCode && f.arrCode ? `✈ ${esc(f.depCode)} → ${esc(f.arrCode)}` : `✈ ${esc(f.title)}`);
     }
+    const back = legs.find(l => l.id === 'return');
+    const approx = legs.some(l => l.approx && l.km > 0);
+    const measured = totals.byMode.walk > 0 || totals.byMode.ride > 0 || transferKm > 0;
     const names = list => unlocatedSummary(list).replace(/ not located$/, '');
     const notes = [
+      measured ? `straight-line, not routed${approx ? ', partly to city centres' : ''}${back ? (back.to && cardEl.dataset.retLabel && cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? ', ends at tonight\'s stay' : ', incl. the way back') : ''}` : '',
+    ].filter(Boolean);
+    const warnings = [
+      !measured && unplaced && !flights.length ? 'Distances need located stops' : '',
       chain.flightUntimed ? 'Set the flight time to see the ground route' : '',
       chain.unordered && chain.unordered.length ? `No time set: ${names(chain.unordered)} not on the route` : '',
+      chain.windowOnly && chain.windowOnly.length ? `Time of day only: ${names(chain.windowOnly)} not on the route` : '',
       chain.beforeLanding && chain.beforeLanding.length ? `Before the flight lands: ${names(chain.beforeLanding)} not on the route` : '',
       chain.unplacedCheckins && chain.unplacedCheckins.length ? `Side of the flight unclear: ${names(chain.unplacedCheckins)} not on the route` : '',
       // the booking contradicts the flights: said, never drawn as a way back
       chain.returnBlocked ? `Tonight's stay ${chain.returnBlocked} is not where today's flights end` : '',
       loose.length ? `No time set: ${names(loose)}, so today's legs are distances only` : '',
     ].filter(Boolean);
+    // a separator only BETWEEN entries: a day with nothing measured opens
+    // with its first note, not with a stray "·"
+    const extra = [
+      ...notes.map(n => ['dc-route-note', n]),
+      ...(unplaced > expiredNames.length ? [['dc-route-unplaced', unlocatedSummary(unplacedNames)]] : []),
+      ...(expiredNames.length ? [['dc-route-unplaced', `${names(expiredNames)}: saved location expired`]] : []),
+      ...warnings.map(n => ['dc-route-unplaced', n]),
+    ];
     const tot = parts.join(' · ')
-      + (unplaced ? ` <span class="dc-route-part dc-route-unplaced">· ${esc(unlocatedSummary(unplacedNames))}</span>` : '')
-      + notes.map(n => ` <span class="dc-route-part dc-route-unplaced">· ${esc(n)}</span>`).join('');
-    // The external route walks the chain itself, ONE ROUTE PER GROUND SEGMENT:
-    // Google Maps cannot route across a flight, so a flight day gets a link
-    // for the trip to the airport and another from the arrival airport on.
-    // Each is consecutive by construction and chunked so a very busy day
-    // never silently drops a stop; each segment picks its own mode.
-    const segs = [];
-    for (const l of ground) {
-      if (!segs.length || segs[segs.length - 1].seg !== l.seg) segs.push({ seg: l.seg, legs: [] });
-      segs[segs.length - 1].legs.push(l);
-    }
-    const links = [];
-    for (const g of segs) {
-      const mode = dayRouteMode(g.legs);
-      for (const c of routeUrlChunks([g.legs[0].fromQuery, ...g.legs.map(l => l.toQuery)])) {
-        const href = directionsRouteUrl(c[0], c.slice(1, -1), c[c.length - 1], mode);
-        if (href) links.push({ href, mode });
-      }
-    }
-    const split = (flights.length || transfers.length) && segs.length > 1
+      + extra.map(([cls, n], i) => `${parts.length || i ? ' ' : ''}<span class="dc-route-part ${cls}">${parts.length || i ? '· ' : ''}${esc(n)}</span>`).join('');
+    const split = (flights.length || transfers.length || (chain.seq || []).some(e => e.rseg > 0)) && links.length > 1
       ? ' Split at each flight or transfer: Google Maps cannot route across them.' : '';
+    // a stop left off the route is not in the link either, and the link says so
+    const left = (chain.unordered || []).length + (chain.windowOnly || []).length + (chain.beforeLanding || []).length;
+    const partial = left ? ` ${left} stop${left === 1 ? ' is' : 's are'} not in this route (no time set, or no way to tell which side of a flight or transfer ${left === 1 ? 'it is' : 'they are'} on); each row's own Google Maps link opens ${left === 1 ? 'it' : 'them'}.` : '';
     const gmLinks = links.map((l, i) => {
       const label = links.length > 1 ? `Open in Google Maps (part ${i + 1} of ${links.length})` : 'Open day route in Google Maps';
+      const named = l.byName ? ` ${l.byName} stop${l.byName === 1 ? ' is' : 's are'} not located in this app and ${l.byName === 1 ? 'is' : 'are'} passed to Google Maps by name, so check that Maps found the right place${l.byName === 1 ? '' : 's'}.` : '';
       return `<a class="tp-maps-link dc-route-gm" href="${esc(l.href)}" target="_blank" rel="noopener"
-        title="One Google Maps route in ${l.mode === 'walking' ? 'walking' : 'driving'} mode. Legs that differ (walk vs taxi or transit) are shown per stop above and in Day route.${split}">
+        title="Every stop of this part of the day, in order, as one Google Maps route${l.mode === 'walking' ? ' in walking mode (every hop is short)' : ' with no travel mode chosen: Google Maps offers the ones that fit, and you switch there'}. For trains and metro between two stops, each row's Directions opens public transport.${esc(named)}${split}${esc(partial)}">
         <span class="tpm-label">${esc(label)}</span></a>`;
     }).join('');
-    const back = legs.find(l => l.id === 'return');
-    const backNote = (back ? ` Includes the way back to ${back.to}.` : '')
+    const backNote = (back ? ` Includes the way ${cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? 'to tonight\'s stay' : 'back'}, ${back.to}${legs.some(l => l.id === 'return') && chain.stops.some(st => st.deferred) ? ' (no arrival time is set on the stay, so the hotel is reached at the end of the day)' : ''}.` : '')
       + (flights.length ? ' Flights are not ground travel and are not in the total.' : '')
-      + (transfers.length ? ' A transfer (⇄) is a transport whose mode is not set (a ferry, a train, a car): a straight line, never walked or driven here, and not in any Google Maps route.' : '');
+      + (transfers.length ? ' A transfer (⇄) is a transport whose mode is not set (a ferry, a train, a car): a straight line, never walked or driven here, and not in any Google Maps route.' : '')
+      + (approx ? ' Some stops are only placed at their city\'s centre, so those legs are rough.' : '')
+      + (unplaced ? ' A stop the app has not located is left out of the distances, or counted from its city\'s centre when only its city is known (named "not located" either way); "Locate this day\'s places" in the ⋯ menu looks them up on Google.' : '')
+      + (expiredNames.length ? ' Google lets an app keep a place\'s position for 29 days, then it must be looked up again; the Google Maps links still open those exact places.' : '');
     const legCount = totals.legCount + transfers.filter(l => l.km > 0).length;
-    const html = `<span class="dc-route-tot" title="Straight-line distances, summed over today's ${legCount} leg${legCount === 1 ? '' : 's'}. Today's travel.${esc(backNote)}">${tot}</span>
+    const totTitle = measured
+      ? `Straight-line distances between stops, summed over today's ${legCount} leg${legCount === 1 ? '' : 's'}. Not a routed distance (real streets and rail lines are longer) and not a travel mode: this app does not know how you travel.${totals.legCount ? ` ${fmtDist(totals.byMode.walk)} of it is in hops under ${fmtDist(WALKABLE_KM)}, ${fmtDist(totals.byMode.ride)} in longer hops.` : ''} Google Maps gives routed distances and times.${backNote}`
+      : `No distance could be measured for today.${backNote}`;
+    const html = `<span class="dc-route-tot" title="${esc(totTitle)}">${tot}</span>
       <span class="dc-route-acts">
         <button type="button" class="row-btn dc-route-btn" data-act="day-route" data-date="${cardEl.dataset.date}"
           title="Show today's stops in order on a map" aria-label="Show the ${esc(fmtDate(cardEl.dataset.date))} route on a map">🗺 Day route</button>
@@ -8731,7 +9273,10 @@
       if (ui.editingId !== (item && item.id) || modalType !== 'flight') return;
       const { from, to } = parseFlightAirports(title, list);
       if (!from || !to) return;
-      flightPick = { from, to, wrote: title.trim() };
+      // Only a title the pickers would have written is theirs to rewrite; a
+      // multi-leg "BOI to ATL to DTW to HND" or a note is the traveller's.
+      const composed = flightTitleFromAirports(from, to);
+      flightPick = { from, to, wrote: title.trim() === composed ? composed : '' };
       $('#inFlightFrom').value = airportLabel(from);
       $('#inFlightTo').value = airportLabel(to);
     });
@@ -9921,10 +10466,16 @@
     saveChat(tripId, history);
   }
 
+  // A full storage refuses the write; the id is then kept for this page only,
+  // so the request still goes out instead of the throw reading as a network
+  // or quota failure with nothing sent.
+  let sessionClientId = '';
   function assistClientId() {
-    let id = localStorage.getItem(CLIENT_ID_KEY);
-    if (!id) { id = uid(); localStorage.setItem(CLIENT_ID_KEY, id); }
-    return id;
+    const stored = localStorage.getItem(CLIENT_ID_KEY);
+    if (stored) return stored;
+    if (!sessionClientId) sessionClientId = uid();
+    try { localStorage.setItem(CLIENT_ID_KEY, sessionClientId); } catch { /* full: kept in memory */ }
+    return sessionClientId;
   }
 
   // Drops chat threads whose trip no longer exists anywhere: not in the db,
@@ -10463,7 +11014,10 @@
         });
       }
     } catch {
-      throw assistError('Network error, check your connection and try again.');
+      // the only abort is the timer's: the request went out and nothing came back
+      throw assistError(ctrl.signal.aborted
+        ? 'The AI provider did not answer in time. Try again, or use Copy & paste.'
+        : 'Network error, check your connection and try again.');
     } finally {
       clearTimeout(timer);
     }
@@ -10512,7 +11066,9 @@
         signal: ctrl.signal,
       });
     } catch {
-      throw assistError('Network error, check your connection and try again.');
+      throw assistError(ctrl.signal.aborted
+        ? 'The assistant did not answer in time. Try again, or use Copy & paste.'
+        : 'Network error, check your connection and try again.');
     } finally {
       clearTimeout(timer);
     }
@@ -10997,7 +11553,7 @@
     });
     // The approval is for THIS trip in THIS state: switching trips, or any
     // change to it (another tab, another device, an edit) is a new question.
-    const key = plan.ok ? `${trip && trip.id}|${textHash(trip ? JSON.stringify(trip.items) : '')}|${agendaApprovalKey(plan)}` : '';
+    const key = plan.ok ? `${trip && trip.id}|${textHash(trip ? canonicalKey(trip.items) : '')}|${agendaApprovalKey(plan)}` : '';
     if (plan.ok && plan.approvalRequired.length && agendaState.approvedKey && agendaState.approvedKey === key) {
       plan = { ...plan, ready: true };
     }
@@ -11008,7 +11564,7 @@
   // checks below. Built through sanitizeItem exactly as the import builds it.
   function agendaTrialItems(trip, plan) {
     const gone = new Set(plan.removeIds);
-    const built = plan.add.map(c => ({ ...sanitizeItem(c.raw, [], trip.travelers), __new: true }));
+    const built = agendaBuild(plan, [], trip.travelers).map(it => ({ ...it, __new: true }));
     return { built, items: (trip.items || []).filter(it => !gone.has(it.id)).concat(built) };
   }
 
@@ -11297,6 +11853,20 @@
     renderAgendaPreview();
   }
 
+  // A trusted restore's legs name their stays by the pasted ids; those of the
+  // stays added alongside are moved onto the fresh ids, any other is kept (it
+  // may be a stay this trip already holds, and is ignored if not).
+  function agendaBuild(plan, notes, travelers) {
+    const ids = new Map();
+    const built = plan.add.map(c => {
+      const out = sanitizeItem(c.raw, notes, travelers);
+      if (c.raw.createdAt) out.createdAt = c.raw.createdAt;
+      if (c.raw.id != null) ids.set(c.raw.id, out.id);
+      return out;
+    });
+    return remapLegStayRefs(built, ids, true);
+  }
+
   // The import itself: every item is built through sanitizeItem, the same
   // gate a JSON file import uses, and the trip changes in ONE save, so it is
   // one undo step and a failed write leaves the trip exactly as it was.
@@ -11304,17 +11874,18 @@
     const trip = activeTrip();
     if (!trip) return false;
     const notes = [];
-    const built = plan.add.map(c => {
-      const out = sanitizeItem(c.raw, notes, trip.travelers);
-      if (c.raw.createdAt) out.createdAt = c.raw.createdAt;
-      return out;
-    });
+    const built = agendaBuild(plan, notes, trip.travelers);
     const before = trip.items;
     const remove = new Set(plan.removeIds);
     trip.items = before.filter(it => !remove.has(it.id)).concat(built);
     normalizeOrders(trip.items);
+    normalizePlanFields(trip.items);
+    const failedBefore = saveFailed;
     if (!save()) {
       trip.items = before;
+      // taken back, so nothing new is unsaved: the banner (and its toast) stay
+      // as they were before the import, as the JSON import does
+      setSaveFailed(failedBefore);
       render();
       toastError('The trip could not be saved (storage may be full), so nothing was added.');
       return false;
@@ -11848,7 +12419,27 @@
     const entry = placesCache.get(el.dataset.placeKey || '');
     if (!entry) return;
     const date = el.dataset.hoursDate || '';
+    // Hours this page fetched more than a day ago are not a check any more
+    // (placesQueue.get drops them), and an unverified line says so.
+    if (entry.hoursStale) {
+      el.dataset.painted = '1';
+      el.classList.add('is-unconfirmed');
+      el.dataset.verdict = 'unknown';
+      el.textContent = 'Hours unverified · last checked over a day ago';
+      el.title = 'Google\'s opening hours for this place were looked up more than a day ago on this page, so they are no longer treated as checked. Reload the page to look them up again.';
+      return;
+    }
     const day = hoursIntervalsForDate(entry.hours, date);
+    // A date Google flags as a holiday or event, with no hours given for it:
+    // unknown, which is not the regular hours and not closed either.
+    if (!day.known && day.special) {
+      el.dataset.painted = '1';
+      el.classList.add('is-unconfirmed');
+      el.dataset.verdict = 'unknown';
+      el.textContent = 'Holiday hours unknown · verify before going';
+      el.title = `Google Maps flags ${fmtDate(date)} as a special day (a holiday or event) for this place without listing its hours, so the regular hours may not apply.`;
+      return;
+    }
     if (!day.known) {
       // A settled lookup with no hours stays settled (and silent) for the
       // session; an 'unavailable' entry never lands in the cache, so a later
@@ -11875,8 +12466,12 @@
     const win = Number(el.dataset.hoursWindow) || 0;
     const v = time ? hoursVerdict(entry.hours, date, time, win) : null;
     const when = `${fmtDow(date)}, ${fmtDate(date)}`;
-    let text = `Hours · ${line === 'Closed' ? 'Closed that day' : line}`;
-    let title = `Opening hours on Google Maps for ${when}: ${line}.`;
+    // a holiday's or an event's hours are named as such wherever they show
+    const label = day.special ? 'Holiday hours' : 'Hours';
+    let text = `${label} · ${line === 'Closed' ? 'Closed that day' : line}`;
+    let title = day.special
+      ? `Special opening hours (a holiday or event) on Google Maps for ${when}: ${line}.`
+      : `Opening hours on Google Maps for ${when}: ${line}.`;
     if (v && v.status === 'beforeOpen') {
       // Shut, but not because it closed: the doors open LATER that day. Saying
       // "Closed at 5:30 PM" of a bar that opens at 6 is simply false, and it
@@ -11884,11 +12479,11 @@
       // is a later hour. Same demotion as closed (it is unavailable at the
       // time proposed), different sentence.
       el.classList.add('is-closed');
-      text = `Opens at ${fmtTime(minToHHMM(v.opensMin))} · Hours: ${line}`;
+      text = `Opens at ${fmtTime(minToHHMM(v.opensMin))} · ${label}: ${line}`;
       title += ` The scheduled time, ${fmtTime(time)}, is before it opens that day.`;
     } else if (v && v.status === 'closed') {
       el.classList.add('is-closed');
-      text = day.intervals.length ? `Closed at ${fmtTime(time)} · Hours: ${line}` : 'Closed that day';
+      text = day.intervals.length ? `Closed at ${fmtTime(time)} · ${label}: ${line}` : (day.special ? 'Closed that day (holiday or event)' : 'Closed that day');
       title += ` The scheduled time, ${fmtTime(time)}, falls after it closes (a start at closing time counts as closed).`;
     } else if (v && v.status === 'closingSoon') {
       // Technically open, too little of the visit left to recommend: visibly
@@ -11902,6 +12497,11 @@
       el.classList.add('is-closing');
       text = `Closes at ${fmtTime(minToHHMM(v.closesMin))}`;
       title += ` The venue closes within an hour of the scheduled time.`;
+    }
+    // "Keep this time" never hides the warning; it says the traveller chose it
+    if (el.dataset.hoursKept === '1' && v && v.status !== 'open' && v.status !== 'unknown') {
+      text += ' · kept by you';
+      title += ' You chose to keep this time anyway.';
     }
     el.dataset.verdict = v ? v.status : 'none';
     el.title = title;
@@ -11977,6 +12577,9 @@
   // cache they describe is session-only too.
   const rowRatingAsked = new Set();
   const rowRatingQuota = new Set();
+  // and which a request that never got an answer (a hang, an unreadable reply)
+  // withdrew: that is not a quota, so the row must not say it is
+  const rowRatingUnreached = new Set();
   // The keys the last BULK load asked for. The toolbar button reads "Loading
   // ratings…" only while one of THESE is in flight: a single slow click must
   // never lock the bulk option for the rest of the view.
@@ -11988,7 +12591,8 @@
   //   settled  the cache has an answer with no star (no match, no rating yet)
   //   loading  queued or on the wire
   //   quota    asked for, and refused by a quota pause; not retried by itself
-  //   failed   asked for, and Google did not answer (parked 10 min by the queue)
+  //   unreached asked for, and the request failed in transit; not retried by itself
+  //   failed  asked for, and Google did not answer (parked 10 min by the queue)
   //   idle     nobody has asked
   function rowRatingState(key) {
     const entry = placesCache.get(key);
@@ -12008,6 +12612,7 @@
     }
     if (placesQueue.isPending(key)) return { state: 'loading' };
     if (rowRatingQuota.has(key)) return { state: 'quota' };
+    if (rowRatingUnreached.has(key)) return { state: 'unreached' };
     if (rowRatingAsked.has(key)) return { state: 'failed' };
     return { state: 'idle' };
   }
@@ -12024,6 +12629,9 @@
       text = 'Rating unavailable (quota limit)';
       const st = placesQueue.status();
       title = 'Google ratings are paused: ' + placesPauseReason(st.scope || 'free_month') + '. Nothing is retried on its own; press again once the limit has reset.';
+    } else if (s.state === 'unreached') {
+      text = 'Google ratings could not be reached, try again';
+      title = 'The ratings lookup did not answer (no connection, a timeout or an unreadable reply). Nothing is retried on its own; press to try again.';
     } else if (s.state === 'failed') { text = 'Rating unavailable'; title = 'Google did not answer for this place. Press to try again in a few minutes.'; }
     if (btn.hidden !== hidden) btn.hidden = hidden;
     if (btn.disabled !== disabled) btn.disabled = disabled;
@@ -12046,6 +12654,7 @@
   };
 
   function syncRowRatings(root) {
+    settleDayRatingBatch();
     const scope = root && root.querySelectorAll ? root : document;
     scope.querySelectorAll('.tpm-check[data-place-key]').forEach(paintRowRatingControl);
     const btn = $('#ratingsLoadAll');
@@ -12063,7 +12672,8 @@
     if (st.off) { text = 'Google ratings unavailable'; disabled = true; }
     else if (pending) { text = 'Loading ratings…'; disabled = true; busy = true; }
     else if (done) { text = 'All ratings loaded'; icon = '✓'; disabled = true; }
-    else if (st.paused && st.scope) { text = 'Ratings paused (quota limit)'; disabled = true; }
+    else if (st.paused && st.scope && st.scope !== 'network') { text = 'Ratings paused (quota limit)'; disabled = true; }
+    else if (rows.some(el => el.dataset.state === 'unreached')) text = 'Google ratings could not be reached, try again';
     if (label.textContent !== text) label.textContent = text;
     const ico = $('#ratingsLoadAllIcon');
     if (ico && ico.textContent !== icon) ico.textContent = icon;
@@ -12083,14 +12693,18 @@
     const mine = [...rowRatingAsked].filter(k => placesQueue.isPending(k));
     if (!mine.length) return;
     placesQueue.drop(mine);
-    for (const k of mine) if (!placesQueue.isPending(k)) rowRatingQuota.add(k);
+    const into = st.scope === 'network' ? rowRatingUnreached : rowRatingQuota;
+    for (const k of mine) if (!placesQueue.isPending(k)) into.add(k);
   }
 
   function requestRowRatings(lookups, priority) {
     const st = placesQueue.status();
     if (st.off) { toast('Google ratings are not available on this site right now.'); return 0; }
     for (const l of lookups) rowRatingAsked.add(l.key);
-    if (st.paused && st.scope) {
+    for (const l of lookups) rowRatingUnreached.delete(l.key);
+    // a `network` pause is a few seconds of backoff after a request that got no
+    // answer, not an allowance: a press then queues, and goes out when it ends
+    if (st.paused && st.scope && st.scope !== 'network') {
       for (const l of lookups) rowRatingQuota.add(l.key);
       toast('Google ratings are paused for now - ' + placesPauseReason(st.scope) + '.');
       syncRowRatings();
@@ -12157,29 +12771,80 @@
   // THE BULK OPTION: every place in the view showing, minus what is already
   // loaded, settled or on its way, deduplicated by place - and nothing is sent
   // until the traveller has read how many lookups that is.
-  function loadAllRowRatings() {
-    const view = ratingView();
+  // ONE DAY'S PLACES (owner request, 2026-12-09): the same bulk load, scoped
+  // to a single Days-view card from its ⋯ menu, and named for what the
+  // traveller wants from it: a lookup returns the place's exact position
+  // (persisted for 29 days, persistResolvedPlaces), its opening hours AND its
+  // rating, in one request. Every confirmed press is its OWN batch, so a
+  // second day started before the first finishes never takes over the
+  // first's summary; a batch for a trip no longer open ends silently.
+  const dayPlaceBatches = new Set();
+  function loadDayRatings(date) {
+    const card = document.querySelector(`#daysList .day-card[data-date="${date}"]`);
+    if (!card) return;
+    loadAllRowRatings(card, fmtDate(date));
+  }
+  function settleDayRatingBatch() {
+    const open = activeTrip();
+    for (const b of [...dayPlaceBatches]) {
+      if (!open || open.id !== b.tripId) { dayPlaceBatches.delete(b); continue; }
+      if ([...b.keys].some(k => placesQueue.isPending(k))) continue;
+      dayPlaceBatches.delete(b);
+      const tally = { loaded: 0, settled: 0, quota: 0, unreached: 0, failed: 0 };
+      for (const k of b.keys) {
+        const st = rowRatingState(k).state;
+        if (st in tally) tally[st]++;
+      }
+      const parts = [`${tally.loaded} place${tally.loaded === 1 ? '' : 's'} found with a rating`];
+      if (tally.settled) parts.push(`${tally.settled} with no rating or no match on Google`);
+      if (tally.quota) parts.push(`${tally.quota} not looked up (quota limit)`);
+      if (tally.unreached) parts.push(`${tally.unreached} not looked up (Google ratings could not be reached, press Check rating to try again)`);
+      if (tally.failed) parts.push(`${tally.failed} Google did not answer for (press Check rating to retry)`);
+      toast(`${b.label}: ${parts.join(', ')}.`);
+    }
+  }
+
+  function loadAllRowRatings(scope, dayLabel) {
+    const view = scope && scope.querySelectorAll ? scope : ratingView();
     if (!view) return;
+    const forDay = typeof dayLabel === 'string' && dayLabel;
     const seen = new Set();
     const lookups = [];
+    let done = 0, busy = 0;
     for (const el of view.querySelectorAll('.tpm-check[data-place-key]')) {
       if (!rowShown(el)) continue;                        // folded away, not in view
       const key = el.dataset.placeKey || '';
       if (!key || seen.has(key)) continue;
       const s = rowRatingState(key).state;
-      if (s === 'loaded' || s === 'settled' || s === 'loading') continue;
       seen.add(key);
+      if (s === 'loading') { busy++; continue; }
+      if (s === 'loaded' || s === 'settled') { done++; continue; }
       const l = lookupFromEl(el);
       if (l) lookups.push(l);
     }
-    if (!lookups.length) { toast('Every place in this view already has its Google rating loaded.'); return; }
+    if (!lookups.length) {
+      toast(forDay
+        ? (busy ? `${busy} place${busy === 1 ? ' on ' + forDay + ' is' : 's on ' + forDay + ' are'} still being looked up.`
+          : seen.size ? `Every place on ${forDay} has already been looked up on Google.` : `Nothing on ${forDay} has a place to look up on Google (travel, notes and cancelled plans are not looked up).`)
+        : busy ? `${busy} place${busy === 1 ? ' is' : 's are'} still being looked up.` : 'Every place in this view already has its Google rating loaded.');
+      return;
+    }
     const n = lookups.length;
+    const already = (done ? ` ${done} other place${done === 1 ? ' is' : 's are'} already looked up and will not be asked for again.` : '')
+      + (busy ? ` ${busy} ${busy === 1 ? 'is' : 'are'} still being looked up.` : '');
     confirmDialog(
-      'Load Google ratings for all places in this view?',
-      `This looks up ${n} place${n === 1 ? '' : 's'} on Google at once. Each one uses a Google Places API request, `
-        + 'and they come out of the monthly quota. You can load ratings individually instead, with "Check rating" beside each place.',
-      `Load all ratings (${n})`,
-      () => { for (const l of lookups) rowRatingBulk.add(l.key); requestRowRatings(lookups, 'normal'); },
+      forDay ? `Locate the places on ${forDay}?` : 'Load Google ratings for all places in this view?',
+      forDay
+        ? `This looks up ${n} place${n === 1 ? '' : 's'} from this day on Google for the exact location, so the day's distances and its route use the real places. The same request brings each place's opening hours and rating. Each place is one Google Places request from the monthly quota, and the location is kept for 29 days.${already}`
+        : `This looks up ${n} place${n === 1 ? '' : 's'} on Google at once. Each one uses a Google Places API request, `
+          + 'and they come out of the monthly quota. You can load ratings individually instead, with "Check rating" beside each place.',
+      forDay ? `Look up ${n} place${n === 1 ? '' : 's'}` : `Load all ratings (${n})`,
+      () => {
+        for (const l of lookups) rowRatingBulk.add(l.key);
+        if (forDay) dayPlaceBatches.add({ label: forDay, tripId: (activeTrip() || {}).id, keys: new Set(lookups.map(l => l.key)) });
+        requestRowRatings(lookups, 'normal');
+        settleDayRatingBatch();
+      },
       { icon: '⭐', tone: 'primary' });
     // The count left is asked for as the dialog opens and filled in when it
     // answers, so the warning never waits on the network to appear. A token
@@ -12991,6 +13656,7 @@
         ? alternativeSetCard(entry, trip)
         : proposalCard(entry.proposal.pid, entry.proposal, trip));
     }
+    mountBulkBar(container);
     hydrateRatings(container);
     refreshDistances();
   }
@@ -13004,6 +13670,7 @@
         ? alternativeSetCard(entry, trip)
         : proposalCard(entry.proposal.pid, entry.proposal, trip));
     }
+    mountBulkBar(container);
     // One request for the whole reply, not one per card and never one per
     // candidate: a full day of proposals is 1-2 batched calls.
     hydrateRatings(container);
@@ -13125,8 +13792,22 @@
   // date and start time - the exact claim the card is making. It paints from
   // the same eager lookup the candidate ratings already trigger, so a reply
   // costs exactly what it cost before hours existed.
-  function proposalHoursHtml(p) {
+  function proposalHoursHtml(p, trip) {
     const f = p.fields;
+    // An update is judged as the item it would leave, and only when it moves
+    // what the hours judge (the same test the accept gate applies): a change
+    // to the notes makes no claim about the time, so its card carries no line.
+    if (p.op === 'update') {
+      const target = trip && (trip.items || []).find(x => x.id === p.targetId);
+      if (!target) return '';
+      const after = { ...target };
+      applyProposalUpdate(after, p, trip);
+      if (!hoursSchedulingChanged(target, after) || !isPlaceType(after)) return '';
+      const lookup = placeFor(after, trip);
+      if (!lookup) return '';
+      return hoursSlotHtml('ap-hours', lookup, after.startDate, after.startTime,
+        recommendWindowForFields({ ...after, mapsQuery: lookup.query }), false, hoursOverrideMatches(after));
+    }
     // Place-type proposals only. placeLookupFor answers "which place", not
     // "may this row show hours"; a leg is not a venue and never gets a line.
     if (!f || !isPlaceType({ type: f.type })) return '';
@@ -13243,6 +13924,10 @@
     return [...card.querySelectorAll('input[type="radio"]')].map(r => r.value);
   }
 
+  // validateTripAction's `held` reasons are the bulk import's own clauses
+  // ("overlaps the nights of ...", "is on <date>, outside the trip's dates")
+  const heldSentence = r => `This ${r}.`;
+
   function proposalCard(pid, p, trip) {
     const d = p.display;
     const card = document.createElement('div');
@@ -13262,24 +13947,79 @@
     const meta = [d.meal ? mealLabel(d.meal) : '', isIsoDate(d.startDate) ? fmtDate(d.startDate) : '',
       d.startTime ? fmtTime(d.startTime) : ''].filter(Boolean).join(' · ');
     const costStr = proposalCostStr(d, trip);
-    const acceptLabel = p.op === 'add' ? 'Add to trip' : (p.op === 'update' ? 'Apply change' : 'Remove from trip');
+    // already on the plan: the add says it would be a second copy (acceptProposal)
+    if (p.duplicateOf) card.dataset.addAnyway = '1';
+    const acceptLabel = p.op === 'add' ? (p.duplicateOf ? 'Add anyway' : 'Add to trip') : (p.op === 'update' ? 'Apply change' : 'Remove from trip');
     const opWord = p.op === 'add' ? 'Add' : (p.op === 'update' ? 'Update' : 'Remove');
     // a destructive proposal takes the destructive button, not a green one
     const acceptCls = p.op === 'remove' ? 'btn danger' : 'btn primary';
+    const target = p.op !== 'add' && trip ? trip.items.find(x => x.id === p.targetId) : null;
+    // the item as this card shows it, so a press can tell it changed since
+    card.dataset.base = proposalBase(target, p);
+    // '' when a batch may apply it, else why it needs its own press
+    card.dataset.attn = proposalAttention(p, trip);
+    card.dataset.label = `${opWord}: ${d.title || '(no title)'}`;
     card.innerHTML = `
       <div class="ap-op">${opWord}</div>
       <div class="ap-title">${esc(d.title || '(no title)')}</div>
       ${meta ? `<div class="ap-meta">${esc(meta)}</div>` : ''}
       ${costStr ? `<div class="ap-cost"${d.estCost != null ? ` title="${esc(EST_COST_TITLE)}"` : ''}>${esc(costStr)}</div>` : ''}
+      ${p.op === 'update' && target ? proposalDiffHtml(target, p, trip) : ''}
       ${p.duplicateOf ? '<div class="ap-dup">Already on your plan at this time</div>' : ''}
+      ${p.op === 'add' && p.held ? p.held.map(r => `<div class="ap-dup ap-held">${esc(heldSentence(r))}</div>`).join('') : ''}
       ${proposalDistHtml(p, trip)}
       ${proposalPlaceHtml(p)}
-      ${proposalHoursHtml(p)}
+      ${proposalHoursHtml(p, trip)}
       <div class="ap-actions">
         <button type="button" class="${acceptCls} assist-accept" data-act="accept-proposal">${acceptLabel}</button>
         <button type="button" class="btn assist-reject" data-act="reject-proposal">Dismiss</button>
       </div>`;
     return card;
+  }
+
+  // WHAT AN UPDATE CHANGES, field by field. The card used to show the item's
+  // name, date and time as they would be after the change, which for a change
+  // to the notes, the place or the price showed nothing at all. "After" is
+  // computed by the write path itself (applyProposalUpdate on a copy), so the
+  // card cannot promise a different result than the press produces. Unchanged
+  // fields are left out; long text shows a word-level diff trimmed to the
+  // words around each change, so one removed reference in a long note is the
+  // thing in view.
+  const DIFF_LABELS = {
+    type: 'Type', meal: 'Kind', title: 'Title', location: 'Place', startDate: 'Date', startTime: 'Time',
+    endDate: 'End date', endTime: 'End time', estCost: 'Estimated price', estCostCurrency: 'Estimate currency',
+    costNote: 'Cost note', mapsQuery: 'Maps search', details: 'Details',
+  };
+  const DIFF_LONG = 60;
+  function diffValue(field, v) {
+    if (v === '') return '';
+    if (field === 'type') return (TYPE_META[v] || {}).label || v;
+    if (field === 'meal') return mealLabel(v) || v;
+    if ((field === 'startDate' || field === 'endDate') && isIsoDate(v)) return fmtDate(v);
+    if ((field === 'startTime' || field === 'endTime') && /^\d{2}:\d{2}$/.test(v)) return fmtTime(v);
+    return v;
+  }
+  function proposalDiffHtml(target, p, trip) {
+    const after = { ...target };
+    applyProposalUpdate(after, p, trip);
+    const changes = itemFieldChanges(target, after);
+    if (!changes.length) return '<div class="ap-diff-none">This changes nothing on the item.</div>';
+    const empty = '<span class="ap-empty">(empty)</span>';
+    const rows = changes.map(c => {
+      const was = diffValue(c.field, c.before), now = diffValue(c.field, c.after);
+      let val;
+      if (c.field === 'details' || was.length > DIFF_LONG || now.length > DIFF_LONG) {
+        val = '<span class="ap-wdiff">' + diffExcerpt(wordDiff(was, now)).map(o => (o.op === 'del'
+          ? `<del><span class="ap-sr">removed: </span>${esc(o.text)}</del>`
+          : o.op === 'ins' ? `<ins><span class="ap-sr">added: </span>${esc(o.text)}</ins>` : esc(o.text))).join('') + '</span>';
+      } else {
+        val = `<span class="ap-was"><span class="ap-sr">was </span>${was ? esc(was) : empty}</span>`
+          + '<span class="ap-to" aria-hidden="true"> → </span>'
+          + `<span class="ap-now"><span class="ap-sr">, now </span>${now ? esc(now) : empty}</span>`;
+      }
+      return `<div class="ap-diff-row"><dt>${esc(DIFF_LABELS[c.field] || c.field)}</dt><dd>${val}</dd></div>`;
+    });
+    return `<dl class="ap-diff">${rows.join('')}</dl>`;
   }
 
   // mapsQuery is a first-class item field. It used to be flattened into the
@@ -13336,6 +14076,9 @@
       details: String(f.details || '').slice(0, DETAILS_MAX),
       createdAt: new Date().toISOString(),
     };
+    // the bulk import's rule: a longer title or place keeps a shortened copy
+    // and the whole text moves into details
+    for (const [k, max] of Object.entries(TEXT_KEPT_WHOLE)) if (typeof item[k] === 'string') keepWholeText(item, k, max);
     if (f.mapsQuery) item.mapsQuery = f.mapsQuery;
     // A category the validator recognised is STRUCTURED metadata, never text in
     // the title: "Snack: Mary's Chocolate" is stored as meal:'snack' with the
@@ -13366,6 +14109,11 @@
 
   function applyProposalUpdate(it, p, trip) {
     const f = p.fields;
+    // A planning agent often echoes fields it did not change. Only a value
+    // that differs from the item's own moves the venue or renames it.
+    const differs = k => f[k] !== undefined && String(f[k]) !== String(it[k] == null ? '' : it[k]);
+    const moved = (!!f.mapsQuery && differs('mapsQuery')) || differs('title') || differs('location');
+    const renamed = differs('title');
     for (const k of ['type', 'title', 'location', 'startDate', 'endDate', 'startTime', 'endTime', 'costNote']) {
       if (f[k] !== undefined) it[k] = f[k];
     }
@@ -13377,11 +14125,12 @@
       it.estCostCurrency = f.costCurrency;
     }
     if (f.details !== undefined) it.details = String(f.details).slice(0, DETAILS_MAX);
+    for (const [k, max] of Object.entries(TEXT_KEPT_WHOLE)) if (typeof it[k] === 'string') keepWholeText(it, k, max);
     if (f.mapsQuery) it.mapsQuery = f.mapsQuery;
     if (f.meal && (f.type || it.type) === 'activity') it.meal = f.meal;
     // An update that moves the venue or the city re-resolves; one that only
     // touches the time keeps the identity it already has.
-    if (f.mapsQuery !== undefined || f.title !== undefined || f.location !== undefined) {
+    if (moved) {
       delete it.place;
       attachResolvedPlace(it, trip);
     }
@@ -13392,10 +14141,12 @@
     // and leaving it would let any future change to that resolution reach the
     // traveller's data through here. What they have booked is theirs.
     // an update that rewrote the title or the type re-derives the kind from
-    // what it just wrote; a `meal` left on an item that is no longer an
-    // activity is dropped by the same call
+    // what it just wrote, unless it named the kind itself (sanitizeActionFields
+    // lifts "Dinner:" off the title into `meal`, which used to be deleted
+    // here again); a `meal` left on an item that is no longer an activity is
+    // dropped by the same call
     if (f.title !== undefined || f.type !== undefined) {
-      if (f.title !== undefined) delete it.meal;
+      if (renamed && !f.meal) delete it.meal;
       normalizeMealItem(it);
     }
   }
@@ -13479,7 +14230,14 @@
     } else {
       const target = (trip.items || []).find(x => x.id === p.targetId);
       if (!target) return null;
-      probe = { ...target, ...p.fields };
+      // The item as the write would leave it. Only a change to what the hours
+      // judge (venue, kind, date, start) is judged; a change to the notes or
+      // the price is never refused for a warning the item already carried,
+      // and the Days view keeps showing that warning. A time the traveller
+      // already kept against the listed hours is not asked about again.
+      probe = { ...target };
+      applyProposalUpdate(probe, p, trip);
+      if (!hoursSchedulingChanged(target, probe) || hoursOverrideMatches(probe)) return null;
     }
     if (!isPlaceType(probe)) return null;
     const date = p.display.startDate, time = p.display.startTime;
@@ -13499,7 +14257,117 @@
     const day = hoursIntervalsForDate(hours, date);
     return {
       kind: v.status, date, time, closesMin: v.closesMin, opensMin: v.opensMin, windowMin: win,
-      allDay: !day.always && !day.intervals.length, line: hoursLineText(day, fmtTime),
+      allDay: !day.always && !day.intervals.length, line: hoursLineText(day, fmtTime), special: !!v.special,
+    };
+  }
+
+  // EVERYTHING acceptProposal checks before it writes, as a verdict rather
+  // than a dialog, so a batch (applyProposalBatch) asks each card exactly what
+  // the card's own button asks. `opts` carries the card's own answers: the
+  // second press of "Add anyway" and the held-back confirmation.
+  function proposalVerdict(pid, card, opts) {
+    const o = opts || {};
+    const action = assistActions.get(pid);
+    if (!action) return { kind: 'gone' };
+    // The trip the card was made for (stamped by proposalCard and
+    // alternativeSetCard), never whichever trip is open by now.
+    const trip = db.trips.find(t => t.id === card.dataset.tripId) || null;
+    if (!trip) return { kind: 'tripGone' };
+    const res = validateTripAction(action, trip); // re-validate against CURRENT state
+    if (!res.ok) return { kind: 'stale', trip };
+    const p = res.proposal;
+    // The card showed its item as it was when the card was drawn (the diff's
+    // "before"). If the fields this change writes have changed since, the
+    // change was written against text that no longer exists: applying it
+    // would overwrite the newer text unseen.
+    const base = card.dataset.base || '';
+    if (base && proposalBase(trip.items.find(x => x.id === p.targetId), p) !== base) return { kind: 'stale', trip };
+    if (p.op === 'add' && p.duplicateOf && !o.addAnyway) return { kind: 'duplicate', p, trip };
+    if (p.op === 'add' && p.held && !o.heldOk) return { kind: 'held', p, trip };
+    const refused = o.keepTime ? null : closedHoursFor(p, trip);
+    if (refused) return { kind: 'closed', p, trip, refused };
+    return { kind: 'ok', p, trip };
+  }
+
+  // One proposal's write onto `items` (a copy commitProposalWrite owns). An
+  // updated item is replaced by an updated COPY, never edited in place, so
+  // the array the trip held before is untouched and a refused save can hand
+  // it straight back. Null when the target is gone.
+  function applyProposalTo(items, p, trip) {
+    if (p.op === 'add') { const added = proposalToItem(p, trip); items.push(added); return added; }
+    const idx = items.findIndex(x => x.id === p.targetId);
+    if (idx < 0) return null;
+    if (p.op === 'remove') return items.splice(idx, 1)[0];
+    const it = { ...items[idx] };
+    applyProposalUpdate(it, p, trip);
+    items[idx] = it;
+    return it;
+  }
+
+  // THE WRITE an accepted proposal makes, for one card or a whole batch: the
+  // writes land on a copy of the items array, then ONE save, so a batch is one
+  // undo step. A refused save (storage full) restores the array the trip held
+  // before, so nothing in memory claims a change that storage does not hold
+  // and no card may say "Updated"; the banner goes back to what it said
+  // before, as the agenda and file imports do, and the caller says why.
+  // `write` returning false aborts with nothing changed.
+  function commitProposalWrite(trip, write) {
+    const before = trip.items;
+    trip.items = before.slice();
+    if (write(trip.items) === false) { trip.items = before; return { aborted: true }; }
+    const failedBefore = saveFailed;
+    const entry = lastSaved;
+    if (!save()) {
+      trip.items = before;
+      setSaveFailed(failedBefore);
+      render();
+      return { failed: true };
+    }
+    return { entry: undoPast[undoPast.length - 1] === entry ? entry : null };
+  }
+  // The card is not data, so its restore rides on the history entry the
+  // write pushed (undo() reads it back).
+  function rememberCardRestore(entry, fn) {
+    if (!entry) return;
+    assistUndo.set(entry, fn);
+    if (assistUndo.size > HISTORY_MAX) assistUndo.delete(assistUndo.keys().next().value);
+  }
+  const PROPOSAL_SAVE_FAILED = 'Could not save (this device\'s storage is full), so nothing was changed.';
+
+  // What a closed-hours refusal says, for the card's dialog and the batch's
+  // note alike. A date Google flags as special (a holiday or an event) says
+  // so: "closed" by a holiday and "closed" on an ordinary Monday are
+  // different facts, and the second is the one worth double-checking.
+  function hoursRefusalText(refused, title) {
+    const hrs = refused.special ? 'holiday or event hours that day' : 'hours that day';
+    const tag = refused.special ? 'special hours for a holiday or event' : 'its regular hours';
+    const on = `on ${fmtDate(refused.date)}${refused.special ? ' (special hours: a holiday or event)' : ''}`;
+    if (refused.kind === 'closingSoon') {
+      const left = refused.closesMin - hhmmMin(refused.time);
+      return {
+        heading: 'Too close to closing',
+        fact: `Google Maps lists "${title}" as closing at ${fmtTime(minToHHMM(refused.closesMin))} ${on} - only ${left} minutes `
+          + `after the proposed ${fmtTime(refused.time)} start, under the ${refused.windowMin} minutes this kind of stop needs.`,
+        brief: `Google Maps lists it as closing ${left} minutes after the ${fmtTime(refused.time)} start (${tag})`,
+      };
+    }
+    // The refusal is the same; the REASON is not, and telling a traveller
+    // their 5:30 booking is "closed" when the place opens at 6 sends them
+    // hunting for another venue instead of moving the hour.
+    if (refused.kind === 'beforeOpen') {
+      return {
+        heading: 'Not open yet',
+        fact: `Google Maps lists "${title}" as opening at ${fmtTime(minToHHMM(refused.opensMin))} ${on}, after the proposed `
+          + `${fmtTime(refused.time)} start (verified ${hrs}: ${refused.line}).`,
+        brief: `Google Maps lists it as opening at ${fmtTime(minToHHMM(refused.opensMin))}, after the ${fmtTime(refused.time)} start (${tag})`,
+      };
+    }
+    return {
+      heading: 'Closed at that time',
+      fact: refused.allDay
+        ? `Google Maps lists "${title}" as closed all day ${on}.`
+        : `Google Maps lists "${title}" as closed at ${fmtTime(refused.time)} ${on} (verified ${hrs}: ${refused.line}).`,
+      brief: `Google Maps lists it as closed ${refused.allDay ? 'all day' : 'at ' + fmtTime(refused.time)} (${tag})`,
     };
   }
 
@@ -13507,16 +14375,35 @@
     // A shared trip is read-only: the item would paint as added and exist
     // nowhere. The assistant cannot be opened there either (see openAssist).
     if (sharedMode) { toast('This is a shared copy. Import it as your trip to add to it.'); return; }
-    const action = assistActions.get(pid);
-    if (!action) return;
+    if (!assistActions.has(pid)) return;
     const putCardBack = restore || assistCardSnapshot(card);
-    // The trip the card was made for (stamped by proposalCard and
-    // alternativeSetCard), never whichever trip is open by now.
-    const trip = db.trips.find(t => t.id === card.dataset.tripId) || null;
-    if (!trip) { toastError(TRIP_GONE); assistActions.delete(pid); markProposalStale(card); return; }
-    const res = validateTripAction(action, trip); // re-validate against CURRENT state
-    if (!res.ok) { assistActions.delete(pid); markProposalStale(card); return; }
-    const p = res.proposal;
+    const keepTime = card.dataset.keepTime === pid;
+    delete card.dataset.keepTime;
+    const v = proposalVerdict(pid, card, { addAnyway: card.dataset.addAnyway === '1', heldOk: card.dataset.heldOk === pid, keepTime });
+    if (v.kind === 'gone') return;
+    if (v.kind === 'tripGone') { toastError(TRIP_GONE); assistActions.delete(pid); markProposalStale(card); refreshBulkBarOf(card); return; }
+    if (v.kind === 'stale') { assistActions.delete(pid); markProposalStale(card); refreshBulkBarOf(card); return; }
+    const { p, trip } = v;
+    // Something already on the plan (the same booking read twice) is added
+    // only from a button that says "Add anyway": a second copy counts its
+    // price twice. proposalCard labels it up front; a duplicate that appeared
+    // after the card was drawn relabels it here and waits for a second press.
+    if (v.kind === 'duplicate') {
+      card.dataset.addAnyway = '1';
+      const btn = card.querySelector('.assist-accept');
+      if (btn) btn.textContent = 'Add anyway';
+      toast('This is already on your plan at this time. Press "Add anyway" to add it a second time.');
+      return;
+    }
+    // What the bulk import holds back (a clash with a stay or a leg, a date
+    // outside the trip) is added from here only after a confirmation that
+    // names it. The pid is stamped, so picking another option in a set asks
+    // again.
+    if (v.kind === 'held') {
+      confirmDialog('Add it anyway?', `${p.held.map(heldSentence).join(' ')} The agenda import holds this back for the same reason.`,
+        'Add anyway', () => { card.dataset.heldOk = pid; acceptProposal(pid, card, restore); }, { icon: '⚠️', tone: 'primary' });
+      return;
+    }
     // A proposal whose verified hours refuse the proposed time (closed), or
     // leave less of the visit than its category's minimum recommendation
     // window (closingSoon), is REFUSED, not confirmed through: there is no
@@ -13529,38 +14416,32 @@
     // save is a manual traveller item (the form deliberately never gates on
     // hours, in either state: a person scheduling against a listing is a
     // deliberate act, and the Days view still flags it instead).
-    const refused = closedHoursFor(p, trip);
-    if (refused) {
+    if (v.kind === 'closed') {
+      const refused = v.refused;
       const title = p.display.title || 'this venue';
-      let heading, sentence;
-      if (refused.kind === 'closingSoon') {
-        const left = refused.closesMin - hhmmMin(refused.time);
-        heading = 'Too close to closing';
-        sentence = `Google Maps lists "${title}" as closing at ${fmtTime(minToHHMM(refused.closesMin))} `
-          + `on ${fmtDate(refused.date)} - only ${left} minutes after the proposed ${fmtTime(refused.time)} start, `
-          + `under the ${refused.windowMin} minutes this kind of stop needs. The assistant cannot recommend it at this time.`;
-      } else if (refused.kind === 'beforeOpen') {
-        // The refusal is the same; the REASON is not, and telling a traveller
-        // their 5:30 booking is "closed" when the place opens at 6 sends them
-        // hunting for another venue instead of moving the hour.
-        heading = 'Not open yet';
-        sentence = `Google Maps lists "${title}" as opening at ${fmtTime(minToHHMM(refused.opensMin))} `
-          + `on ${fmtDate(refused.date)}, after the proposed ${fmtTime(refused.time)} start `
-          + `(verified hours that day: ${refused.line}), so the assistant cannot add it at this time.`;
-      } else {
-        heading = 'Closed at that time';
-        const what = refused.allDay
-          ? `closed all day on ${fmtDate(refused.date)}`
-          : `closed at ${fmtTime(refused.time)} on ${fmtDate(refused.date)} (verified hours that day: ${refused.line})`;
-        sentence = `Google Maps lists "${title}" as ${what}, so the assistant cannot add it at this time.`;
+      const { heading, fact } = hoursRefusalText(refused, title);
+      // An UPDATE moves something already on the plan, so the traveller may
+      // know better than the listing (a queue before opening, a confirmed
+      // event): "Keep this time" applies it and records the exception on the
+      // item, so the same visit is not asked about again. An ADD stays
+      // refused: nothing on the plan stands behind a new recommendation, and
+      // accepting it unchanged is the claim this gate exists to stop; the
+      // item form, where the traveller types the time, is the way through.
+      if (p.op === 'update') {
+        confirmDialog(heading,
+          `${fact} If you mean to be there then anyway (${refused.kind === 'beforeOpen' ? 'to queue before it opens' : 'for a later opening you have confirmed'}, say), keep this time: `
+            + 'it is recorded on the item and not asked again for this visit. Or edit the item yourself.',
+          'Keep this time',
+          () => { card.dataset.keepTime = pid; acceptProposal(pid, card, restore); },
+          { icon: '⚠️', tone: 'primary', alt: { label: 'Edit the item', action: () => openItemModal(p.targetId) } });
+        return;
       }
       confirmDialog(
         heading,
-        `${sentence} Pick another option, ask the assistant for a different time or venue, `
+        `${fact} The assistant cannot add it at this time. Pick another option, ask the assistant for a different time or venue, `
           + 'or edit the time and add it yourself.',
         'Edit time & add myself',
         () => {
-          if (p.op === 'update') { openItemModal(p.targetId); return; }
           const f = p.fields;
           // The hand-off opens the form on the SAME thing the card described,
           // in the form's own vocabulary: a prefixed contract title becomes
@@ -13575,63 +14456,58 @@
           // splitMealTitle fallback stays for a title that somehow still
           // carries a prefix (an old cached reply, a hand-pasted one).
           const split = f.type === 'activity' && !f.meal ? splitMealTitle(f.title) : null;
-          openItemModal(null, {
+          const pre = {
             type: f.type, title: (split ? split.title : f.title) || '',
             meal: f.meal || (split ? split.meal : ''),
             location: f.location || '',
             startDate: p.display.startDate || '', startTime: p.display.startTime || '',
             details: f.details || '',
-          });
+          };
+          for (const k of ['title', 'location']) keepWholeText(pre, k, TEXT_KEPT_WHOLE[k]);
+          openItemModal(null, pre);
         });
       return;
     }
     let addedItem = null;
-    if (p.op === 'add') {
-      const added = proposalToItem(p, trip);
-      // A re-pick after "Change choice" REPLACES the earlier pick from this
-      // same set: the prior item is found by the id recorded at accept time
-      // (never by title/date guessing) and removed in the SAME save as the new
-      // add, so undo restores both together and the itinerary never holds two
-      // dinners from one decision. Two safe outs: an item the traveller
-      // deleted is simply gone (nothing to remove), and an item they EDITED
-      // since (fingerprint mismatch) is kept, because destroying their changes
-      // to honour a card would be worse than one extra row.
-      const prior = assistChoice.get(card);
-      let keptEdited = false;
-      if (prior && prior.addedId) {
-        const idx = trip.items.findIndex(x => x.id === prior.addedId);
-        if (idx >= 0) {
-          if (assistItemFingerprint(trip.items[idx]) === prior.fingerprint) trip.items.splice(idx, 1);
-          else keptEdited = true;
+    let keptEdited = false;
+    const done = commitProposalWrite(trip, items => {
+      if (p.op === 'add') {
+        // A re-pick after "Change choice" REPLACES the earlier pick from this
+        // same set: the prior item is found by the id recorded at accept time
+        // (never by title/date guessing) and removed in the SAME save as the
+        // new add, so undo restores both together and the itinerary never
+        // holds two dinners from one decision. Two safe outs: an item the
+        // traveller deleted is simply gone (nothing to remove), and an item
+        // they EDITED since (fingerprint mismatch) is kept, because destroying
+        // their changes to honour a card would be worse than one extra row.
+        const prior = assistChoice.get(card);
+        if (prior && prior.addedId) {
+          const idx = items.findIndex(x => x.id === prior.addedId);
+          if (idx >= 0) {
+            if (assistItemFingerprint(items[idx]) === prior.fingerprint) items.splice(idx, 1);
+            else keptEdited = true;
+          }
         }
       }
-      trip.items.push(added);
-      addedItem = added;
-      if (keptEdited) toast('You edited the earlier pick, so it was kept; the new choice was added alongside it.');
-      // Nothing else to do for the distance chips: the accepted place is now an
-      // ITINERARY item, so proposalOrigin finds it on the next repaint like any
-      // other plan for that hour, on that day, at its own time. This used to be
-      // a separate "last accepted point" the panel carried alongside the trip,
-      // which was one more thing to keep in step with the day, the clock and
-      // the focus - and the reason a pre-add figure could disagree with the
-      // post-add one.
-    } else if (p.op === 'update') {
-      const it = trip.items.find(x => x.id === p.targetId);
-      if (!it) { assistActions.delete(pid); markProposalStale(card); return; }
-      applyProposalUpdate(it, p, trip);
-    } else {
-      const idx = trip.items.findIndex(x => x.id === p.targetId);
-      if (idx < 0) { assistActions.delete(pid); markProposalStale(card); return; }
-      trip.items.splice(idx, 1);
-    }
+      // Nothing else to do for the distance chips: an accepted place is now an
+      // ITINERARY item, so proposalOrigin finds it on the next repaint like
+      // any other plan for that hour, on that day, at its own time.
+      const out = applyProposalTo(items, p, trip);
+      if (!out) return false;
+      if (p.op === 'add') addedItem = out;
+      // "Keep this time": the exception is the traveller's, so it is saved
+      // with the change it was made for, in the same save and the same undo
+      if (keepTime && p.op === 'update') out.hoursOverride = hoursOverrideFor(out);
+      return true;
+    });
+    if (done.aborted) { assistActions.delete(pid); markProposalStale(card); refreshBulkBarOf(card); return; }
+    // Storage refused the write and the trip is back as it was: the card stays
+    // exactly as it is, ready to be pressed again, and says nothing happened.
+    if (done.failed) { putCardBack(); toastError(PROPOSAL_SAVE_FAILED); refreshBulkBarOf(card); return; }
+    if (keptEdited) toast('You edited the earlier pick, so it was kept; the new choice was added alongside it.');
     // the undo history covers the DATA via the save() choke point; the card is
     // not data, so its restore rides along on the same history entry
-    const entry = lastSaved;
-    save();
-    if (undoPast[undoPast.length - 1] === entry) {
-      assistUndo.set(entry, putCardBack);
-      if (assistUndo.size > HISTORY_MAX) assistUndo.delete(assistUndo.keys().next().value);
-    }
+    rememberCardRestore(done.entry, putCardBack);
     render();
     assistActions.delete(pid);
     // an accepted SET remembers its pick so "Change choice" can reopen it;
@@ -13646,9 +14522,359 @@
       });
     }
     markProposalDone(card, p.op, isSet && addedItem ? (p.display.title || '') : '');
+    refreshBulkBarOf(card);
     // the accepted card leaves the route and every remaining chip re-measures
     // from the new anchor, without a reload
     refreshDistances();
+  }
+
+  // ---------- bulk approval: one reply, many proposals ----------
+  // A reply holding two or more proposals a batch may apply gets a sticky bar
+  // at its head: counts, a checkbox per eligible card, Apply selected / Apply
+  // all / Dismiss selected / Dismiss all. A batch asks every card what its own
+  // button asks (proposalVerdict), then planProposalBatch sorts out what may
+  // be written together; what it may not keeps its card, with the reason on
+  // it. The write is commitProposalWrite: one save, one undo step, one render.
+  // Per-reply state lives in a WeakMap on the container, so a cleared thread
+  // or a switched trip drops it with the DOM.
+  const bulkState = new WeakMap();
+  const BULK_OP_WORD = { add: 'Add', update: 'Update', remove: 'Remove' };
+  const bulkBoxOf = el => (el && el.closest ? el.closest('.assist-proposals') : null);
+  const refreshBulkBarOf = card => refreshBulkBar(bulkBoxOf(card));
+  const bulkCards = box => [...box.querySelectorAll(':scope > .assist-proposal')];
+  const isPendingCard = c => !c.classList.contains('done') && !c.classList.contains('stale');
+  const isBulkCard = c => c.dataset.attn === '' && !!c.dataset.proposalId && !c.classList.contains('invalid')
+    && !c.classList.contains('assist-set');
+  const bulkEligible = box => bulkCards(box).filter(c => isPendingCard(c) && isBulkCard(c) && assistActions.has(c.dataset.proposalId));
+  const bulkSelected = box => bulkEligible(box).filter(c => { const b = c.querySelector('.ap-sel-box'); return !!b && b.checked; });
+
+  function bulkCounts(box) {
+    const pending = bulkCards(box).filter(isPendingCard);
+    const single = pending.filter(c => c.dataset.proposalId && !c.classList.contains('invalid'));
+    return {
+      total: pending.length,
+      add: single.filter(c => c.dataset.op === 'add').length,
+      update: single.filter(c => c.dataset.op === 'update').length,
+      remove: single.filter(c => c.dataset.op === 'remove').length,
+      invalid: pending.filter(c => c.classList.contains('invalid')).length,
+      attention: pending.filter(c => !c.classList.contains('invalid') && !isBulkCard(c)).length,
+      eligible: bulkEligible(box).length,
+      selected: bulkSelected(box).length,
+    };
+  }
+  function bulkCountsText(n) {
+    const parts = [];
+    if (n.add) parts.push(`${n.add} to add`);
+    if (n.update) parts.push(`${n.update} to update`);
+    if (n.remove) parts.push(`${n.remove} to remove`);
+    const head = `${plural(n.total, 'suggestion')}${parts.length ? ': ' + parts.join(', ') : ''}`;
+    const tail = [];
+    if (n.invalid) tail.push(`${n.invalid} cannot apply`);
+    if (n.attention) tail.push(`${n.attention} need${n.attention === 1 ? 's' : ''} your review`);
+    tail.push(`${n.selected} selected`);
+    return [head, ...tail].join(' · ');
+  }
+
+  // Mounted once, after a reply's cards are on the page. Two or more cards a
+  // batch could apply is the threshold: below it there is nothing to batch.
+  function mountBulkBar(box) {
+    if (!box || bulkState.has(box)) return;
+    if (bulkEligible(box).length < 2) return;
+    // lastBatch: the save the latest batch made (its Undo is live only while
+    // that save is still the latest); held: what the latest press left as cards
+    const st = { busy: false, lastBatch: null, held: [], details: false };
+    bulkState.set(box, st);
+    box.classList.add('ap-bulk-host');
+    for (const c of bulkCards(box)) {
+      if (!c.dataset.proposalId || c.classList.contains('invalid')) continue;
+      if (isBulkCard(c)) {
+        const op = c.querySelector('.ap-op');
+        if (op && !c.querySelector('.ap-sel')) {
+          op.insertAdjacentHTML('afterbegin', `<label class="ap-sel"><input type="checkbox" class="ap-sel-box" aria-label="${esc('Select: ' + (c.dataset.label || 'this suggestion'))}"></label>`);
+        }
+      } else if (c.dataset.attn && !c.querySelector('.ap-bulk-note')) {
+        bulkNote(c, `Not included in Apply all: ${c.dataset.attn}.`);
+      }
+    }
+    const bar = document.createElement('div');
+    bar.className = 'ap-bulk';
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', 'Apply or dismiss several suggestions');
+    bar.innerHTML = `
+      <div class="apb-head">
+        <label class="apb-all"><input type="checkbox" class="apb-all-box"> <span>Select all</span></label>
+        <span class="apb-counts"></span>
+      </div>
+      <div class="apb-actions">
+        <button type="button" class="btn primary" data-bulk="apply-all"></button>
+        <button type="button" class="btn" data-bulk="apply-selected"></button>
+        <button type="button" class="btn apb-dismiss" data-bulk="dismiss-selected">Dismiss selected</button>
+        <button type="button" class="btn apb-dismiss" data-bulk="dismiss-all">Dismiss all</button>
+      </div>
+      <p class="apb-status" role="status" aria-live="polite"></p>`;
+    const summary = document.createElement('div');
+    summary.className = 'apb-summary';
+    summary.hidden = true;
+    box.prepend(summary);
+    box.prepend(bar);
+    bar.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-bulk]');
+      if (!btn || btn.disabled) return;
+      const act = btn.dataset.bulk;
+      if (act === 'apply-all') bulkApplyAsk(box, bulkEligible(box));
+      else if (act === 'apply-selected') bulkApplyAsk(box, bulkSelected(box));
+      else if (act === 'dismiss-selected') bulkDismiss(box, bulkSelected(box));
+      else if (act === 'dismiss-all') bulkDismissAllAsk(box);
+    });
+    summary.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-bulk]');
+      if (!btn) return;
+      if (btn.dataset.bulk === 'details') { st.details = !st.details; refreshBulkBar(box); }
+      else if (btn.dataset.bulk === 'undo') {
+        // the same guard every Undo toast has: only while this batch is
+        // still the latest save, never whatever was saved after it
+        if (st.lastBatch && lastSaved === st.lastBatch.snapshot) undo();
+        else toast('Something else was saved after this batch. Use Undo in the toolbar to step back.');
+      }
+    });
+    box.addEventListener('change', e => {
+      if (e.target.classList.contains('apb-all-box')) {
+        for (const c of bulkEligible(box)) { const b = c.querySelector('.ap-sel-box'); if (b) b.checked = e.target.checked; }
+        refreshBulkBar(box);
+      } else if (e.target.classList.contains('ap-sel-box')) refreshBulkBar(box);
+    });
+    refreshBulkBar(box);
+  }
+
+  function bulkNote(card, text) {
+    let n = card.querySelector('.ap-bulk-note');
+    if (!n) {
+      n = document.createElement('div');
+      n.className = 'ap-bulk-note';
+      const actions = card.querySelector('.ap-actions');
+      if (actions) actions.before(n); else card.appendChild(n);
+    }
+    n.textContent = text;
+  }
+
+  function refreshBulkBar(box) {
+    const st = box && bulkState.get(box);
+    if (!st || !box.isConnected) return;
+    const bar = box.querySelector(':scope > .ap-bulk');
+    const summary = box.querySelector(':scope > .apb-summary');
+    const n = bulkCounts(box);
+    bar.hidden = n.total === 0;
+    bar.querySelector('.apb-counts').textContent = bulkCountsText(n);
+    const all = bar.querySelector('.apb-all-box');
+    all.checked = n.eligible > 0 && n.selected === n.eligible;
+    all.indeterminate = n.selected > 0 && n.selected < n.eligible;
+    all.disabled = st.busy || n.eligible === 0;
+    const btn = sel => bar.querySelector(`[data-bulk="${sel}"]`);
+    btn('apply-all').textContent = `Apply all (${n.eligible})`;
+    btn('apply-selected').textContent = `Apply selected (${n.selected})`;
+    btn('apply-all').disabled = st.busy || n.eligible === 0;
+    btn('apply-selected').disabled = st.busy || n.selected === 0;
+    btn('dismiss-selected').disabled = st.busy || n.selected === 0;
+    btn('dismiss-all').disabled = st.busy || n.total === 0;
+    for (const b of box.querySelectorAll('.ap-sel-box')) b.disabled = st.busy;
+    // The compact line for everything this reply has finished with: applied
+    // cards (from the batch or one by one) and ones that could not be applied.
+    // The cards themselves are hidden by CSS while the bar is mounted.
+    const cards = bulkCards(box);
+    const done = cards.filter(c => c.classList.contains('done') && !c.classList.contains('assist-set'));
+    const stale = cards.filter(c => c.classList.contains('stale'));
+    const held = st.held.filter(h => h.card.isConnected && isPendingCard(h.card));
+    summary.hidden = !done.length && !stale.length && !held.length;
+    if (summary.hidden) { summary.innerHTML = ''; return; }
+    const head = [];
+    if (done.length) head.push(`✓ ${plural(done.length, 'change')} applied`);
+    if (stale.length) head.push(`${stale.length} could not be applied`);
+    if (held.length) head.push(`${held.length} left for your review`);
+    const canUndo = !!(st.lastBatch && lastSaved === st.lastBatch.snapshot);
+    const rows = [
+      ...done.map(c => `<li>${esc(c.dataset.label || 'Change')}</li>`),
+      ...stale.map(c => `<li class="apb-skip">${esc(c.dataset.label || 'Change')}: not applied, ${esc(c.dataset.skipReason || 'its item changed or is gone')}.</li>`),
+      ...held.map(h => `<li class="apb-held">${esc(h.card.dataset.label || 'Change')}: left as a card, ${esc(h.reason)}.</li>`),
+    ];
+    summary.innerHTML = `
+      <div class="apb-line">
+        <span class="apb-done">${esc(head.join(' · '))}</span>
+        <button type="button" class="btn apb-link" data-bulk="details" aria-expanded="${st.details}">${st.details ? 'Hide details' : 'View details'}</button>
+        ${canUndo ? '<button type="button" class="btn apb-link" data-bulk="undo">Undo</button>' : ''}
+      </div>
+      ${st.details ? `<ul class="apb-list">${rows.join('')}</ul>` : ''}`;
+  }
+  // after an undo has put cards back, every reply's line recounts
+  function refreshAllBulkBars() {
+    for (const box of document.querySelectorAll('.assist-proposals.ap-bulk-host')) refreshBulkBar(box);
+  }
+
+  // Asks each card what its own button would, without asking the traveller
+  // anything: a card that would need a dialog (Add anyway, a held-back clash,
+  // verified-closed hours) is left for its own card.
+  function bulkSort(cards) {
+    const trip = db.trips.find(t => t.id === (cards[0] && cards[0].dataset.tripId)) || null;
+    const out = { trip, apply: [], stale: [], held: [] };
+    if (!trip) return out;
+    const entries = [];
+    const byId = new Map();
+    for (const card of cards) {
+      const pid = card.dataset.proposalId;
+      if (card.dataset.tripId !== trip.id) { out.held.push({ card, reason: 'it was made for another trip' }); continue; }
+      const v = proposalVerdict(pid, card);
+      if (v.kind === 'gone') continue;
+      if (v.kind === 'stale') { out.stale.push({ card, reason: 'its item changed or is gone' }); continue; }
+      if (v.kind === 'duplicate') { out.held.push({ card, reason: 'it is already on your plan at this time' }); continue; }
+      if (v.kind === 'held') { out.held.push({ card, reason: `it ${v.p.held.join(' and ')}` }); continue; }
+      if (v.kind === 'closed') { out.held.push({ card, reason: hoursRefusalText(v.refused, '').brief }); continue; }
+      // an update that would leave its item exactly as it is writes nothing,
+      // so it is not counted as an applied change
+      if (v.p.op === 'update') {
+        const target = trip.items.find(x => x.id === v.p.targetId);
+        const after = { ...target };
+        applyProposalUpdate(after, v.p, trip);
+        if (!itemFieldChanges(target, after).length) { out.held.push({ card, reason: 'it changes nothing on the item' }); continue; }
+      }
+      byId.set(pid, card);
+      entries.push({ id: pid, action: assistActions.get(pid), base: card.dataset.base || '' });
+    }
+    const plan = planProposalBatch(entries, trip);
+    for (const s of plan.stale) out.stale.push({ card: byId.get(s.id), reason: s.reason });
+    for (const s of [...plan.conflicts, ...plan.attention]) out.held.push({ card: byId.get(s.id), reason: s.reason });
+    for (const a of plan.apply) out.apply.push({ card: byId.get(a.id), proposal: a.proposal });
+    return out;
+  }
+
+  function bulkApplyAsk(box, cards) {
+    if (sharedMode) { toast('This is a shared copy. Import it as your trip to add to it.'); return; }
+    const st = bulkState.get(box);
+    if (!st || st.busy || !cards.length) return;
+    const sorted = bulkSort(cards);
+    if (!sorted.trip) { toastError(TRIP_GONE); return; }
+    const n = { add: 0, update: 0, remove: 0 };
+    for (const a of sorted.apply) n[a.proposal.op]++;
+    if (!sorted.apply.length) {
+      const why = sorted.held.length ? `${plural(sorted.held.length, 'suggestion')} need${sorted.held.length === 1 ? 's' : ''} your review` : 'they no longer match the trip';
+      setBulkStatus(box, `Nothing to apply: ${why}.`);
+      bulkRun(box, cards, true);
+      return;
+    }
+    const what = [n.add ? `${n.add} to add` : '', n.update ? `${n.update} to update` : '', n.remove ? `${n.remove} to remove` : ''].filter(Boolean).join(', ');
+    const lines = [`${plural(sorted.apply.length, 'change')} to "${sorted.trip.name || 'this trip'}": ${what}.`];
+    if (n.remove) {
+      const names = sorted.apply.filter(a => a.proposal.op === 'remove').map(a => `"${a.proposal.display.title || '(no title)'}"`);
+      lines.push(`This removes ${names.length > 6 ? names.slice(0, 6).join(', ') + ` and ${names.length - 6} more` : names.join(', ')}.`);
+    }
+    if (sorted.held.length) lines.push(`${plural(sorted.held.length, 'suggestion')} need${sorted.held.length === 1 ? 's' : ''} your review and ${sorted.held.length === 1 ? 'stays' : 'stay'} as ${sorted.held.length === 1 ? 'a card' : 'cards'}.`);
+    if (sorted.stale.length) lines.push(`${sorted.stale.length} no longer ${sorted.stale.length === 1 ? 'matches' : 'match'} the trip and will be skipped.`);
+    lines.push('One Undo takes the whole batch back.');
+    confirmDialog(`Apply ${plural(sorted.apply.length, 'change')}?`, lines.join(' '),
+      `Apply ${plural(sorted.apply.length, 'change')}`, () => bulkRun(box, cards),
+      n.remove ? { icon: '🗑' } : { icon: '✓', tone: 'primary' });
+  }
+
+  function setBulkStatus(box, text) {
+    const s = box.querySelector(':scope > .ap-bulk .apb-status');
+    if (s) s.textContent = text;
+  }
+
+  // The press itself. The bar is disabled from here until the batch has
+  // finished, and the write runs a tick later so "Applying..." paints first; a
+  // second press, or a second confirm, finds `busy` and does nothing. Every
+  // card is asked again at this moment, never trusted from the dialog.
+  function bulkRun(box, cards, markOnly) {
+    const st = bulkState.get(box);
+    if (!st || st.busy) return;
+    st.busy = true;
+    if (!markOnly) setBulkStatus(box, `Applying ${plural(cards.length, 'change')}...`);
+    refreshBulkBar(box);
+    setTimeout(() => {
+      try { bulkCommit(box, cards, markOnly); }
+      finally { st.busy = false; refreshBulkBar(box); refreshDistances(); }
+    }, 0);
+  }
+
+  function bulkCommit(box, cards, markOnly) {
+    const st = bulkState.get(box);
+    const live = cards.filter(c => c.isConnected && isPendingCard(c) && assistActions.has(c.dataset.proposalId));
+    if (!live.length) { if (!markOnly) setBulkStatus(box, 'Nothing left to apply.'); return; }
+    const sorted = bulkSort(live);
+    if (!sorted.trip) {
+      for (const c of live) { assistActions.delete(c.dataset.proposalId); c.dataset.skipReason = 'the trip is no longer here'; markProposalStale(c); }
+      toastError(TRIP_GONE);
+      setBulkStatus(box, 'Nothing was applied: the trip is no longer here.');
+      return;
+    }
+    const markHeld = () => {
+      for (const h of sorted.held) bulkNote(h.card, `Not applied in the batch: ${h.reason}.`);
+      for (const s of sorted.stale) {
+        assistActions.delete(s.card.dataset.proposalId);
+        s.card.dataset.skipReason = s.reason;
+        markProposalStale(s.card);
+      }
+    };
+    if (markOnly || !sorted.apply.length) {
+      markHeld();
+      st.held = sorted.held;
+      if (!markOnly) setBulkStatus(box, `Nothing was applied: ${sorted.held.length} need your review, ${sorted.stale.length} no longer match the trip.`);
+      return;
+    }
+    const restores = sorted.apply.map(a => assistCardSnapshot(a.card));
+    const done = commitProposalWrite(sorted.trip, items => {
+      for (const a of sorted.apply) if (!applyProposalTo(items, a.proposal, sorted.trip)) return false;
+      return true;
+    });
+    if (done.aborted || done.failed) {
+      // Nothing was written and nothing in memory changed: every card stays
+      // exactly as it was, so the traveller can try again once there is room.
+      const msg = done.failed
+        ? `Could not save (this device's storage is full), so none of the ${plural(sorted.apply.length, 'change')} was applied.`
+        : 'The trip changed while applying, so nothing was applied. Try again.';
+      toastError(msg);
+      setBulkStatus(box, msg);
+      return;
+    }
+    // One history entry, so one Undo restores the whole batch AND puts every
+    // card it consumed back.
+    rememberCardRestore(done.entry, () => { for (const r of restores) r(); });
+    render();
+    for (const a of sorted.apply) {
+      assistActions.delete(a.card.dataset.proposalId);
+      markProposalDone(a.card, a.proposal.op);
+    }
+    markHeld();
+    for (const b of box.querySelectorAll('.ap-sel-box')) b.checked = false;
+    st.lastBatch = { snapshot: lastSaved };
+    st.held = sorted.held;
+    const parts = [`Applied ${plural(sorted.apply.length, 'change')}`];
+    if (sorted.stale.length) parts.push(`skipped ${sorted.stale.length} that no longer ${sorted.stale.length === 1 ? 'matches' : 'match'} the trip`);
+    if (sorted.held.length) parts.push(`left ${sorted.held.length} for your review`);
+    const msg = parts.join(', ');
+    setBulkStatus(box, msg + '.');
+    const snapshot = lastSaved;
+    toast(msg, () => { if (lastSaved === snapshot) undo(); });
+  }
+
+  // Dismissing writes nothing to the trip, so it needs no undo; it is the
+  // suggestions that go. Dismiss all asks first because a long reply is
+  // usually a paid answer, and "all" is one press away from "selected".
+  function bulkDismiss(box, cards) {
+    const st = bulkState.get(box);
+    if (!st || st.busy || !cards.length) return;
+    for (const c of cards) {
+      for (const pid of [c.dataset.proposalId, ...setPids(c)].filter(Boolean)) assistActions.delete(pid);
+      c.remove();
+    }
+    setBulkStatus(box, `Dismissed ${plural(cards.length, 'suggestion')}.`);
+    refreshBulkBar(box);
+    refreshDistances();
+  }
+  function bulkDismissAllAsk(box) {
+    const pending = bulkCards(box).filter(isPendingCard);
+    if (!pending.length) return;
+    confirmDialog(`Dismiss ${plural(pending.length, 'suggestion')}?`,
+      'They disappear from this reply. Nothing in your trip changes.',
+      'Dismiss all', () => bulkDismiss(box, bulkCards(box).filter(isPendingCard)), { icon: '✕', tone: 'primary' });
   }
 
   // ---------- "Up next" chip ----------
@@ -13998,7 +15224,7 @@
     // owns them now that layers close one at a time: dismissing a confirm must
     // not wipe the editing state of the item modal still open underneath it.
     if (o.id === 'itemOverlay') { revokeDocUrls(); ui.editingId = null; }
-    if (o.id === 'confirmOverlay') ui.confirmAction = null;
+    if (o.id === 'confirmOverlay') { ui.confirmAction = null; ui.confirmAlt = null; }
     // the day-route map is rebuilt per open; a kept instance would come back
     // sized to a closed box
     if (o.id === 'dayRouteOverlay' && dayRouteMapInstance) { dayRouteMapInstance.remove(); dayRouteMapInstance = null; }
@@ -14051,6 +15277,14 @@
   // Genuine failures (a bad import, a share link that will not open) route here
   // so they read as errors, not the neutral confirmations Undo toasts use.
   function toastError(msg) { toast(msg, null, { error: true }); }
+  // A display preference applies at once; a full storage only costs keeping it.
+  function storePref(key, value, msg) {
+    try { localStorage.setItem(key, value); } catch {
+      toastError(`${msg} for this visit. It could not be saved on this device (storage is full).`);
+      return;
+    }
+    toast(msg);
+  }
 
   // ---------- events ----------
   // The phone overflow menu (see index.html .tb-more-wrap): every row proxies
@@ -14154,7 +15388,16 @@
   // Proposal cards are rendered in two places now - the assistant panel and
   // the booking-import dialog - so the accept/reject delegation is a named
   // handler bound to both rather than an inline one bound to the panel.
+  // Every card action can change what a reply's bulk bar counts, so the bar
+  // recounts after each (the container is read first: a dismissed card is
+  // gone from the page by the time the action returns).
   function onProposalClick(e) {
+    const btn = e.target.closest('button[data-act]');
+    const box = btn && bulkBoxOf(btn);
+    proposalAct(e);
+    if (box) refreshBulkBar(box);
+  }
+  function proposalAct(e) {
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
     const card = btn.closest('.assist-proposal');
@@ -14272,9 +15515,11 @@
     else if (act === 'ask-day') openAssist(date);
     else if (act === 'add-day') openItemModal(null, date);
     else if (act === 'share-day') shareDay(date);
+    else if (act === 'day-places') loadDayRatings(date);
     else if (act === 'duplicate-day') openDupDayModal(date);
     else if (act === 'clear-day') clearDay(date);
     else if (act === 'edit') openItemModal(btn.dataset.id);
+    else if (act === 'plan-toggle') togglePlan(btn.dataset.id);
     else if (act === 'delete') deleteItem(btn.dataset.id);
   });
   $('#passportSel').addEventListener('change', () => {
@@ -14390,10 +15635,26 @@
       window.scrollTo({ top: Math.max(0, y), behavior: 'auto' });
     });
   }
+  // the toolbar's live height feeds the phone scroll-padding-top (styles.css)
+  // that keeps keyboard focus out from under it while it sticks
+  const toolbarEl = $('.toolbar');
+  new ResizeObserver(() => document.documentElement.style.setProperty('--tp-toolbar-h', toolbarEl.offsetHeight + 'px'))
+    .observe(toolbarEl);
   $('#viewTimeline').addEventListener('click', () => setView('timeline'));
   $('#viewDays').addEventListener('click', () => setView('days'));
   $('#viewMap').addEventListener('click', () => setView('map'));
-  $('#ratingsLoadAll').addEventListener('click', loadAllRowRatings);
+  // ARIA tabs pattern: Left/Right (wrapping), Home and End select a view
+  $('.view-switch').addEventListener('keydown', e => {
+    const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]:not(:disabled)')];
+    const at = tabs.indexOf(document.activeElement);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (at < 0 || to === undefined) return;
+    e.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    next.click();
+    next.focus();
+  });
+  $('#ratingsLoadAll').addEventListener('click', () => loadAllRowRatings());
   $('#selectBtn').addEventListener('click', () => {
     if (selMode) exitSelectMode();
     else { selMode = true; selIds.clear(); ui.view = 'timeline'; }
@@ -14535,7 +15796,9 @@
   // could answer it - the toolbar's Add opens on the trip's first day, so
   // anyone adding to a later one hit exactly that.
   $('#inStart').addEventListener('change', syncDerivedCity);
+  $('#inStart').addEventListener('change', () => renderLegStayOptions($('#inFromStay').value, $('#inToStay').value));
   $('#inStatus').addEventListener('change', syncBookByRow);
+  $('#inPlan').addEventListener('change', syncPlanRow);
   $('#inCostCurrency').addEventListener('change', syncCostPrefix);
   // clearing the cost takes the split control with it, and a cost appearing
   // brings it back: there is nothing to divide unevenly without an amount
@@ -14614,29 +15877,26 @@
     else if (act === 'import') $('#importFile').click();
     else if (act === 'timefmt') {
       use24h = !use24h;
-      localStorage.setItem(TIMEFMT_KEY, use24h ? '24' : '12');
       syncTimefmtLabel();
       render();
-      toast(use24h ? 'Times now shown as 24-hour' : 'Times now shown as 12-hour');
+      storePref(TIMEFMT_KEY, use24h ? '24' : '12', use24h ? 'Times now shown as 24-hour' : 'Times now shown as 12-hour');
     }
     else if (act === 'tempunit') {
       useF = !useF;
-      localStorage.setItem(TEMPUNIT_KEY, useF ? 'f' : 'c');
       setTempUnit(useF ? 'f' : 'c');
       syncTempunitLabel();
       render();
-      toast(useF ? 'Temperatures now shown in Fahrenheit' : 'Temperatures now shown in Celsius');
+      storePref(TEMPUNIT_KEY, useF ? 'f' : 'c', useF ? 'Temperatures now shown in Fahrenheit' : 'Temperatures now shown in Celsius');
     }
     else if (act === 'distunit') {
       useKm = !useKm;
-      localStorage.setItem(DISTUNIT_KEY, useKm ? 'km' : 'mi');
       setDistanceUnit(useKm ? 'km' : 'mi');
       syncDistunitLabel();
       render();
       // the assistant's chips live outside render()'s views, so they repaint
       // through the shared pass like every other distance surface
       refreshDistances();
-      toast(useKm ? 'Distances now shown in kilometers' : 'Distances now shown in miles');
+      storePref(DISTUNIT_KEY, useKm ? 'km' : 'mi', useKm ? 'Distances now shown in kilometers' : 'Distances now shown in miles');
     }
     else if (act === 'delete-trip') {
       const t = activeTrip();
@@ -14688,16 +15948,34 @@
     closeAllOverlays();
     if (fn) fn();
   });
+  $('#confirmAlt').addEventListener('click', () => {
+    const fn = ui.confirmAlt;
+    closeAllOverlays();
+    if (fn) fn();
+  });
 
-  ['searchBox', 'filterType', 'filterStatus'].forEach(id => {
-    $('#' + id).addEventListener('input', () => {
-      ui.search = $('#searchBox').value.trim();
-      ui.filterType = $('#filterType').value;
-      ui.filterStatus = $('#filterStatus').value;
-      // select mode survives a filter change; syncSelectUi prunes the selection
-      // to the rows the next render actually draws
-      render();
-    });
+  let searchTimer = null;
+  function applyToolbarFilters() {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    ui.search = $('#searchBox').value.trim();
+    ui.filterType = $('#filterType').value;
+    ui.filterStatus = $('#filterStatus').value;
+    // select mode survives a filter change; syncSelectUi prunes the selection
+    // to the rows the next render actually draws
+    render();
+  }
+  ['filterType', 'filterStatus'].forEach(id => $('#' + id).addEventListener('input', applyToolbarFilters));
+  // Typing waits for a pause: one render of a long trip's Days view costs up
+  // to ~150 ms, so drawing it on every key made typing lag. Enter and an
+  // emptied box apply at once.
+  $('#searchBox').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    if (!$('#searchBox').value.trim()) applyToolbarFilters();
+    else searchTimer = setTimeout(applyToolbarFilters, 150);
+  });
+  $('#searchBox').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && searchTimer) applyToolbarFilters();
   });
   $('#clearFiltersBtn').addEventListener('click', clearFilters);
   // delegated: the traveller select is rebuilt whenever the roster changes, so
@@ -14715,7 +15993,7 @@
     // panel is on screen in all three views, and the flashed row only exists on
     // the timeline, so the view has to come along or "show" flashes a row inside
     // a hidden board and burns ui.flashId doing it
-    if (a) { ui.view = 'timeline'; ui.flashId = a.dataset.jump; render(); return; }
+    if (a) { ui.view = 'timeline'; ui.flashId = a.dataset.jump; ui.flashFocus = true; render(); return; }
     // the gap pair: light up the uncovered nights, or open the Add-item form
     // already filled in for them. Both read the gap off the issue list this
     // panel was drawn from, so neither can name a range the warning does not.
@@ -14783,9 +16061,12 @@
     const act = btn.dataset.act;
     if (act === 'ask-day') openAssist(btn.dataset.date || it.startDate);
     else if (act === 'edit') openItemModal(id);
+    else if (act === 'plan-toggle') togglePlan(id);
     else if (act === 'shift-item') openShiftModal(id);
     else if (act === 'duplicate') {
       const copy = { ...it, id: uid(), createdAt: new Date().toISOString(), title: (it.title + ' (copy)').slice(0, 120) };
+      // a copy of the chosen alternative is another option, not a second choice
+      if (planStateOf(copy) === 'alternative') delete copy.planActive;
       trip.items.push(copy);
       // the copy carried the source's manual `order` into its tie group as a
       // duplicate number; renumbering keeps every group gap-free, exactly as
@@ -14913,11 +16194,16 @@
       // editing a different trip is not something to interrupt anyone about.
       const beforeId = openTripId;
       const findTrip = (id) => (db && Array.isArray(db.trips) ? db.trips.find(t => t.id === id) : null) || null;
-      const beforeTrip = beforeId ? JSON.stringify(findTrip(beforeId)) : null;
+      const beforeTrip = beforeId ? canonicalKey(findTrip(beforeId)) : null;
+      const beforeAll = canonicalKey(db);
 
       db = loadDb();
       repairDb();
       ensureTrip();
+      // A delivery whose content equals what this page holds (the same data in
+      // another key order) changes nothing: keep the selection and the undo
+      // history, which only a real change from elsewhere makes unsafe.
+      if (canonicalKey(db) === beforeAll) return;
       // the selection was made from rows this page no longer holds
       exitSelectMode();
       // a remote merge invalidates local history: undoing another
@@ -14935,9 +16221,10 @@
       //
       // Structural merge is the real fix and it is a much larger job. Making
       // the event VISIBLE is the honest thing to do meanwhile, and it is four
-      // lines. Compared on bytes, so a byte-identical echo says nothing, and
-      // only for the trip actually on screen.
-      const afterTrip = beforeId ? JSON.stringify(findTrip(beforeId)) : null;
+      // lines. Compared on content in canonical key order, so an echo that
+      // differs only in key order says nothing, and only for the trip
+      // actually on screen.
+      const afterTrip = beforeId ? canonicalKey(findTrip(beforeId)) : null;
       // The one delivery that DOES change the trip on screen: the trip open here
       // is gone, and ensureTrip above has already moved to another one.
       if (beforeTrip !== null && beforeTrip !== 'null' && afterTrip === 'null') {
@@ -15007,7 +16294,13 @@
       return;
     }
     if (key !== LS_KEY) return;
-    if (localStorage.getItem(LS_KEY) === lastSaved) return; // same bytes, nothing to reconcile
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw === lastSaved) return; // same bytes, nothing to reconcile
+    // same content in another key order (a copy of the app from before the
+    // canonical order): reloading would only throw this tab's Undo away
+    try { if (JSON.stringify(canonicalTripFile(JSON.parse(raw))) === lastSaved) return; } catch { /* unreadable: reconcile below */ }
+    const beforeId = openTripId;
+    const hadOpen = !!beforeId && db.trips.some(t => t.id === beforeId);
     db = loadDb();
     repairDb(true);
     ensureTrip(false);
@@ -15016,6 +16309,8 @@
     undoFuture.length = 0;
     markSaved();
     render();
+    // ensureTrip has already moved off it; say so, as the cross-device path does
+    if (hadOpen && !db.trips.some(t => t.id === beforeId)) toast('The trip you had open was deleted in another tab');
   }
   const TAB_SYNC_KEYS = [LS_KEY, TIMEFMT_KEY, TEMPUNIT_KEY, DISTUNIT_KEY];
   if (window.ShevatoTabSync) {

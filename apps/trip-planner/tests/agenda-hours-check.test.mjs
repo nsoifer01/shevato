@@ -5,7 +5,7 @@
 // listed hours, with the same minimum-visit window the assistant's cards use.
 //
 // The oracle is written from the hours the fake server returns (Thursday
-// 2027-01-14): a 09:00-17:00 temple is open at 10:00 and shut at 18:00; a
+// 2027-10-21): a 09:00-17:00 temple is open at 10:00 and shut at 18:00; a
 // 17:00-22:00 restaurant leaves 30 minutes at 21:30, under the 60-minute
 // dinner window (RECOMMEND_HOURS_WINDOWS.dinner), so it closes too soon.
 import { test } from 'node:test';
@@ -40,16 +40,16 @@ function server(log) {
 }
 
 const AGENDA = JSON.stringify([
-  { type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-01-14', startTime: '10:00', endTime: '11:00', mapsQuery: 'Kinkaku-ji Kyoto' },
-  { type: 'activity', title: 'Kyoto National Museum', location: 'Kyoto', startDate: '2027-01-14', startTime: '18:00', endTime: '19:00', mapsQuery: 'Kyoto National Museum Kyoto' },
-  { type: 'activity', title: 'Gion Kappa', meal: 'dinner', location: 'Kyoto', startDate: '2027-01-14', startTime: '21:30', endTime: '22:30', mapsQuery: 'Gion Kappa Kyoto' },
+  { type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-10-21', startTime: '10:00', endTime: '11:00', mapsQuery: 'Kinkaku-ji Kyoto' },
+  { type: 'activity', title: 'Kyoto National Museum', location: 'Kyoto', startDate: '2027-10-21', startTime: '18:00', endTime: '19:00', mapsQuery: 'Kyoto National Museum Kyoto' },
+  { type: 'activity', title: 'Gion Kappa', meal: 'dinner', location: 'Kyoto', startDate: '2027-10-21', startTime: '21:30', endTime: '22:30', mapsQuery: 'Gion Kappa Kyoto' },
 ]);
 
 function boot(log) {
   const storage = makeStorage({
     [LS_KEY]: { version: 1, activeTripId: 'T', trips: [{ id: 'T', name: 'Kyoto', currency: 'USD', items: [
       // a stay with a saved position, so the boot anchor has nothing to ask
-      { id: 's', type: 'stay', title: 'Garden Hotel Kyoto', location: 'Kyoto', startDate: '2027-01-10', endDate: '2027-01-16', status: 'booked',
+      { id: 's', type: 'stay', title: 'Tsuki Hotel Kyoto', location: 'Kyoto', startDate: '2027-10-17', endDate: '2027-10-23', status: 'booked',
         place: { id: 'pid-cross', lat: 35.0037, lon: 135.7693, city: 'Kyoto', at: Date.now() } },
     ] }] },
     'trip-planner:assist:tier': 'copy',
@@ -92,8 +92,8 @@ test('one confirmed press looks the places up WITHOUT ratings and the summary ju
   const sent = log.slice(before).flatMap(b => b.queries || []);
   assert.equal(sent.length, 3, JSON.stringify(sent));
   assert.ok(sent.every(q => q.ratings !== true), 'no rating is requested');
-  assert.match(html, /&quot;Kyoto National Museum&quot; on Jan 14, 2027 at 6:00 PM: closed/);
-  assert.match(html, /&quot;Gion Kappa&quot; on Jan 14, 2027 at 9:30 PM: closes too soon/);
+  assert.match(html, /&quot;Kyoto National Museum&quot; on Oct 21, 2027 at 6:00 PM: closed/);
+  assert.match(html, /&quot;Gion Kappa&quot; on Oct 21, 2027 at 9:30 PM: closes too soon/);
   assert.match(html, /Open at the planned time by Google('|&#39;)s listed hours: 1 place\./);
   assert.match(html, /holiday or seasonal closure on a later date is not known/);
   assert.doesNotMatch(html, /Check opening hours on Google/, 'nothing left to look up');
@@ -157,7 +157,7 @@ test('a place Google found no confident match for says so, never "not looked up 
   const app = boot(log);
   const html0 = await pasteAgenda(app, JSON.stringify([
     ...JSON.parse(AGENDA),
-    { type: 'activity', title: 'Nowhere Cafe', location: 'Kyoto', startDate: '2027-01-14', startTime: '12:00', mapsQuery: 'Nowhere Cafe Kyoto' },
+    { type: 'activity', title: 'Nowhere Cafe', location: 'Kyoto', startDate: '2027-10-21', startTime: '12:00', mapsQuery: 'Nowhere Cafe Kyoto' },
   ]));
   assert.match(html0, /Check opening hours on Google \(4 places\)/);
   await pressAndConfirm(app);

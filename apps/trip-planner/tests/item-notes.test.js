@@ -25,7 +25,7 @@ test('the gym note keeps its sections, fields and lists', () => {
   const blocks = L.parseNote(GYM);
   const headings = blocks.filter(b => b.type === 'heading').map(b => textOf(b.inline));
   assert.deepEqual(headings.map(h => h.split(' (')[0]), [
-    'The Heights by Grand Bay',
+    'THE HARBOUR BY BAYCREST',
     "#1 GOLD'S GYM HAMAMATSUCHO TOKYO",
     "#2 GOLD'S GYM SOUTH TOKYO",
     '#3 THE JEXER TAKANAWA',
