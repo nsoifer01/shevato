@@ -29,15 +29,18 @@
 //   DM-08  an unbreakable title does not scroll the page
 //   PP-01  a failed place lookup is not re-asked by every consumer
 //   PP-02  a failed weather lookup is not re-asked on every render
-//   PP-04  a cancelled row costs no billed venue lookup
+//   PP-02b (2026-12-09) nor is a failed near-term forecast
+//   PP-04 a cancelled row costs no billed venue lookup
 //   AS-06  an imported date outside the app's own range is cleared, not kept
 //   DM-10  two items can never share an id
+//   DOC-OPEN  (2026-12-09) an attached document opens in a new tab
 import {
   APP, recorder, freshIds, iso, item, trip, dbOf,
   openApp, openTab, readDb, activeTripOf, openTripIdOf, tpErrors, closePage, evaluate, evalAsync, waitForExpr, standardTrip, pressKey,
   clickSel, setValue, switchView, menuAct, addItemViaUi, escape, ctrlKey,
   toastText, overlayOpenId, sleep, buildShareHash, gotoHard, loadAllRatings,
 } from './helpers.mjs';
+import { clickAt } from '../../../tests/browser/cdp.mjs';
 
 export async function run({ base, cdpPort }) {
   const R = [];
@@ -461,6 +464,36 @@ export async function run({ base, cdpPort }) {
     await t('tp-audit CR-02: a trip with nothing attached keeps the plain wording',
       !/Attached documents/i.test(await evaluate(s, `document.getElementById('confirmText').textContent`)),
       await evaluate(s, `document.getElementById('confirmText').textContent`), s);
+    await escape(s);
+  });
+
+  /* ===== DOC-OPEN: an attached document opens in a new tab (2026-12-09) == */
+  // The tile was a 72px thumbnail and nothing else: a PDF could never be read.
+  freshIds();
+  const openTrip = trip({ name: 'Papers', items: [item({ id: 'doc-open-item', title: 'Museum', startDate: iso(30), startTime: '10:00' })] });
+  await withPage('tp-audit DOC-OPEN', { db: dbOf([openTrip]) }, async (s) => {
+    await evalAsync(s, `(async () => {
+      const db = await new Promise((res, rej) => { const rq = indexedDB.open('trip-planner-docs', 1);
+        rq.onupgradeneeded = () => { const st = rq.result.createObjectStore('docs', { keyPath: 'id', autoIncrement: true }); st.createIndex('byItem', 'itemId'); };
+        rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+      await new Promise((res, rej) => { const rq = db.transaction('docs', 'readwrite').objectStore('docs')
+        .add({ itemId: 'doc-open-item', name: 'ticket.pdf', type: 'application/pdf', size: 4, blob: new Blob(['pdf!'], { type: 'application/pdf' }) });
+        rq.onsuccess = () => res(1); rq.onerror = () => rej(rq.error); });
+      return 1; })()`);
+    await clickSel(s, '.tp-row[data-id="doc-open-item"] button[data-act="edit"]', { settle: 500 });
+    await waitForExpr(s, `!!document.querySelector('#docsList .doc-preview')`);
+    const tile = await evaluate(s, `(()=>{const a=document.querySelector('#docsList .doc-preview'); a.scrollIntoView({block:'center'}); const r=a.getBoundingClientRect();
+      return { tag: a.tagName, href: a.getAttribute('href') || '', target: a.target, name: a.getAttribute('aria-label') || '', x: r.left + r.width/2, y: r.top + r.height/2 }})()`);
+    await t('tp-audit DOC-OPEN: the tile is a named link to the stored file',
+      tile.tag === 'A' && tile.href.startsWith('blob:') && tile.target === '_blank' && /Open ticket\.pdf/.test(tile.name), JSON.stringify(tile), s);
+    const blobTabs = async () => (await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json()).filter(x => x.type === 'page' && x.url === tile.href);
+    await sleep(200);
+    await clickAt(s, tile.x, tile.y);
+    await sleep(1200);
+    const opened = await blobTabs();
+    await t('tp-audit DOC-OPEN: a click opens it in a new tab', opened.length === 1, JSON.stringify(opened.map(x => x.url)), s);
+    for (const x of opened) await fetch(`http://127.0.0.1:${cdpPort}/json/close/${x.id}`);
+    await t('tp-audit DOC-OPEN: and leaves the dialog open', (await overlayOpenId(s)) === 'itemOverlay', String(await overlayOpenId(s)), s);
     await escape(s);
   });
 
@@ -1062,6 +1095,37 @@ export async function run({ base, cdpPort }) {
         tpErrors(s).length === 0, tpErrors(s).slice(0, 2).join(' | '), s);
     } catch (e) {
       await t('tp-audit PP-01: block ran', false, String(e && e.message).slice(0, 160), s);
+    } finally {
+      if (s) try { await closePage(cdpPort, s); } catch { /* gone */ }
+    }
+  }
+
+  {
+    // PP-02b (2026-12-09 resilience audit, D5): a near-term stay whose place is
+    // already located, so the forecast call itself is what fails. It used to
+    // be re-asked on every Days render while the typical-weather call was not.
+    let s = null;
+    const hits = { forecast: 0 };
+    const failing = (url) => {
+      if (/api\.open-meteo\.com\/v1\/forecast/i.test(url)) { hits.forecast++; return { status: 500, body: 'nope' }; }
+      return /photon|nominatim|open-meteo|githubusercontent|tile\.openstreetmap|frankfurter|openai|googleapis|gstatic|firebase|\/\.netlify\//i.test(url) ? 'fail' : null;
+    };
+    freshIds();
+    const nearTrip = trip({
+      name: 'Forecast outage', items: [item({ type: 'stay', title: 'Hotel', location: 'Lisbon', startDate: iso(2), endDate: iso(5) })],
+    });
+    const stores = { 'trip-planner:geo:v3': { lisbon: { lat: 38.7223, lon: -9.1393, name: 'Lisbon', country: 'Portugal', conf: 'confident' } } };
+    try {
+      s = await openApp(cdpPort, base, { db: dbOf([nearTrip]), stores, net: failing });
+      await switchView(s, 'days');
+      await sleep(1500);
+      const first = hits.forecast;
+      for (let i = 0; i < 5; i++) { await switchView(s, 'timeline'); await switchView(s, 'days'); }
+      await sleep(1000);
+      await t('tp-audit PP-02b: a failed forecast is asked once, not on every Days render',
+        first === 1 && hits.forecast === 1, `first render ${first}, after five more ${hits.forecast}`, s);
+    } catch (e) {
+      await t('tp-audit PP-02b: block ran', false, String(e && e.message).slice(0, 160), s);
     } finally {
       if (s) try { await closePage(cdpPort, s); } catch { /* gone */ }
     }

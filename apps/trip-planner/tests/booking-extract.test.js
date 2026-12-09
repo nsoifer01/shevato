@@ -127,13 +127,16 @@ test('a booking reference is only read next to a label', () => {
   assert.equal(findConfirmation(toLines('Nothing here at all')), null);
 });
 
-test('an all-digit token beside the label is not a booking code', () => {
+test('an all-digit token is a booking code only right after its label, and never a date', () => {
   // The "at least one letter" rule ranged over the rest of the LINE, so any
   // capitalised word after the number let a pure number through - including a
-  // date stamp, which is what most of these numbers actually are.
-  assert.equal(findConfirmation(toLines('Booking reference: 12345678 KEEP THIS SAFE')), null);
+  // date stamp. Hotels do print all-digit numbers (real-trip audit 2026-12-09),
+  // so the token directly after a confirmation/booking label is read, unless
+  // it is shaped like a date; anywhere else the letter rule still holds.
+  assert.equal(findConfirmation(toLines('Booking reference: 12345678 KEEP THIS SAFE')).code, '12345678');
   assert.equal(findConfirmation(toLines('Booking reference: 20270812 KEEP THIS SAFE')), null);
-  assert.equal(findConfirmation(toLines('Confirmation number\n00123456')), null);
+  assert.equal(findConfirmation(toLines('Confirmation number\n00123456')).code, '00123456');
+  assert.equal(findConfirmation(toLines('PNR 12345678 KEEP THIS SAFE')), null);
 });
 
 test('a bare "Reservation" heading is not a label, so a hotel name is not a code', () => {

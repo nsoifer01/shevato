@@ -214,9 +214,9 @@
     </div>
     <span class="tb-sep" aria-hidden="true"></span>
     <!-- a real tablist: applyView() keeps aria-selected in step with the .on
-         class, and each tab names the container it actually shows. All three
-         stay in the Tab order on purpose (no roving tabindex), which is how
-         they have always behaved. -->
+         class, and each tab names the container it actually shows. Roving
+         tabindex: Tab reaches the selected tab, Left/Right/Home/End the
+         others (the keydown handler beside the tabs' click listeners). -->
     <span class="view-switch" role="tablist" aria-label="Board view">
       <button id="viewTimeline" class="on" role="tab" aria-selected="true" aria-controls="board">Timeline</button>
       <button id="viewDays" role="tab" aria-selected="false" aria-controls="daysBox">Days</button>
@@ -284,7 +284,7 @@
 
   <div class="map-box" id="mapBox" role="tabpanel" aria-labelledby="viewMap">
     <div class="map-status" id="mapStatus"></div>
-    <div id="mapCanvas"></div>
+    <div id="mapCanvas" role="region" aria-label="Trip map"></div>
   </div>
 
 </div>
@@ -295,7 +295,7 @@
     <div class="m-head">
       <h2 id="itemModalTitle">Add item</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="m-section-head"><h3>Basics</h3></div>
         <div class="field">
@@ -501,7 +501,7 @@
     <div class="m-head">
       <h2 id="shiftTitle">Shift dates</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="field" id="fShiftDays">
           <label for="shiftDays">Shift by</label>
@@ -539,7 +539,7 @@
     <div class="m-head">
       <h2 id="dupDayTitle">Copy this day</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="field" id="fDupDayDate">
           <label for="dupDayDate">Copy to</label>
@@ -562,7 +562,7 @@
     <div class="m-head">
       <h2 id="tripModalTitle">New trip</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="field" id="fTripName">
           <label for="inTripName">Trip name</label>
@@ -640,7 +640,7 @@
       <span class="m-icon danger" aria-hidden="true">🗑</span>
       <h2 id="confirmTitle">Are you sure?</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <p class="m-prose" id="confirmText"></p>
       <!-- an optional second line a caller fills in after opening (the bulk
            ratings warning's "lookups left"); confirmDialog hides it again -->
@@ -661,7 +661,7 @@
       <h2 id="packingTitle">Packing list</h2>
       <span class="pk-count" id="packingCount" aria-live="polite">0 of 0 packed</span>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <!-- both the filter and the "who's this for" picker are BUILT by
              renderPacking, never merely hidden: a trip that names fewer than two
@@ -693,7 +693,7 @@
       <span class="m-icon" aria-hidden="true">🆘</span>
       <h2 id="essentialsTitle">Trip essentials</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <p class="hint es-empty" id="essentialsEmpty">Nothing saved yet - add an emergency contact, insurance info or a medical note.</p>
         <div class="field">
@@ -732,7 +732,7 @@
     <div class="m-head">
       <h2 id="visaModalTitle">Visa requirements</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="field">
           <label for="passportSel">Your passport</label>
@@ -772,7 +772,7 @@
       <span class="m-icon" aria-hidden="true">📄</span>
       <h2 id="importBookingTitle">Read a booking confirmation</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="import-pick">
           <input type="file" id="importBookingFile" accept="application/pdf,text/plain,text/calendar,.pdf,.txt,.ics" hidden>
@@ -805,7 +805,7 @@
       <span class="m-icon" aria-hidden="true">🧭</span>
       <h2 id="routeModalTitle">How to get there</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <div class="route-io">
           <div class="field">
@@ -842,9 +842,9 @@
       <span class="m-icon" aria-hidden="true">🗺</span>
       <h2 id="dayRouteTitle">Day route</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <div class="day-route-map" id="dayRouteMapBox">
-        <div id="dayRouteCanvas"></div>
+        <div id="dayRouteCanvas" role="region" aria-label="Day route map"></div>
         <div class="day-route-note" id="dayRouteNote" hidden></div>
       </div>
       <ol class="day-route-stops" id="dayRouteStops"></ol>
@@ -863,7 +863,7 @@
       <span class="m-icon" aria-hidden="true">⌨️</span>
       <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
     </div>
-    <div class="m-body">
+    <div class="m-body" data-back-to-top>
       <section class="m-section">
         <dl class="ks-list">
           <div class="ks-row">

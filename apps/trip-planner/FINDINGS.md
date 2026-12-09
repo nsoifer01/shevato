@@ -91,6 +91,165 @@ rating, quota, failed).
   now asks ("fine if it is a stop on the way"); in the air it stays a clash.
   The issues panel itself raises no overlap warning for it.
 
+**Real-trip audit fixes (accessibility, performance).** Guarded by `e2e/ui.mjs`
+blocks A and A2 and two checks in `e2e/views.mjs` block L, each shown failing
+on the pre-fix code.
+- Focus under sticky chrome (WCAG 2.4.11): at 390 px, Shift+Tab on the Days
+  view left 8 of 40 stops (11 with the filter row open) fully under the 44 px
+  site header plus the 174 px sticky toolbar; nothing set `scroll-padding-top`.
+  Now `html:has(> body.tp-page)` carries it per breakpoint (3.25rem header
+  above 980 px, 44 px below, plus the toolbar at 560 px and below). The
+  toolbar's height changes (filter row, ratings row), so a `ResizeObserver`
+  in app.js writes it to `--tp-toolbar-h`; the unit harness stubs
+  `ResizeObserver`.
+- Search typing: every key re-rendered the whole view synchronously (Days up
+  to ~150 ms per key on this trip). The search box now waits 150 ms for a
+  pause (`applyToolbarFilters`); the type and status filters, Enter and an
+  emptied box still apply at once.
+- The view tabs (a real tablist with tabpanels) now follow the ARIA tabs
+  pattern: roving tabindex in `applyView`, Left/Right (wrapping), Home and End
+  select and focus a view.
+- A warning's "show" redrew the panel and dropped focus to `<body>`; focus now
+  moves to the flashed row (`tabindex=-1`), only for that entry point
+  (`ui.flashFocus`).
+- Leaflet makes both map containers focusable; they are now named regions
+  ("Trip map", "Day route map").
+- The Days row "Google Maps" link was 84x17 px; `min-height: 24px`.
+  The night-strip cells (7x16 px) were left as they are.
+- `prefers-reduced-motion: reduce` turns off the dialog and toast pop, and
+  the two smooth scrolls (row flash, gap nights) become instant
+  (`scrollMotion`).
+
+**Real-trip audit fixes (data).** Guarded by `tests/real-trip-audit-data.test.js`,
+the rewritten all-digit case in `tests/booking-extract.test.js`, and blocks
+`review long` (`e2e/agenda-import.mjs`), 7b (`e2e/assistant.mjs`) and F2
+(`e2e/ui.mjs`), each shown failing on the pre-fix code.
+- .ics: an item with an end time and no end date (132 of the 178 real items)
+  was written as a zero-length event. `icsEvent` now reads a missing end date
+  as the start date, as `legArrival` and the rest of the app do; an end clock
+  at or before the start still writes the point event.
+- Review one by one cut a title at 120 and a place at 80 with no ellipsis and
+  nothing kept: `sanitizeActionFields` clamped them before `keepWholeText`
+  could run. It now only bounds them (`DETAILS_MAX`), and `proposalToItem`,
+  `applyProposalUpdate` and the "Edit time & add myself" hand-off apply the
+  bulk import's `TEXT_KEPT_WHOLE` rule. `readStay` cut the hotel name and
+  place at 80 the same way and now hands them on whole. Side effect: a
+  re-suggested title over 120 characters no longer matches its stored
+  shortened copy, so its card is not marked "Already on your plan".
+- Booking reader: a leading `Hotel:` / `Property:` / `Accommodation:` (optional
+  `name`) label is stripped from a stay's title, and a City or Location line
+  wins over an Address line. A city is NOT cut out of an address: no rule is
+  safe across formats ("..., Tokyo 104-0061, Japan" ends in the country).
+- Hotel confirmation numbers (all digits, hyphen groups, lower case, up to 20
+  characters) were never read. `labelledNumber` accepts 6 to 20 letters,
+  digits and hyphens as the FIRST token after a confirmation, booking or
+  reservation label (or alone on the next line) when it has a digit and is not
+  date-shaped (`parseDate`, `d-m-y` hyphen triples, an 8-digit YYYYMMDD /
+  DDMMYYYY / MMDDYYYY) or phone-shaped (`555-123-4567`, a leading `+` or `(`).
+  This deliberately reverses the old "an all-digit number beside the label is
+  never a code" test for that one position; anywhere else, and after record
+  locator / PNR / airline reference, the letter-in-the-token PNR rule holds.
+- The same booking read twice: the card's add now reads "Add anyway" when it
+  is "Already on your plan" (a duplicate found only at accept time relabels
+  the button and waits for a second press, no dialog, because `confirmYes`
+  closes every overlay including the reader); a transcribed price prints as
+  booked, without "~" (`displayFor(..., !transcribed)`); and
+  `connectionWarnings` gives two legs with the same title, dates and times the
+  kind `duplicate` ("Likely duplicate"), not "Impossible connection". The
+  pair still also raises the existing "Same time" line.
+- Flight form: `parseFlightAirports` gives To as the LAST airport, and
+  `syncFlightPickers` marks a title as picker-written only when it equals
+  `flightTitleFromAirports(from, to)`, so a multi-leg or hand-written title is
+  never rewritten by a re-pick.
+
+**Real-trip audit fixes (forms, days, documents).** Guarded by
+`tests/hidden-end-time.test.mjs`, `tests/day-arrivals.test.js`,
+`tests/dialog-back-to-top.test.mjs`, `tests/breakdown-unconverted.test.mjs`,
+`tests/assist-held.test.js` and blocks O4 (`e2e/views.mjs`), P "scrolled page"
+(`e2e/ui.mjs`), DOC-OPEN (`e2e/audit-fixes.mjs`) and `review held`
+(`e2e/agenda-import.mjs`), each shown failing on the pre-fix code.
+- Activity, Food & Drink and Note forms have no end field, and since an
+  earlier round CARRY an imported end so a no-op edit keeps it (135 of 144
+  real activities have one). Moving the start therefore saved "7:00 PM ->
+  6:30 PM". `carryHiddenEnd` moves a carried end with the start, keeping the
+  length (across midnight it gains the next date); with no start time to
+  measure from, a clock that would now precede the start is dropped. An
+  unmoved start keeps the end byte for byte. A visible end field was not
+  added: `validateItem` deliberately accepts an "earlier" same-day end (time
+  zones), so refusing one for these types would be a new rule for imports too.
+- Days never showed an overnight leg's landing (Feb 6 read "No plans yet").
+  `dayCards` now returns `arrivals` per day, kept out of `events`, so the
+  landing is no stop for `dayCardChain` (the row has no `data-dist-*`), no
+  cost in the day's spend, nothing "clear day" deletes; cancelled legs and
+  same-day legs have none.
+- With the page scrolled, the site back-to-top button sat over an open
+  dialog's footer and took the tap (Add item Save, Trip essentials Save,
+  Shortcuts Close at 390 px). Every `.m-body` now carries `data-back-to-top`,
+  the opt-in the assistant panel already used.
+- Attached documents could not be opened. Each tile is now an `<a
+  target=_blank>` to an object URL of the stored blob (images and PDFs alike),
+  revoked with the rest by `revokeDocUrls`. Checked in Chromium under the
+  enforced `object-src 'none'` CSP, which a blob document inherits: the PDF
+  viewer still renders. Not checked in Firefox or Safari.
+- With rates down, Cost by type and Spend over time printed "$0.00 + N not
+  converted"; a row with nothing converted now shows the note alone
+  (`breakdownValHtml`, the `daySpendHtml` rule). Rows still rank and size by
+  the converted part, since an unconverted amount has no value to rank by.
+- Review one by one added what the agenda import holds back. The import's
+  stay-overlap and same-leg checks and its outside-the-dates check are now
+  `agendaClash` and `agendaOutside`, called by `planAgendaImport` and by
+  `validateTripAction`, which puts their reasons on the proposal as `held`;
+  the card prints them and `acceptProposal` asks "Add it anyway?" first (the
+  pid is stamped on the card, so another option in a set asks again). The
+  reasons are the import's verbatim, including its "is on <check-in>,
+  outside the trip's dates" for a stay whose check-OUT is the part outside.
+  A booking read from a document (`source: 'document'`) is not gated: it is
+  the traveller's own fact, not an AI agenda (gating it also turned the
+  reader's accept in `tests/dialog-trip-pins.test.mjs` into a dialog).
+
+**Real-trip audit fixes (resilience).** Guarded by
+`tests/resilience-audit.test.mjs` and blocks `P0 unreached`
+(`e2e/places.mjs`) and PP-02b (`e2e/audit-fixes.mjs`), each shown failing on
+the pre-fix code.
+- A tp-places hang (12 s abort) or unreadable reply pauses the queue with
+  scope `network`, and every pause with a scope was read as a quota: "Rating
+  unavailable (quota limit)". Rows withdrawn by a `network` pause now go to
+  `rowRatingUnreached` and read "Google ratings could not be reached, try
+  again" (so does the bulk button, enabled), and a press is queued, not
+  refused: that pause is a seconds-long backoff, not an allowance. Both
+  labels wrap (the row in that state, the bulk button in the phone layout):
+  on one line they widened the page to 463 px at 360 and 390.
+- With storage full, `assistClientId` threw inside the fetch `try`, so the
+  assistant said "Network error" and Check rating "quota limit" with nothing
+  sent. A refused write now keeps the id in memory for the page.
+- The 12/24h, temperature and distance toggles threw QuotaExceededError and
+  did nothing. They apply first; `storePref` writes and, when refused, says
+  the choice is "for this visit" and could not be saved on this device.
+- A stale edit form (opened before another tab or device changed the item)
+  replaced the newer item whole. The form remembers the item as it opened
+  (`itemEditKey`, without `place`, which a lookup in this tab can attach and
+  the form carries anyway); if it changed, the first Save says so in the form
+  and a second press saves. Chosen over a field merge, which would have to
+  re-derive `place`, `order` and the split from fields the other tab changed,
+  and over `confirmDialog`, whose Yes closes every overlay including the form.
+- A failing near-term forecast was re-requested on every Days render; it now
+  shares the typical-weather 60 s failure memo (`weatherFailAt`, key
+  `forecast:<id>`).
+- A refused save (storage full) was announced only by the banner at the top
+  of the page. The first failure of a streak also raises an error toast; it is
+  queued as a microtask so a caller that takes its change back and resets the
+  state (JSON import, the agenda import, which now does) speaks for itself.
+  Toasts sit above dialogs, so for its 2.6 s this one can cover a reopened
+  form's footer.
+- A trip deleted in another tab switched this tab silently; it now says "The
+  trip you had open was deleted in another tab".
+- An assistant request that hangs ends at 60 s with "did not answer in time"
+  (site and own-key tiers) instead of "Network error"; the abort is the
+  timer's alone, so `ctrl.signal.aborted` tells them apart.
+- README's share row claimed confirmation codes, Book-by, payment tags,
+  travellers and splits were stripped from links; `slimTripForShare` keeps
+  them (and the share confirm says so). Corrected; sharing is unchanged.
+
 **Measured, not changed.**
 - Import of the real file: 178 items, a second import of the same file says
   "That trip is already here". The JSON export of the imported copy differs
@@ -1209,6 +1368,8 @@ and coordinate have different rules and must never be given one lifetime.
   time), and a `+1` overnight marker that no longer matches phone numbers.
 - PNR detection requires the letter inside the TOKEN, iterates tokens past
   stopwords, and bare "Reservation"/"Confirmation" need a qualifier or colon.
+  The one exception is the first token after a confirmation/booking/
+  reservation label (`labelledNumber`, 2026-12-09 section above).
 - Uppercase day/month abbreviations (SAT, SUN, AUG...) are real IATA codes;
   they are stopworded in EVERY bare-code pass, explicit "A to SAT" separators
   included (a shouty ticket writes "DEPARTS SAT 21:30" as readily as a real

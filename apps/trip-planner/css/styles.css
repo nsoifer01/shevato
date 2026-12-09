@@ -67,6 +67,14 @@
     margin: 0;
     background: var(--bg);
   }
+  /* keyboard focus never lands under the fixed site header (3.25rem, 44px at
+     980px and below) or, at phone width, the sticky toolbar under it, whose
+     live height app.js keeps in --tp-toolbar-h */
+  html:has(> body.tp-page) { scroll-padding-top: calc(3.25rem + 8px); }
+  @media (max-width: 980px) { html:has(> body.tp-page) { scroll-padding-top: 52px; } }
+  @media (max-width: 560px) {
+    html:has(> body.tp-page) { scroll-padding-top: calc(52px + var(--tp-toolbar-h, 0px)); }
+  }
   /* typography/color live on the app root, NOT body, so they cannot
      inherit into shared components appended to <body> */
   .trip-planner-app {
@@ -1161,6 +1169,9 @@
     border-radius: 12px; padding: 10px 16px; box-shadow: var(--shadow); font-weight: 600;
     display: flex; gap: 12px; align-items: center; animation: pop .18s ease-out;
   }
+  @media (prefers-reduced-motion: reduce) {
+    .trip-planner-app .modal, .trip-planner-app .toast { animation: none; }
+  }
   .toast button { background: none; border: 0; color: var(--accent); font-weight: 700; padding: 0; }
   /* genuine failures only: a red edge, a red-soft tint and the same "!" badge
      .pl-err::before carries, so an error toast is never mistaken for the neutral
@@ -1413,8 +1424,8 @@
   /* ---------- a row's own "Check rating" (Timeline + Days) ----------
      A quiet text button beside the Google Maps pill: secondary to the title,
      the same height as the pill, never a second pill of its own. Hidden once
-     the rating lands (the pill carries it). States: loading (amber), quota
-     and failed (dim, still pressable), settled (dim, inert). */
+     the rating lands (the pill carries it). States: loading (amber), quota,
+     unreached and failed (dim, still pressable), settled (dim, inert). */
   .tpm-check {
     border: 0; background: none; padding: 2px 4px; margin-left: 2px;
     font: inherit; font-size: 12px; font-weight: 600; line-height: 1.4; white-space: nowrap;
@@ -1425,7 +1436,10 @@
   .trip-planner-app .tpm-check:hover { color: var(--text) !important; background: var(--accent-soft); }
   .trip-planner-app .tpm-check[data-state="loading"] { color: var(--amber) !important; cursor: default; background: none; }
   .trip-planner-app .tpm-check[data-state="quota"],
+  .trip-planner-app .tpm-check[data-state="unreached"],
   .trip-planner-app .tpm-check[data-state="failed"] { color: var(--text-dim) !important; font-weight: 500; }
+  /* the one label too long for a phone's Days card on a single line */
+  .tpm-check[data-state="unreached"] { white-space: normal; text-align: left; }
   .trip-planner-app .tpm-check[data-state="settled"] { color: var(--text-dim) !important; font-weight: 500; cursor: default; background: none; }
 
   /* ---------- night coverage strip ---------- */
@@ -2219,7 +2233,7 @@
      wraps, shrinks or truncates (the nowrap rules above). */
   .dc-facts .tp-maps-link {
     display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0;
-    padding: 0; border-radius: 4px;
+    min-height: 24px; padding: 0; border-radius: 4px;
     text-decoration: none; white-space: nowrap;
     font-size: 11px; font-weight: 600; line-height: 1.5;
   }
@@ -2364,6 +2378,10 @@
   }
   .doc-preview img { width: 100%; height: 100%; object-fit: cover; }
   .doc-preview .doc-file { font-size: 28px; }
+  /* the tile opens the document in a new tab (a link to the stored file) */
+  .trip-planner-app a.doc-preview { text-decoration: none; }
+  .trip-planner-app a.doc-preview:hover { border-color: var(--accent); }
+  .trip-planner-app a.doc-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .doc-name { font-size: 11px; color: var(--text-dim); max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .doc-remove {
     position: absolute; top: -6px; right: 4px; width: 22px; height: 22px; line-height: 1; padding: 0;
@@ -3304,7 +3322,7 @@
     .toolbar .view-switch { order: 4; }
     /* the bulk ratings button sits under the view tabs as a full-width row:
        the two do not fit one 390px row with a readable label */
-    .toolbar .tb-ratings { order: 4; flex: 1 1 100%; justify-content: center; }
+    .toolbar .tb-ratings { order: 4; flex: 1 1 100%; justify-content: center; white-space: normal; text-align: center; }
     .tpm-check { min-height: 32px; }
     .tb-filters { order: 5; }
     /* ONE action row (Add item, undo/redo, More) plus the view tabs: the six

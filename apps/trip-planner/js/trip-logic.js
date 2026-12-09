@@ -301,6 +301,32 @@ const TripLogic = (() => {
     return errs;
   }
 
+  // The end an activity, a meal or a note carries with no field on the form to
+  // show it (imported, shared, from the assistant). An edit that moves the
+  // start moves that end with it, keeping the length, so a 30-minute slot moved
+  // to 19:00 ends at 19:30 rather than reading "7:00 PM -> 6:30 PM". With no
+  // length to keep, the end date moves by the same days and a clock that would
+  // now end before the start is dropped. An unmoved start keeps the end as is.
+  function carryHiddenEnd(prev, next) {
+    const endDate = prev.endDate || '', endTime = prev.endTime || '';
+    const kept = { endDate, endTime };
+    if (!endDate && !endTime) return kept;
+    if (prev.startDate === next.startDate && (prev.startTime || '') === (next.startTime || '')) return kept;
+    if (!isIsoDate(prev.startDate) || !isIsoDate(next.startDate) || (endDate && !isIsoDate(endDate))) return kept;
+    const s0 = agendaMin(prev.startTime), s1 = agendaMin(next.startTime), e0 = agendaMin(endTime);
+    if (s0 != null && s1 != null && e0 != null) {
+      const len = (endDate ? diffDays(prev.startDate, endDate) : 0) * 1440 + e0 - s0;
+      if (len >= 0) {
+        const at = s1 + len, days = Math.floor(at / 1440), m = at % 1440;
+        const clock = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        return { endDate: endDate || days ? addDays(next.startDate, days) : '', endTime: clock };
+      }
+    }
+    const movedDate = endDate ? addDays(endDate, diffDays(prev.startDate, next.startDate)) : '';
+    const sameDay = !movedDate || movedDate === next.startDate;
+    return { endDate: movedDate, endTime: e0 != null && s1 != null && sameDay && e0 < s1 ? '' : endTime };
+  }
+
   // ---------- night coverage ----------
   // `tripStart` is optional and only used when there is no stay to measure
   // from. Without it this answered [] for a trip with NO stay at all, which
@@ -1774,7 +1800,8 @@ const TripLogic = (() => {
     const codes = String(title || '').match(/\(([A-Za-z]{3})\)/g) || [];
     const byIata = new Map((rows || []).map(a => [a.iata, a]));
     const hits = codes.map(c => byIata.get(c.slice(1, 4).toUpperCase())).filter(Boolean);
-    return { from: hits[0] || null, to: hits[1] || null };
+    // "SHV to ATL to DTW to HND" lands at the LAST airport, not the second
+    return { from: hits[0] || null, to: hits.length > 1 ? hits[hits.length - 1] : null };
   }
 
   // A geocode is only allowed to NAME A COUNTRY in the visa dialog when it is
@@ -1979,8 +2006,11 @@ const TripLogic = (() => {
       // duration; the honest rendering is the zero-length point event the
       // no-end-time branch below already writes. Compared as strings because
       // both are the same fixed-width YYYYMMDDTHHMMSS shape.
-      const en = isIsoDate(it.endDate) && /^\d{2}:\d{2}$/.test(it.endTime || '')
-        ? `${compact(it.endDate)}T${it.endTime.replace(':', '')}00`
+      // An end time with no end date ends the same day, as every other surface
+      // reads it.
+      const endD = isIsoDate(it.endDate) ? it.endDate : it.startDate;
+      const en = /^\d{2}:\d{2}$/.test(it.endTime || '')
+        ? `${compact(endD)}T${it.endTime.replace(':', '')}00`
         : '';
       lines.push(`DTEND:${en && en > st ? en : st}`);
     } else {
@@ -2776,8 +2806,12 @@ const TripLogic = (() => {
       // single travel day the hotel you check into that evening says nothing
       // about the twenty minutes between landing and the next departure.
       if (dep.date > arr.date && stays.some(s => s.startDate >= arr.date && s.startDate <= dep.date)) continue;
+      // The same leg twice (same title, dates and times) is an entry added
+      // twice, not a connection that cannot be made.
+      const same = String(from.title || '').trim().toLowerCase() === String(to.title || '').trim().toLowerCase()
+        && ['startDate', 'startTime', 'endDate', 'endTime'].every(k => (from[k] || '') === (to[k] || ''));
       out.push({
-        kind: gap <= 0 ? 'impossible' : 'tight',
+        kind: same ? 'duplicate' : gap <= 0 ? 'impossible' : 'tight',
         minutes: gap,
         fromId: from.id, toId: to.id,
         fromTitle: from.title || '', toTitle: to.title || '',
@@ -3433,6 +3467,10 @@ const TripLogic = (() => {
     for (let d = stats.renderStart, i = 0; d <= last; d = addDays(d, 1), i++) {
       const events = [];
       const untimed = [];
+      // An overnight leg lands on a later day than the one it is listed on.
+      // The landing is shown there, apart from `events`, so it is never a
+      // second stop, a second cost or something "clear day" deletes.
+      const arrivals = [];
       for (const it of items) {
         if (isStay(it)) {
           if (it.startDate === d) events.push({ kind: 'checkin', item: it, time: '', sortTime: ASSUMED_CHECKIN_TIME });
@@ -3440,10 +3478,14 @@ const TripLogic = (() => {
         } else if (it.startDate === d) {
           const t = it.startTime || '';
           (t ? events : untimed).push({ kind: 'item', item: it, time: t, sortTime: t });
+        } else if (TRAVEL_TYPE[it.type] && it.status !== 'cancelled' && it.endDate === d
+          && isIsoDate(it.startDate) && it.startDate < d) {
+          arrivals.push({ kind: 'arrival', item: it, time: it.endTime || '', plusDays: diffDays(it.startDate, d) });
         }
       }
       events.sort((a, b) => eventSortKey(a) < eventSortKey(b) ? -1 : 1);
       untimed.sort((a, b) => eventSortKey(a) < eventSortKey(b) ? -1 : 1);
+      arrivals.sort((a, b) => (a.time || '99') < (b.time || '99') ? -1 : 1);
       const host = dayHostStay(items, d);
       let stayingAt = null;
       if (!events.length && !untimed.length) {
@@ -3452,10 +3494,10 @@ const TripLogic = (() => {
         if (interior) stayingAt = interior.location.trim();
       }
       cards.push({
-        date: d, dayNumber: i + 1, totalDays, events, untimed, stayingAt,
+        date: d, dayNumber: i + 1, totalDays, events, untimed, arrivals, stayingAt,
         city: host ? host.location.trim() : '',
         hostStayId: host ? host.id : null,
-        empty: !events.length && !untimed.length && !stayingAt,
+        empty: !events.length && !untimed.length && !arrivals.length && !stayingAt,
       });
     }
     return cards;
@@ -4766,6 +4808,29 @@ const TripLogic = (() => {
   const agendaLabel = (raw, index) => `Item ${index + 1}${raw && typeof raw.title === 'string' && raw.title.trim() ? ` "${agendaCut(raw.title.trim())}"` : ''}`;
   const agendaItemName = it => `"${agendaCut(String((it && it.title) || ''))}"`;
 
+  // What an import holds back for a NEW item against the trip as it stands,
+  // in the import's own words. One answer for the bulk import
+  // (planAgendaImport) and the assistant's one-by-one cards (validateTripAction).
+  // `active` is the trip's items minus cancelled ones.
+  function agendaClash(active, r) {
+    if (r.type === 'stay') {
+      const clash = active.find(it => it.type === 'stay' && isIsoDate(it.startDate) && isIsoDate(it.endDate)
+        && r.startDate < it.endDate && it.startDate < r.endDate);
+      if (clash) return { item: clash, reason: `overlaps the nights of ${agendaItemName(clash)} (${clash.startDate} to ${clash.endDate})` };
+    }
+    if (r.type === 'flight' || r.type === 'transport') {
+      const clash = active.find(it => (it.type === 'flight' || it.type === 'transport') && it.startDate === r.startDate
+        && (!it.startTime || !r.startTime || it.startTime === r.startTime));
+      if (clash) return { item: clash, reason: `may be the same leg as ${agendaItemName(clash)} on ${clash.startDate}` };
+    }
+    return null;
+  }
+  // `range` is the trip's own { start, end } from the items it holds, or null.
+  function agendaOutside(range, r) {
+    const lastDay = r.endDate && r.endDate > r.startDate ? r.endDate : r.startDate;
+    return range && (r.startDate < range.start || lastDay > range.end) ? `is on ${r.startDate}, outside the trip's dates` : '';
+  }
+
   /**
    * The whole import worked out against the trip, without touching it.
    * opts: { mode: 'add' | 'replace', includeOutside, trusted, approved,
@@ -4889,23 +4954,11 @@ const TripLogic = (() => {
         }
         reused.add(byId.id);
       }
-      if (r.type === 'stay') {
-        const clash = active.find(it => it.type === 'stay' && isIsoDate(it.startDate) && isIsoDate(it.endDate)
-          && r.startDate < it.endDate && it.startDate < r.endDate);
-        if (clash) {
-          referenced.add(clash.id);
-          res.conflicts.push({ index: c.index, label, reason: `overlaps the nights of ${agendaItemName(clash)} (${clash.startDate} to ${clash.endDate})` });
-          continue;
-        }
-      }
-      if (r.type === 'flight' || r.type === 'transport') {
-        const clash = active.find(it => (it.type === 'flight' || it.type === 'transport') && it.startDate === r.startDate
-          && (!it.startTime || !r.startTime || it.startTime === r.startTime));
-        if (clash) {
-          referenced.add(clash.id);
-          res.conflicts.push({ index: c.index, label, reason: `may be the same leg as ${agendaItemName(clash)} on ${clash.startDate}` });
-          continue;
-        }
+      const clash = agendaClash(active, r);
+      if (clash) {
+        referenced.add(clash.item.id);
+        res.conflicts.push({ index: c.index, label, reason: clash.reason });
+        continue;
       }
       const near = active.map(it => ({ it, m: agendaMatch(it, r) })).find(x => x.m && x.m.kind === 'possible' && !reused.has(x.it.id));
       const nearNew = !near && accepted.map(a => ({ a, m: agendaMatch(a.raw, r) })).find(x => x.m && x.m.kind === 'possible');
@@ -4919,9 +4972,9 @@ const TripLogic = (() => {
         continue;
       }
       if (near) referenced.add(near.it.id);
-      const lastDay = r.endDate && r.endDate > r.startDate ? r.endDate : r.startDate;
-      if (res.range && (r.startDate < res.range.start || lastDay > res.range.end) && !opts.includeOutside) {
-        res.outside.push({ index: c.index, label, reason: `is on ${r.startDate}, outside the trip's dates` });
+      const outside = agendaOutside(res.range, r);
+      if (outside && !opts.includeOutside) {
+        res.outside.push({ index: c.index, label, reason: outside });
         continue;
       }
       accepted.push(c);
@@ -9647,8 +9700,11 @@ const TripLogic = (() => {
     // visible title; anything that is not a category word is left alone. See
     // cleanAssistTitle - "Shopping: Royce' Chocolate" is the failure it exists
     // for, and "teamLab: Borderless" is the title it must not touch.
+    // Title, place and cost note are bounded here, not cut to the field: the
+    // item builder keeps a shortened copy and moves the whole text into
+    // details (app.js keepWholeText), as the bulk agenda import does.
     if (raw.title != null) {
-      const written = clampStr(raw.title, 120).trim();
+      const written = clampStr(raw.title, DETAILS_MAX).trim();
       const cleaned = cleanAssistTitle(written);
       // A title that was NOTHING but a category word keeps what the model
       // wrote: blanking it would leave a card with no name at all, and the
@@ -9660,7 +9716,7 @@ const TripLogic = (() => {
     // the app actually has (MEAL_META), which is what stops "shopping" - or
     // "__proto__" out of a hand-rolled body - becoming a category.
     if (isMealKind(raw.meal)) f.meal = raw.meal;
-    if (raw.location != null) f.location = clampStr(raw.location, 80).trim();
+    if (raw.location != null) f.location = clampStr(raw.location, DETAILS_MAX).trim();
     if (raw.startDate != null) f.startDate = isIsoDate(raw.startDate) ? raw.startDate : '';
     if (raw.endDate != null) f.endDate = isIsoDate(raw.endDate) ? raw.endDate : '';
     if (raw.startTime != null) f.startTime = /^\d{2}:\d{2}$/.test(raw.startTime) ? raw.startTime : '';
@@ -9684,7 +9740,7 @@ const TripLogic = (() => {
       else if (parsed == null) f.cost = null;
     }
     if (rawCur != null && /^[A-Z]{3}$/.test(rawCur)) f.costCurrency = rawCur;
-    if (raw.costNote != null) f.costNote = clampStr(raw.costNote, 80).trim();
+    if (raw.costNote != null) f.costNote = clampStr(raw.costNote, DETAILS_MAX).trim();
     if (raw.details != null) f.details = clampStr(raw.details, DETAILS_MAX).trim();
     if (raw.mapsQuery != null) f.mapsQuery = clampStr(raw.mapsQuery, 200).trim();
     // `confirmation` is deliberately NOT read from a MODEL. A booking reference
@@ -9795,7 +9851,9 @@ const TripLogic = (() => {
       const transcribed = action.source === 'document';
       const status = forceProposalStatus(item.status, transcribed);
       const fields = sanitizeActionFields(item, { transcribed });
-      const proposal = { op: 'add', status, fields, display: displayFor(fields, status, fields.mapsQuery) };
+      // A transcribed price lands in `cost` (proposalToItem), so the card shows
+      // it as the booked amount it becomes, not as a "~" guess.
+      const proposal = { op: 'add', status, fields, display: displayFor(fields, status, fields.mapsQuery, !transcribed) };
       // The model is given the trip and still re-suggests what is on it, most
       // often when the traveller asks a second time. The add is not refused -
       // two dinners at the same place on the same night is a thing a person may
@@ -9804,6 +9862,17 @@ const TripLogic = (() => {
       // one thing the card cannot show by itself.
       const dup = duplicateOfExisting(fields, items);
       if (dup) proposal.duplicateOf = dup.id;
+      // What the AI agenda import would hold back (a clash with a stay or a
+      // leg, a date outside the trip): the card says it and the add asks
+      // first. A booking read from a document is the traveller's own fact,
+      // not an AI suggestion, so the booking reader is not gated by it.
+      if (!transcribed) {
+        const stats = tripStats({ items });
+        const range = isIsoDate(stats.start) && isIsoDate(stats.end) ? { start: stats.start, end: stats.end } : null;
+        const clash = agendaClash(items.filter(it => it && it.status !== 'cancelled'), fields);
+        const held = [clash ? clash.reason : '', agendaOutside(range, fields)].filter(Boolean);
+        if (held.length) proposal.held = held;
+      }
       // Carried so the item builder can tell a transcribed fact from a model's
       // guess: a price printed on a confirmation the traveller paid belongs in
       // `cost`, not in the estimate bag.
@@ -11624,9 +11693,35 @@ const TripLogic = (() => {
   const PNR_TOKEN = /\b(?=[A-Z0-9]{5,8}\b)(?=[A-Z0-9]{0,7}[A-Z])[A-Z0-9]{5,8}\b/g;
   const PNR_NOT_A_CODE = /^(FLIGHT|TICKET|BOOKING|NUMBER|AIRLINE|HOTEL)$/;
 
+  // Hotels and rail print numbers the PNR rule refuses: all digits, hyphen
+  // groups, lower case, up to 20 characters ("1234-5678-9012"). Such a token is
+  // read only when it is the FIRST thing after a confirmation, booking or
+  // reservation label, carries a digit (so "Pending" is not a code), and is not
+  // shaped like a date or a phone number. A leading "+" or "(" fails the match.
+  const LABELLED_NUMBER = /^[\s:#.]*([A-Za-z0-9][A-Za-z0-9-]{4,18}[A-Za-z0-9])(?![A-Za-z0-9-])/;
+  function labelledNumber(text) {
+    const m = LABELLED_NUMBER.exec(text);
+    const tok = m ? m[1] : '';
+    if (!/\d/.test(tok) || parseDate(tok)) return '';
+    if (/^\d{1,4}-\d{1,2}-\d{1,4}$/.test(tok)) return '';
+    if (/^(1-)?\d{3}-\d{3}-\d{4}$/.test(tok)) return '';
+    if (/^\d{8}$/.test(tok)) {
+      const n = (a, b) => +tok.slice(a, b);
+      if (validYmd(n(0, 4), n(4, 6), n(6, 8)) || validYmd(n(4, 8), n(2, 4), n(0, 2)) || validYmd(n(4, 8), n(0, 2), n(2, 4))) return '';
+    }
+    return tok;
+  }
+
   function findConfirmation(lines) {
     for (let i = 0; i < lines.length; i++) {
-      if (!PNR_LABEL.test(lines[i])) continue;
+      const label = PNR_LABEL.exec(lines[i]);
+      if (!label) continue;
+      const rest = lines[i].slice(label.index + label[0].length);
+      if (/^(booking|confirmation|reservation)/i.test(label[0])) {
+        const at = rest.trim() ? i : i + 1;
+        const num = at < lines.length ? labelledNumber(at === i ? rest : lines[at]) : '';
+        if (num) return { code: num, line: at, raw: lines[at].trim() };
+      }
       // the code usually sits on the label's line, occasionally on the next one
       for (const j of [i, i + 1]) {
         if (j >= lines.length) continue;
@@ -12002,12 +12097,17 @@ const TripLogic = (() => {
     const nameLine = lines.findIndex((l, i) => i < inLine && l.trim().length > 3
       && !/reservation|confirmation|booking|guest|address|total|nights?|room|invoice|tax|www\.|@/i.test(l)
       && !parseDate(l, ctx) && !/^\d/.test(l.trim()));
-    const name = nameLine >= 0 ? lines[nameLine].trim().slice(0, 80) : '';
+    // "Hotel: Grand Plaza" is a label and a name; only the name is the title.
+    const name = nameLine >= 0
+      ? lines[nameLine].trim().replace(/^(?:hotel|property|accommodation)(?:\s+name)?\s*:\s*/i, '') : '';
     if (name) evidence.push({ field: 'title', raw: lines[nameLine].trim(), line: nameLine });
     else warnings.push('No property name could be identified; fill the title in by hand.');
 
-    const cityLine = lines.findIndex(l => /^(city|location|address)\b/i.test(l));
-    const city = cityLine >= 0 ? lines[cityLine].replace(/^[a-z]+\s*:?\s*/i, '').trim().slice(0, 80) : '';
+    // A City or Location line names the place; an Address line is the fallback.
+    let cityLine = lines.findIndex(l => /^(city|location)\b/i.test(l));
+    if (cityLine < 0) cityLine = lines.findIndex(l => /^address\b/i.test(l));
+    // not cut here: a longer name or address is kept whole by the item builder
+    const city = cityLine >= 0 ? lines[cityLine].replace(/^[a-z]+\s*:?\s*/i, '').trim() : '';
     if (city) evidence.push({ field: 'location', raw: lines[cityLine].trim(), line: cityLine });
 
     const pnr = findConfirmation(lines);
@@ -12819,7 +12919,7 @@ const TripLogic = (() => {
     packingWho, packingRowsFor, packingProgress, packingRosterDrops, applyPackingRoster,
     templateItem, tripAsTemplate, TEMPLATE_CLEARED,
     isTransitType, isTransitSpan, overnightTransit, arrivalConflicts,
-    validateItem, coverageGaps, tripStats, overlappingTrips, MAX_TRIP_DAYS, DATE_MIN, DATE_MAX, isDateInRange,
+    validateItem, carryHiddenEnd, coverageGaps, tripStats, overlappingTrips, MAX_TRIP_DAYS, DATE_MIN, DATE_MAX, isDateInRange,
     ISLANDISH, ISLAND_NAMES, isIslandPlace, FERRY_MAX_KM, NO_LAND_LINK, seaCrossing, distKm, flagEmoji, compass, fmtDur, modeOptions,
     modeCost, modeCo2, routeBadges, corridorFacts, routeFlags, routeTips,
     routeLinks, modeLink, ROUTE_HONESTY,

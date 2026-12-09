@@ -143,6 +143,82 @@ export async function run({ base, cdpPort }) {
     await t('review: nothing is stored until a card is accepted', JSON.stringify(await readDb(s)) === before, '', s);
   });
 
+  /* ===== 1c. A card keeps an over-long title and place whole, as the bulk import does (real-trip audit g2 D2) ===== */
+  const LONG_TITLE = 'Long afternoon walking tour through the old merchant quarter, the canal side storehouses and all of the covered market halls';
+  const LONG_PLACE = 'Old merchant quarter, north bank of the canal, near the second covered market hall';
+  await withPage('review long', { db: seedDb(), stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    const before = await itemsOf(s);
+    await openCopyTier(s, null);
+    await paste(s, '```json\n' + JSON.stringify({ tripActions: [{ op: 'add', item: {
+      type: 'activity', title: LONG_TITLE, location: LONG_PLACE, startDate: '2027-01-14', startTime: '15:00' } }] }) + '\n```');
+    await clickSel(s, '#assistPasteReview', { settle: 800 });
+    await clickSel(s, '#assistMessages .assist-proposal [data-act="accept-proposal"]', { settle: 700 });
+    const added = (await itemsOf(s)).filter((it) => !before.some((b) => b.id === it.id));
+    const it = added[0] || {};
+    await t('review long: the card added one item', added.length === 1, String(added.length), s);
+    await t('review long: the title keeps a 120-character shortened copy ending in an ellipsis',
+      LONG_TITLE.length > 120 && it.title && it.title.length <= 120 && it.title.endsWith('…') && LONG_TITLE.startsWith(it.title.slice(0, -1)),
+      JSON.stringify(it.title), s);
+    await t('review long: the place keeps an 80-character shortened copy ending in an ellipsis',
+      LONG_PLACE.length > 80 && it.location && it.location.length <= 80 && it.location.endsWith('…'), JSON.stringify(it.location), s);
+    await t('review long: both whole texts are in the details',
+      (it.details || '').includes(`Title in full: ${LONG_TITLE}`) && (it.details || '').includes(`Place in full: ${LONG_PLACE}`),
+      JSON.stringify(it.details), s);
+  });
+
+  /* ===== 1d. A card names what the bulk import holds back and asks before adding it (real-trip audit g2 U2) ===== */
+  const heldItem = (o) => ({ location: 'Harbourtown', endDate: '', startTime: '', endTime: '', status: 'booked', cost: null, costNote: '', details: '', createdAt: '2026-11-01T00:00:00.000Z', ...o });
+  const heldDb = { version: 1, activeTripId: 'h', trips: [{ id: 'h', name: 'Held', currency: 'USD', items: [
+    heldItem({ id: 'h-f', type: 'flight', title: 'SHV to HND', startDate: '2027-03-01', startTime: '10:00' }),
+    heldItem({ id: 'h-s', type: 'stay', title: 'Harbour Hotel', startDate: '2027-03-01', endDate: '2027-03-05' }),
+    heldItem({ id: 'h-a', type: 'activity', title: 'Museum', startDate: '2027-03-03', startTime: '11:00' }),
+  ] }] };
+  const HELD = {
+    'Garden Inn': 'overlaps the nights of "Harbour Hotel" (2027-03-01 to 2027-03-05)',
+    'Second flight': 'may be the same leg as "SHV to HND" on 2027-03-01',
+    'Far away walk': 'is on 2027-03-20, outside the trip\'s dates',
+  };
+  await withPage('review held', { db: heldDb, stores: { [TIER_KEY]: 'copy' } }, async (s) => {
+    await openCopyTier(s, null);
+    await paste(s, JSON.stringify({ tripActions: [
+      { op: 'add', item: { type: 'stay', title: 'Garden Inn', location: 'Harbourtown', startDate: '2027-03-03', endDate: '2027-03-05' } },
+      { op: 'add', item: { type: 'flight', title: 'Second flight', location: 'Harbourtown', startDate: '2027-03-01', startTime: '10:00' } },
+      { op: 'add', item: { type: 'activity', title: 'Far away walk', location: 'Harbourtown', startDate: '2027-03-20', startTime: '09:00' } },
+      { op: 'add', item: { type: 'activity', title: 'Fine lunch', location: 'Harbourtown', startDate: '2027-03-03', startTime: '13:00' } },
+    ] }));
+    const bulk = await summaryText(s);
+    await t('review held: the bulk summary holds back the same three, for these reasons',
+      Object.values(HELD).every((r) => bulk.includes(r)), bulk.slice(0, 300), s);
+    await clickSel(s, '#assistPasteReview', { settle: 800 });
+    const cardOf = (title) => `[...document.querySelectorAll('#assistMessages .assist-proposal')].find(c=>(c.querySelector('.ap-title')||{}).textContent===${JSON.stringify(title)})`;
+    const faces = await evaluate(s, `Object.fromEntries(${JSON.stringify(['Fine lunch', ...Object.keys(HELD)])}.map(n=>{const c=${cardOf('__N__').replace('"__N__"', 'n')}; return [n, c ? c.innerText : null]}))`);
+    await t('review held: each held card states the bulk import\'s reason, the fine one none',
+      Object.entries(HELD).every(([n, r]) => (faces[n] || '').includes(`This ${r}.`)) && faces['Fine lunch'] !== null && !/^This /m.test(faces['Fine lunch']),
+      JSON.stringify(faces).slice(0, 400), s);
+    const count0 = (await itemsOf(s)).length;
+    const press = (title) => evaluate(s, `(()=>{const c=${cardOf(title)}; c.querySelector('[data-act="accept-proposal"]').click(); return 1})()`);
+    const confirmOpen = () => evaluate(s, `document.getElementById('confirmOverlay').classList.contains('open')`);
+    for (const title of Object.keys(HELD)) {
+      await press(title);
+      await sleep(400);
+      const asked = await confirmOpen();
+      const text = await evaluate(s, `document.getElementById('confirmText').textContent`);
+      await t(`review held: "${title}" asks first, naming the reason, and adds nothing yet`,
+        asked && text.includes(HELD[title]) && (await itemsOf(s)).length === count0, `${asked} ${text}`, s);
+      await clickSel(s, '#confirmOverlay [data-close]', { settle: 400 });
+      await t(`review held: "${title}" cancelled stays out`, (await itemsOf(s)).length === count0, '', s);
+    }
+    await press('Garden Inn');
+    await sleep(400);
+    await clickSel(s, '#confirmYes', { settle: 700 });
+    const afterYes = await itemsOf(s);
+    await t('review held: confirming adds it', afterYes.length === count0 + 1 && afterYes.some((it) => it.title === 'Garden Inn'), String(afterYes.length), s);
+    await press('Fine lunch');
+    await sleep(600);
+    await t('review held: a card with nothing held back adds at once',
+      !(await confirmOpen()) && (await itemsOf(s)).some((it) => it.title === 'Fine lunch'), '', s);
+  });
+
   /* ===== 2. Replace unbooked agenda: only eligible targeted items go ===== */
   const plans = [
     { id: 'old-1', type: 'activity', title: 'Old lunch idea', location: 'Kyoto', startDate: '2027-01-14', startTime: '12:00', endDate: '', endTime: '', status: 'to-book', cost: null, costNote: '', details: '', createdAt: '2026-11-01T00:00:00.000Z' },

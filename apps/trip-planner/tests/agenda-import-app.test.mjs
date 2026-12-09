@@ -326,6 +326,8 @@ test('a storage write that fails (quota) leaves the trip, the screen and the und
   assert.equal(storage.get(LS_KEY), before);
   assert.equal(app.$('#undoBtn').disabled, true, 'no undo step for a write that never happened');
   assert.ok(app.toasts().some(m => /could not be saved .* nothing was added/.test(m)), app.toasts().join(' | '));
+  await app.settle();
+  assert.equal(app.toasts().filter(m => /Could not save:/.test(m)).length, 0, 'taken back, so not also the generic unsaved-changes toast');
   assert.equal(app.$('#assistPasteBox').value.length > 0, true, 'the paste is still there to retry');
   await pasteAndAdd(app, KYOTO);
   assert.equal(stored(storage).items.length, 79, 'the retry adds the 19 once, not 38');

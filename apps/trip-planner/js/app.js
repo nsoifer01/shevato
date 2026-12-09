@@ -106,7 +106,7 @@
     nextUpEvent, defaultPackingItems,
     packingWho, packingRowsFor, packingProgress, packingRosterDrops, applyPackingRoster,
     tripAsTemplate,
-    validateItem, coverageGaps, tripStats, overlappingTrips, DATE_MIN, DATE_MAX, isDateInRange,
+    validateItem, carryHiddenEnd, coverageGaps, tripStats, overlappingTrips, DATE_MIN, DATE_MAX, isDateInRange,
     isIslandPlace, seaCrossing, distKm, validCoord, flagEmoji, compass, fmtDur, modeOptions,
     routeBadges, routeFlags, routeTips, routeLinks, modeLink, ROUTE_HONESTY,
     classifyGeoMatch, geoMatchNote, GEO_MATCH_RANK, GEO_MATCH_TEXT, geoAdminNames,
@@ -340,6 +340,15 @@
     if (failed === saveFailed) return;
     saveFailed = failed;
     renderSaveBanner();
+    // The banner sits at the top of the page, often scrolled out of view, so
+    // the first failure of a streak is also said where the traveller is
+    // looking. After the current task, so a caller that takes its change back
+    // and clears the state (an import) says it in its own words instead.
+    if (failed) {
+      queueMicrotask(() => {
+        if (saveFailed) toastError('Could not save: this device\'s storage is full. Your changes stay in this tab only until it closes.');
+      });
+    }
   }
   function renderSaveBanner() {
     let b = $('#saveBanner');
@@ -1057,7 +1066,9 @@
     // back-to-back legs that cannot hold: the second one leaves before the
     // first one lands, or so soon after that a small delay breaks the trip
     for (const c of connectionWarnings(items)) {
-      const text = c.kind === 'impossible'
+      const text = c.kind === 'duplicate'
+        ? `Likely duplicate: "${c.fromTitle}" is on the plan twice, both leaving ${fmtDate(c.departDate)} at ${fmtTime(c.departTime)}. Delete one if it was added twice.`
+        : c.kind === 'impossible'
         ? `Impossible connection: "${c.toTitle}" leaves ${fmtDate(c.departDate)} at ${fmtTime(c.departTime)}, before "${c.fromTitle}" arrives (${fmtDate(c.arriveDate)} at ${fmtTime(c.arriveTime)}). Check both times.`
         : `Tight connection: only ${c.minutes} ${c.minutes === 1 ? 'minute' : 'minutes'} between "${c.fromTitle}" arriving (${fmtTime(c.arriveTime)}) and "${c.toTitle}" leaving (${fmtTime(c.departTime)}) on ${fmtDate(c.departDate)}. Under ${TIGHT_CONNECTION_MIN} minutes is easy to miss.`;
       issues.push({ level: 'warn', text, ids: [c.fromId, c.toId] });
@@ -1573,6 +1584,8 @@
       const b = $(id);
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
+      // roving tabindex: Tab reaches the selected tab, the arrows the others
+      b.tabIndex = on ? 0 : -1;
     }
     document.body.classList.toggle('view-days', v === 'days');
     // Ratings belong to the two views that draw rows; the Map has none and an
@@ -1862,6 +1875,9 @@
   // draws them. There is no row to flash (that is the whole point of the
   // warning), so the highlight is temporary and clears itself rather than
   // leaving a second, permanent-looking state on the strip.
+  function scrollMotion() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  }
   let gapFlashTimer = null;
   function flashGapNights(gap) {
     const box = $('#stripBox');
@@ -1871,7 +1887,7 @@
       const d = cell.dataset.date;
       cell.classList.toggle('is-flash', !!d && d >= gap.start && d < gap.end);
     }
-    box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    box.scrollIntoView({ block: 'center', behavior: scrollMotion() });
     clearTimeout(gapFlashTimer);
     gapFlashTimer = setTimeout(() => {
       for (const cell of [...$('#strip').children]) cell.classList.remove('is-flash');
@@ -2443,7 +2459,12 @@
 
     if (ui.flashId) {
       const el = board.querySelector(`[data-id="${ui.flashId}"]`);
-      if (el) { el.classList.add('flash'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      if (el) {
+        el.classList.add('flash');
+        el.scrollIntoView({ behavior: scrollMotion(), block: 'center' });
+        // the warning's "show" button was redrawn away, so focus follows the jump
+        if (ui.flashFocus) { el.tabIndex = -1; el.focus({ preventScroll: true }); }
+      }
       // A jump into a row the filters hide used to do nothing at all: every
       // entry point (Issues panel, night strip, Up next chip, trip search,
       // duplicate) burned ui.flashId on a row that was never drawn. The item is
@@ -2455,6 +2476,7 @@
           () => { ui.flashId = wanted; clearFilters(); }, { action: 'Clear filters' });
       }
       ui.flashId = null;
+      ui.flashFocus = false;
     }
   }
 
@@ -2546,11 +2568,18 @@
   // digit by digit. The bar is decoration for the number beside it, never a
   // second claim: it stays the neutral accent even on an amber incomplete row,
   // because the honesty cue belongs on the text that names what is missing.
+  // A row whose every amount failed to convert shows the note ALONE, the Days
+  // card's rule (daySpendHtml): "$0.00 + 1 not converted" reads as "cost
+  // nothing", which is the one thing it does not say.
+  function breakdownValHtml(trip, total, missing) {
+    return (total || !missing ? moneyHtml(trip, total, undefined, 'total') : '')
+      + (missing ? `${total ? ' ' : ''}<small>+ ${missing} not converted</small>` : '');
+  }
+
   function typeTotalsHtml(trip) {
     const rows = costsByType(trip, activeRates(trip));
     if (!rows.length) return '';
     const shares = typeBarShares(rows);
-    const short = n => n ? ` <small>+ ${n} not converted</small>` : '';
     const html = rows.map((r, i) => {
       // costsByType emits the display grouping, so 'food' is a real row key
       // here: MODAL_TYPE_META is the table that has it (see rowLook).
@@ -2558,7 +2587,7 @@
       const missing = r.unconverted.length;
       return `<div class="tt-row${missing ? ' incomplete' : ''}" data-type="${esc(r.type)}">`
         + `<span class="tt-name"><span class="ty-ico" aria-hidden="true">${meta.icon}</span>${esc(meta.label)}</span>`
-        + `<span class="tt-val">${moneyHtml(trip, r.total, undefined, 'total')}${short(missing)}</span>`
+        + `<span class="tt-val">${breakdownValHtml(trip, r.total, missing)}</span>`
         + `<span class="tt-bar" aria-hidden="true"><i style="width:${(shares[i] * 100).toFixed(2)}%"></i></span>`
         + `</div>`;
     }).join('');
@@ -2587,12 +2616,11 @@
     const weeks = spendByWeek(trip, activeRates(trip));
     if (!weeks.length) return '';
     const shares = typeBarShares(weeks);
-    const short = n => n ? ` <small>+ ${n} not converted</small>` : '';
     const html = weeks.map((w, i) => {
       const missing = w.unconverted.length;
       return `<div class="tt-row${missing ? ' incomplete' : ''}" data-week="${esc(w.start)}">`
         + `<span class="tt-name" title="${esc(fmtRange(w.start, addDays(w.start, 6)))}">Week of ${esc(fmtDate(w.start, false))}</span>`
-        + `<span class="tt-val">${moneyHtml(trip, w.total, undefined, 'total')}${short(missing)}</span>`
+        + `<span class="tt-val">${breakdownValHtml(trip, w.total, missing)}</span>`
         + `<span class="tt-bar" aria-hidden="true"><i style="width:${(shares[i] * 100).toFixed(2)}%"></i></span>`
         + `</div>`;
     }).join('');
@@ -3079,8 +3107,38 @@
   // belongs to a stay that began earlier, so it is not "an event on this day".
   const dayClearCount = card => card.events.filter(ev => ev.kind !== 'checkout').length + card.untimed.length;
 
+  // The landing of an overnight leg listed on an earlier day (dayCards'
+  // `arrivals`). Like a check-out row it is that booking a second time, so it
+  // has no cost, no delete, no grip and no route-stop attributes: the day's
+  // route reads only `.dc-event[data-dist-label]` rows. It sits first, since
+  // nothing on the landing day happens before the landing.
+  function dayArrivalHtml(ev) {
+    const it = ev.item;
+    const look = rowLook(it);
+    const sm = STATUS_META[it.status] || STATUS_META['to-book'];
+    const edit = sharedMode ? '' :
+      `<button class="row-btn dc-edit" data-act="edit" data-id="${it.id}" title="Edit ${esc(it.title)}" aria-label="Edit ${esc(it.title)}">${PENCIL_SVG}</button>`;
+    return `<div class="dc-event dc-arrival ${look.cls} is-travel ${sm.cls}">
+      <div class="dc-rail">
+        <span class="dc-dot" role="img" aria-label="${esc(sm.label)}" title="${esc(sm.label)}"></span>
+        ${ev.time ? `<span class="dc-when">${esc(fmtTime(ev.time))}</span>` : ''}
+      </div>
+      <div class="dc-item">
+        <div class="dc-main">
+          <span class="dc-ico" role="img" aria-label="${esc(look.label)}" title="${esc(look.label)}">${look.icon}</span>
+          <div class="dc-label">
+            <span class="dc-tag">${it.type === 'flight' ? 'Lands' : 'Arrives'}</span>
+            <div class="dc-title">${esc(displayTitle(it))} <b style="color:var(--amber)">+${ev.plusDays}d</b></div>
+          </div>
+          <div class="dc-btns">${edit}</div>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function dayCardHtml(card, isToday, trip, issueById, tieIds) {
     const parts = [];
+    if (card.arrivals.length) parts.push(card.arrivals.map(dayArrivalHtml).join(''));
     if (card.events.length) parts.push(card.events.map(ev => dayEventHtml(ev, trip, issueById, tieIds)).join(''));
     if (card.untimed.length) {
       parts.push(`<div class="dc-untimed"><span class="dc-untimed-label">No time set</span>${card.untimed.map(ev => dayEventHtml(ev, trip, issueById, tieIds)).join('')}</div>`);
@@ -3477,10 +3535,10 @@
     const cards = [];
     for (const c of all) {
       const card = filtering
-        ? { ...c, events: c.events.filter(ev => matchesFilters(ev.item)), untimed: c.untimed.filter(ev => matchesFilters(ev.item)) }
+        ? { ...c, events: c.events.filter(ev => matchesFilters(ev.item)), untimed: c.untimed.filter(ev => matchesFilters(ev.item)), arrivals: c.arrivals.filter(ev => matchesFilters(ev.item)) }
         : c;
       card.clearCount = dayClearCount(c);
-      if (filtering && !card.events.length && !card.untimed.length) continue;
+      if (filtering && !card.events.length && !card.untimed.length && !card.arrivals.length) continue;
       cards.push(card);
     }
     for (const c of cards) {
@@ -3938,6 +3996,10 @@
   function ensureForecast(job) {
     const { id, place, dates } = job;
     if (!dates.length || forecastInflight.has(id) || !navigator.onLine) return;
+    // the typical-weather call's failure memo, so a failing forecast is not
+    // re-asked on every Days render
+    const failKey = 'forecast:' + id;
+    if (weatherFailedRecently(failKey)) return;
     const p = (async () => {
       const hit = await geocode(place);
       if (!hit.ok) return null;
@@ -3971,12 +4033,13 @@
       return painted;
     })()
       .then(painted => {
+        if (!painted) weatherFailAt.set(failKey, Date.now());
         if (painted && ui.view === 'days') painted.forEach(hit => applyForecast(hit.key, place, hit.rec));
         return painted;
       })
       // offline / geocode miss / bad response / timed out: the historical chip
       // stands as the answer for that day, so there is nothing to undo here
-      .catch(() => { /* fall back to the climate chip already painted */ })
+      .catch(() => { weatherFailAt.set(failKey, Date.now()); /* fall back to the climate chip already painted */ })
       .finally(() => forecastInflight.delete(id));
     forecastInflight.set(id, p);
   }
@@ -4155,16 +4218,15 @@
       const docs = await listDocs(itemId);
       if (gen !== docsListGen) return;
       list.innerHTML = docs.map(d => {
-        let preview;
-        if ((d.type || '').startsWith('image/')) {
-          const url = URL.createObjectURL(d.blob);
-          docObjectUrls.push(url);
-          preview = `<img src="${url}" alt="">`;
-        } else {
-          preview = `<span class="doc-file">📄</span>`;
-        }
+        // the thumbnail is also the way to read the document at full size: a
+        // link to the stored file, revoked with the rest on rebuild and close
+        const url = URL.createObjectURL(d.blob);
+        docObjectUrls.push(url);
+        const preview = (d.type || '').startsWith('image/')
+          ? `<img src="${url}" alt="">`
+          : `<span class="doc-file">📄</span>`;
         return `<div class="doc-thumb" data-doc-id="${d.id}">
-          <div class="doc-preview">${preview}</div>
+          <a class="doc-preview" href="${url}" target="_blank" rel="noopener" title="Open ${esc(d.name)}" aria-label="Open ${esc(d.name)} in a new tab">${preview}</a>
           <span class="doc-name" title="${esc(d.name)}">${esc(d.name)}</span>
           <button type="button" class="doc-remove" data-doc-remove="${d.id}" aria-label="Remove ${esc(d.name)}">✕</button>
         </div>`;
@@ -4298,11 +4360,16 @@
   // (newItemDefaults: the type, the date, the city). The preset always wins,
   // the item being edited always wins over both, and a derived value only ever
   // lands in a field that would otherwise have opened empty.
+  // The item as its form opened, so Save can tell whether another tab or
+  // device changed it meanwhile. The resolved place is left out: a lookup
+  // landing in this tab attaches one, and the form carries it across anyway.
+  const itemEditKey = it => JSON.stringify({ ...it, place: undefined });
   function openItemModal(itemId, preset) {
     ui.editingId = itemId;
     ui.itemTripId = openTripId;
     const pre = typeof preset === 'string' ? { startDate: preset } : (preset || {});
     const it = itemId ? activeTrip().items.find(x => x.id === itemId) : null;
+    ui.editingBase = it ? itemEditKey(it) : '';
     const preStay = !it && pre.type === 'stay';
     const auto = it ? null : newItemDefaults(activeTrip(), {
       today: todayIso(),
@@ -4855,6 +4922,7 @@
       bookBy: $('#inBookBy').value,
       details: $('#inDetails').value.trim(),
     };
+    if (carryEnd) Object.assign(it, carryHiddenEnd(prev, it));
     // Food & Drink stores the kind in its own field and NOTHING in the title:
     // the title the traveller typed is the venue's name and is saved verbatim.
     // Switching away from Food & Drink drops the field, so an item that stops
@@ -5028,6 +5096,14 @@
       if (idx < 0) {
         toastError('That item is no longer in this trip, so nothing was saved');
         closeAllOverlays();
+        return;
+      }
+      // Changed since the form opened: saving would silently put the older
+      // values back. The first press says so; pressing again saves this form.
+      const nowKey = itemEditKey(trip.items[idx]);
+      if (nowKey !== ui.editingBase) {
+        ui.editingBase = nowKey;
+        formError('This item was changed in another tab or on another device after you opened it. Save again to replace that change with what is in this form, or Cancel to keep it.');
         return;
       }
       it.createdAt = trip.items[idx].createdAt;
@@ -8971,7 +9047,10 @@
       if (ui.editingId !== (item && item.id) || modalType !== 'flight') return;
       const { from, to } = parseFlightAirports(title, list);
       if (!from || !to) return;
-      flightPick = { from, to, wrote: title.trim() };
+      // Only a title the pickers would have written is theirs to rewrite; a
+      // multi-leg "SHV to ATL to DTW to HND" or a note is the traveller's.
+      const composed = flightTitleFromAirports(from, to);
+      flightPick = { from, to, wrote: title.trim() === composed ? composed : '' };
       $('#inFlightFrom').value = airportLabel(from);
       $('#inFlightTo').value = airportLabel(to);
     });
@@ -10161,10 +10240,16 @@
     saveChat(tripId, history);
   }
 
+  // A full storage refuses the write; the id is then kept for this page only,
+  // so the request still goes out instead of the throw reading as a network
+  // or quota failure with nothing sent.
+  let sessionClientId = '';
   function assistClientId() {
-    let id = localStorage.getItem(CLIENT_ID_KEY);
-    if (!id) { id = uid(); localStorage.setItem(CLIENT_ID_KEY, id); }
-    return id;
+    const stored = localStorage.getItem(CLIENT_ID_KEY);
+    if (stored) return stored;
+    if (!sessionClientId) sessionClientId = uid();
+    try { localStorage.setItem(CLIENT_ID_KEY, sessionClientId); } catch { /* full: kept in memory */ }
+    return sessionClientId;
   }
 
   // Drops chat threads whose trip no longer exists anywhere: not in the db,
@@ -10703,7 +10788,10 @@
         });
       }
     } catch {
-      throw assistError('Network error, check your connection and try again.');
+      // the only abort is the timer's: the request went out and nothing came back
+      throw assistError(ctrl.signal.aborted
+        ? 'The AI provider did not answer in time. Try again, or use Copy & paste.'
+        : 'Network error, check your connection and try again.');
     } finally {
       clearTimeout(timer);
     }
@@ -10752,7 +10840,9 @@
         signal: ctrl.signal,
       });
     } catch {
-      throw assistError('Network error, check your connection and try again.');
+      throw assistError(ctrl.signal.aborted
+        ? 'The assistant did not answer in time. Try again, or use Copy & paste.'
+        : 'Network error, check your connection and try again.');
     } finally {
       clearTimeout(timer);
     }
@@ -11563,8 +11653,12 @@
     const remove = new Set(plan.removeIds);
     trip.items = before.filter(it => !remove.has(it.id)).concat(built);
     normalizeOrders(trip.items);
+    const failedBefore = saveFailed;
     if (!save()) {
       trip.items = before;
+      // taken back, so nothing new is unsaved: the banner (and its toast) stay
+      // as they were before the import, as the JSON import does
+      setSaveFailed(failedBefore);
       render();
       toastError('The trip could not be saved (storage may be full), so nothing was added.');
       return false;
@@ -12227,6 +12321,9 @@
   // cache they describe is session-only too.
   const rowRatingAsked = new Set();
   const rowRatingQuota = new Set();
+  // and which a request that never got an answer (a hang, an unreadable reply)
+  // withdrew: that is not a quota, so the row must not say it is
+  const rowRatingUnreached = new Set();
   // The keys the last BULK load asked for. The toolbar button reads "Loading
   // ratings…" only while one of THESE is in flight: a single slow click must
   // never lock the bulk option for the rest of the view.
@@ -12238,7 +12335,8 @@
   //   settled  the cache has an answer with no star (no match, no rating yet)
   //   loading  queued or on the wire
   //   quota    asked for, and refused by a quota pause; not retried by itself
-  //   failed   asked for, and Google did not answer (parked 10 min by the queue)
+  //   unreached asked for, and the request failed in transit; not retried by itself
+  //   failed  asked for, and Google did not answer (parked 10 min by the queue)
   //   idle     nobody has asked
   function rowRatingState(key) {
     const entry = placesCache.get(key);
@@ -12258,6 +12356,7 @@
     }
     if (placesQueue.isPending(key)) return { state: 'loading' };
     if (rowRatingQuota.has(key)) return { state: 'quota' };
+    if (rowRatingUnreached.has(key)) return { state: 'unreached' };
     if (rowRatingAsked.has(key)) return { state: 'failed' };
     return { state: 'idle' };
   }
@@ -12274,6 +12373,9 @@
       text = 'Rating unavailable (quota limit)';
       const st = placesQueue.status();
       title = 'Google ratings are paused: ' + placesPauseReason(st.scope || 'free_month') + '. Nothing is retried on its own; press again once the limit has reset.';
+    } else if (s.state === 'unreached') {
+      text = 'Google ratings could not be reached, try again';
+      title = 'The ratings lookup did not answer (no connection, a timeout or an unreadable reply). Nothing is retried on its own; press to try again.';
     } else if (s.state === 'failed') { text = 'Rating unavailable'; title = 'Google did not answer for this place. Press to try again in a few minutes.'; }
     if (btn.hidden !== hidden) btn.hidden = hidden;
     if (btn.disabled !== disabled) btn.disabled = disabled;
@@ -12314,7 +12416,8 @@
     if (st.off) { text = 'Google ratings unavailable'; disabled = true; }
     else if (pending) { text = 'Loading ratings…'; disabled = true; busy = true; }
     else if (done) { text = 'All ratings loaded'; icon = '✓'; disabled = true; }
-    else if (st.paused && st.scope) { text = 'Ratings paused (quota limit)'; disabled = true; }
+    else if (st.paused && st.scope && st.scope !== 'network') { text = 'Ratings paused (quota limit)'; disabled = true; }
+    else if (rows.some(el => el.dataset.state === 'unreached')) text = 'Google ratings could not be reached, try again';
     if (label.textContent !== text) label.textContent = text;
     const ico = $('#ratingsLoadAllIcon');
     if (ico && ico.textContent !== icon) ico.textContent = icon;
@@ -12334,14 +12437,18 @@
     const mine = [...rowRatingAsked].filter(k => placesQueue.isPending(k));
     if (!mine.length) return;
     placesQueue.drop(mine);
-    for (const k of mine) if (!placesQueue.isPending(k)) rowRatingQuota.add(k);
+    const into = st.scope === 'network' ? rowRatingUnreached : rowRatingQuota;
+    for (const k of mine) if (!placesQueue.isPending(k)) into.add(k);
   }
 
   function requestRowRatings(lookups, priority) {
     const st = placesQueue.status();
     if (st.off) { toast('Google ratings are not available on this site right now.'); return 0; }
     for (const l of lookups) rowRatingAsked.add(l.key);
-    if (st.paused && st.scope) {
+    for (const l of lookups) rowRatingUnreached.delete(l.key);
+    // a `network` pause is a few seconds of backoff after a request that got no
+    // answer, not an allowance: a press then queues, and goes out when it ends
+    if (st.paused && st.scope && st.scope !== 'network') {
       for (const l of lookups) rowRatingQuota.add(l.key);
       toast('Google ratings are paused for now - ' + placesPauseReason(st.scope) + '.');
       syncRowRatings();
@@ -12427,7 +12534,7 @@
       if (!open || open.id !== b.tripId) { dayPlaceBatches.delete(b); continue; }
       if ([...b.keys].some(k => placesQueue.isPending(k))) continue;
       dayPlaceBatches.delete(b);
-      const tally = { loaded: 0, settled: 0, quota: 0, failed: 0 };
+      const tally = { loaded: 0, settled: 0, quota: 0, unreached: 0, failed: 0 };
       for (const k of b.keys) {
         const st = rowRatingState(k).state;
         if (st in tally) tally[st]++;
@@ -12435,6 +12542,7 @@
       const parts = [`${tally.loaded} place${tally.loaded === 1 ? '' : 's'} found with a rating`];
       if (tally.settled) parts.push(`${tally.settled} with no rating or no match on Google`);
       if (tally.quota) parts.push(`${tally.quota} not looked up (quota limit)`);
+      if (tally.unreached) parts.push(`${tally.unreached} not looked up (Google ratings could not be reached, press Check rating to try again)`);
       if (tally.failed) parts.push(`${tally.failed} Google did not answer for (press Check rating to retry)`);
       toast(`${b.label}: ${parts.join(', ')}.`);
     }
@@ -13544,6 +13652,10 @@
     return [...card.querySelectorAll('input[type="radio"]')].map(r => r.value);
   }
 
+  // validateTripAction's `held` reasons are the bulk import's own clauses
+  // ("overlaps the nights of ...", "is on <date>, outside the trip's dates")
+  const heldSentence = r => `This ${r}.`;
+
   function proposalCard(pid, p, trip) {
     const d = p.display;
     const card = document.createElement('div');
@@ -13563,7 +13675,9 @@
     const meta = [d.meal ? mealLabel(d.meal) : '', isIsoDate(d.startDate) ? fmtDate(d.startDate) : '',
       d.startTime ? fmtTime(d.startTime) : ''].filter(Boolean).join(' · ');
     const costStr = proposalCostStr(d, trip);
-    const acceptLabel = p.op === 'add' ? 'Add to trip' : (p.op === 'update' ? 'Apply change' : 'Remove from trip');
+    // already on the plan: the add says it would be a second copy (acceptProposal)
+    if (p.duplicateOf) card.dataset.addAnyway = '1';
+    const acceptLabel = p.op === 'add' ? (p.duplicateOf ? 'Add anyway' : 'Add to trip') : (p.op === 'update' ? 'Apply change' : 'Remove from trip');
     const opWord = p.op === 'add' ? 'Add' : (p.op === 'update' ? 'Update' : 'Remove');
     // a destructive proposal takes the destructive button, not a green one
     const acceptCls = p.op === 'remove' ? 'btn danger' : 'btn primary';
@@ -13573,6 +13687,7 @@
       ${meta ? `<div class="ap-meta">${esc(meta)}</div>` : ''}
       ${costStr ? `<div class="ap-cost"${d.estCost != null ? ` title="${esc(EST_COST_TITLE)}"` : ''}>${esc(costStr)}</div>` : ''}
       ${p.duplicateOf ? '<div class="ap-dup">Already on your plan at this time</div>' : ''}
+      ${p.op === 'add' && p.held ? p.held.map(r => `<div class="ap-dup ap-held">${esc(heldSentence(r))}</div>`).join('') : ''}
       ${proposalDistHtml(p, trip)}
       ${proposalPlaceHtml(p)}
       ${proposalHoursHtml(p)}
@@ -13637,6 +13752,9 @@
       details: String(f.details || '').slice(0, DETAILS_MAX),
       createdAt: new Date().toISOString(),
     };
+    // the bulk import's rule: a longer title or place keeps a shortened copy
+    // and the whole text moves into details
+    for (const [k, max] of Object.entries(TEXT_KEPT_WHOLE)) if (typeof item[k] === 'string') keepWholeText(item, k, max);
     if (f.mapsQuery) item.mapsQuery = f.mapsQuery;
     // A category the validator recognised is STRUCTURED metadata, never text in
     // the title: "Snack: Mary's Chocolate" is stored as meal:'snack' with the
@@ -13678,6 +13796,7 @@
       it.estCostCurrency = f.costCurrency;
     }
     if (f.details !== undefined) it.details = String(f.details).slice(0, DETAILS_MAX);
+    for (const [k, max] of Object.entries(TEXT_KEPT_WHOLE)) if (typeof it[k] === 'string') keepWholeText(it, k, max);
     if (f.mapsQuery) it.mapsQuery = f.mapsQuery;
     if (f.meal && (f.type || it.type) === 'activity') it.meal = f.meal;
     // An update that moves the venue or the city re-resolves; one that only
@@ -13818,6 +13937,26 @@
     const res = validateTripAction(action, trip); // re-validate against CURRENT state
     if (!res.ok) { assistActions.delete(pid); markProposalStale(card); return; }
     const p = res.proposal;
+    // Something already on the plan (the same booking read twice) is added
+    // only from a button that says "Add anyway": a second copy counts its
+    // price twice. proposalCard labels it up front; a duplicate that appeared
+    // after the card was drawn relabels it here and waits for a second press.
+    if (p.op === 'add' && p.duplicateOf && card.dataset.addAnyway !== '1') {
+      card.dataset.addAnyway = '1';
+      const btn = card.querySelector('.assist-accept');
+      if (btn) btn.textContent = 'Add anyway';
+      toast('This is already on your plan at this time. Press "Add anyway" to add it a second time.');
+      return;
+    }
+    // What the bulk import holds back (a clash with a stay or a leg, a date
+    // outside the trip) is added from here only after a confirmation that
+    // names it. The pid is stamped, so picking another option in a set asks
+    // again.
+    if (p.op === 'add' && p.held && card.dataset.heldOk !== pid) {
+      confirmDialog('Add it anyway?', `${p.held.map(heldSentence).join(' ')} The agenda import holds this back for the same reason.`,
+        'Add anyway', () => { card.dataset.heldOk = pid; acceptProposal(pid, card, restore); }, { icon: '⚠️', tone: 'primary' });
+      return;
+    }
     // A proposal whose verified hours refuse the proposed time (closed), or
     // leave less of the visit than its category's minimum recommendation
     // window (closingSoon), is REFUSED, not confirmed through: there is no
@@ -13876,13 +14015,15 @@
           // splitMealTitle fallback stays for a title that somehow still
           // carries a prefix (an old cached reply, a hand-pasted one).
           const split = f.type === 'activity' && !f.meal ? splitMealTitle(f.title) : null;
-          openItemModal(null, {
+          const pre = {
             type: f.type, title: (split ? split.title : f.title) || '',
             meal: f.meal || (split ? split.meal : ''),
             location: f.location || '',
             startDate: p.display.startDate || '', startTime: p.display.startTime || '',
             details: f.details || '',
-          });
+          };
+          for (const k of ['title', 'location']) keepWholeText(pre, k, TEXT_KEPT_WHOLE[k]);
+          openItemModal(null, pre);
         });
       return;
     }
@@ -14352,6 +14493,14 @@
   // Genuine failures (a bad import, a share link that will not open) route here
   // so they read as errors, not the neutral confirmations Undo toasts use.
   function toastError(msg) { toast(msg, null, { error: true }); }
+  // A display preference applies at once; a full storage only costs keeping it.
+  function storePref(key, value, msg) {
+    try { localStorage.setItem(key, value); } catch {
+      toastError(`${msg} for this visit. It could not be saved on this device (storage is full).`);
+      return;
+    }
+    toast(msg);
+  }
 
   // ---------- events ----------
   // The phone overflow menu (see index.html .tb-more-wrap): every row proxies
@@ -14692,9 +14841,25 @@
       window.scrollTo({ top: Math.max(0, y), behavior: 'auto' });
     });
   }
+  // the toolbar's live height feeds the phone scroll-padding-top (styles.css)
+  // that keeps keyboard focus out from under it while it sticks
+  const toolbarEl = $('.toolbar');
+  new ResizeObserver(() => document.documentElement.style.setProperty('--tp-toolbar-h', toolbarEl.offsetHeight + 'px'))
+    .observe(toolbarEl);
   $('#viewTimeline').addEventListener('click', () => setView('timeline'));
   $('#viewDays').addEventListener('click', () => setView('days'));
   $('#viewMap').addEventListener('click', () => setView('map'));
+  // ARIA tabs pattern: Left/Right (wrapping), Home and End select a view
+  $('.view-switch').addEventListener('keydown', e => {
+    const tabs = [...e.currentTarget.querySelectorAll('[role="tab"]:not(:disabled)')];
+    const at = tabs.indexOf(document.activeElement);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (at < 0 || to === undefined) return;
+    e.preventDefault();
+    const next = tabs[(to + tabs.length) % tabs.length];
+    next.click();
+    next.focus();
+  });
   $('#ratingsLoadAll').addEventListener('click', () => loadAllRowRatings());
   $('#selectBtn').addEventListener('click', () => {
     if (selMode) exitSelectMode();
@@ -14917,29 +15082,26 @@
     else if (act === 'import') $('#importFile').click();
     else if (act === 'timefmt') {
       use24h = !use24h;
-      localStorage.setItem(TIMEFMT_KEY, use24h ? '24' : '12');
       syncTimefmtLabel();
       render();
-      toast(use24h ? 'Times now shown as 24-hour' : 'Times now shown as 12-hour');
+      storePref(TIMEFMT_KEY, use24h ? '24' : '12', use24h ? 'Times now shown as 24-hour' : 'Times now shown as 12-hour');
     }
     else if (act === 'tempunit') {
       useF = !useF;
-      localStorage.setItem(TEMPUNIT_KEY, useF ? 'f' : 'c');
       setTempUnit(useF ? 'f' : 'c');
       syncTempunitLabel();
       render();
-      toast(useF ? 'Temperatures now shown in Fahrenheit' : 'Temperatures now shown in Celsius');
+      storePref(TEMPUNIT_KEY, useF ? 'f' : 'c', useF ? 'Temperatures now shown in Fahrenheit' : 'Temperatures now shown in Celsius');
     }
     else if (act === 'distunit') {
       useKm = !useKm;
-      localStorage.setItem(DISTUNIT_KEY, useKm ? 'km' : 'mi');
       setDistanceUnit(useKm ? 'km' : 'mi');
       syncDistunitLabel();
       render();
       // the assistant's chips live outside render()'s views, so they repaint
       // through the shared pass like every other distance surface
       refreshDistances();
-      toast(useKm ? 'Distances now shown in kilometers' : 'Distances now shown in miles');
+      storePref(DISTUNIT_KEY, useKm ? 'km' : 'mi', useKm ? 'Distances now shown in kilometers' : 'Distances now shown in miles');
     }
     else if (act === 'delete-trip') {
       const t = activeTrip();
@@ -14992,15 +15154,28 @@
     if (fn) fn();
   });
 
-  ['searchBox', 'filterType', 'filterStatus'].forEach(id => {
-    $('#' + id).addEventListener('input', () => {
-      ui.search = $('#searchBox').value.trim();
-      ui.filterType = $('#filterType').value;
-      ui.filterStatus = $('#filterStatus').value;
-      // select mode survives a filter change; syncSelectUi prunes the selection
-      // to the rows the next render actually draws
-      render();
-    });
+  let searchTimer = null;
+  function applyToolbarFilters() {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+    ui.search = $('#searchBox').value.trim();
+    ui.filterType = $('#filterType').value;
+    ui.filterStatus = $('#filterStatus').value;
+    // select mode survives a filter change; syncSelectUi prunes the selection
+    // to the rows the next render actually draws
+    render();
+  }
+  ['filterType', 'filterStatus'].forEach(id => $('#' + id).addEventListener('input', applyToolbarFilters));
+  // Typing waits for a pause: one render of a long trip's Days view costs up
+  // to ~150 ms, so drawing it on every key made typing lag. Enter and an
+  // emptied box apply at once.
+  $('#searchBox').addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    if (!$('#searchBox').value.trim()) applyToolbarFilters();
+    else searchTimer = setTimeout(applyToolbarFilters, 150);
+  });
+  $('#searchBox').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && searchTimer) applyToolbarFilters();
   });
   $('#clearFiltersBtn').addEventListener('click', clearFilters);
   // delegated: the traveller select is rebuilt whenever the roster changes, so
@@ -15018,7 +15193,7 @@
     // panel is on screen in all three views, and the flashed row only exists on
     // the timeline, so the view has to come along or "show" flashes a row inside
     // a hidden board and burns ui.flashId doing it
-    if (a) { ui.view = 'timeline'; ui.flashId = a.dataset.jump; render(); return; }
+    if (a) { ui.view = 'timeline'; ui.flashId = a.dataset.jump; ui.flashFocus = true; render(); return; }
     // the gap pair: light up the uncovered nights, or open the Add-item form
     // already filled in for them. Both read the gap off the issue list this
     // panel was drawn from, so neither can name a range the warning does not.
@@ -15311,6 +15486,8 @@
     }
     if (key !== LS_KEY) return;
     if (localStorage.getItem(LS_KEY) === lastSaved) return; // same bytes, nothing to reconcile
+    const beforeId = openTripId;
+    const hadOpen = !!beforeId && db.trips.some(t => t.id === beforeId);
     db = loadDb();
     repairDb(true);
     ensureTrip(false);
@@ -15319,6 +15496,8 @@
     undoFuture.length = 0;
     markSaved();
     render();
+    // ensureTrip has already moved off it; say so, as the cross-device path does
+    if (hadOpen && !db.trips.some(t => t.id === beforeId)) toast('The trip you had open was deleted in another tab');
   }
   const TAB_SYNC_KEYS = [LS_KEY, TIMEFMT_KEY, TEMPUNIT_KEY, DISTUNIT_KEY];
   if (window.ShevatoTabSync) {

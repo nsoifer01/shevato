@@ -352,6 +352,17 @@ export async function run({ base, cdpPort }) {
       await t(`tp-ui P ${name}: Save is on screen and hit-testable`, save.inView && save.hits, JSON.stringify(save), s);
       await escape(s);
 
+      // 2026-12-09 audit: once the PAGE was scrolled, the site back-to-top
+      // button sat over the right part of Save on a phone and took the tap.
+      await evaluate(s, `window.scrollTo(0, document.documentElement.scrollHeight)`);
+      await sleep(500);
+      await openAddItem(s);
+      await sleep(500);
+      const across = await evaluate(s, `(()=>{const b=document.getElementById('itemSaveBtn'); const r=b.getBoundingClientRect();
+        return [r.left+4, r.left+r.width/2, r.right-4].map(x=>{const e=document.elementFromPoint(x, r.top+r.height/2); return !!e && (e===b || b.contains(e))})})()`);
+      await t(`tp-ui P ${name}: on a scrolled page, Save takes a tap anywhere across it`, across.every(Boolean), JSON.stringify(across), s);
+      await escape(s);
+
       // Days view stays usable
       await switchView(s, 'days');
       await t(`tp-ui P ${name}: no horizontal overflow in Days view`, (await overflow()) <= 1, `overflow=${await overflow()}px`, s);
@@ -911,6 +922,122 @@ export async function run({ base, cdpPort }) {
       fromPick.place === 'Tokyo' && afterMove.place === 'Tokyo',
       `pick=${JSON.stringify(fromPick)} moved=${JSON.stringify(afterMove)}`, s);
     await escape(s);
+  });
+
+  /* ---- F2. a multi-leg flight title is the traveller's (real-trip audit g1 D3) ---- */
+  // The To picker showed the SECOND airport of "SHV to ATL to DTW to HND", and
+  // re-picking From rewrote the title to two airports, dropping two legs.
+  freshIds();
+  const MULTI = 'Shreveport (SHV) to Atlanta (ATL) to Detroit (DTW) to Tokyo (HND)';
+  const multiLeg = item({ type: 'flight', title: MULTI, startDate: iso(30), startTime: '06:00' });
+  const twoLeg = item({ type: 'flight', title: 'Tokyo (HND) to Paris (CDG)', startDate: iso(32), startTime: '10:00' });
+  await withPage('tp-ui F2', { db: dbOf([trip({ name: 'Flights', items: [multiLeg, twoLeg] })]) }, async (s) => {
+    const visiblePop = `[...document.querySelectorAll('.cb-pop')].find(x=>!x.hidden)`;
+    const pickers = () => evaluate(s, `({ from: document.getElementById('inFlightFrom').value,
+      to: document.getElementById('inFlightTo').value, title: document.getElementById('inTitle').value })`);
+    const repickFrom = async (code) => {
+      await evaluate(s, `document.getElementById('inFlightFrom').value=''`);
+      await typeInto(s, '#inFlightFrom', code);
+      await waitForExpr(s, `(()=>{const p=${visiblePop}; return !!p && p.children.length>0})()`, { timeout: 6000 });
+      await clickSel(s, '.cb-pop:not([hidden]) .cb-opt', { settle: 400 });
+    };
+    await switchView(s, 'timeline');
+    await clickSel(s, `.tp-row[data-id="${multiLeg.id}"] [data-act="edit"]`, { settle: 500 });
+    await waitForExpr(s, `!!document.getElementById('inFlightTo').value`, { timeout: 6000 });
+    const opened = await pickers();
+    await t('tp-ui F2: a multi-leg title fills To with the LAST airport',
+      opened.from === 'Shreveport (SHV)' && opened.to === 'Tokyo (HND)', JSON.stringify(opened), s);
+    await repickFrom('DFW');
+    const after = await pickers();
+    await t('tp-ui F2: re-picking an airport never rewrites a multi-leg title',
+      after.from === 'Dallas-Fort Worth (DFW)' && after.title === MULTI, JSON.stringify(after), s);
+    await escape(s);
+
+    // the neighbour: a title the pickers themselves would write still follows them
+    await clickSel(s, `.tp-row[data-id="${twoLeg.id}"] [data-act="edit"]`, { settle: 500 });
+    await waitForExpr(s, `!!document.getElementById('inFlightTo').value`, { timeout: 6000 });
+    await repickFrom('DFW');
+    const two = await pickers();
+    await t('tp-ui F2: a picker-shaped two-airport title follows a re-pick',
+      two.title === 'Dallas-Fort Worth (DFW) to Paris (CDG)', JSON.stringify(two), s);
+    await escape(s);
+  });
+
+  /* ---- A. keyboard, search and motion (real-trip audit g4) ---------------- */
+  freshIds();
+  const seedA = standardTrip();
+  await withPage('tp-ui A', { db: dbOf([seedA]) }, async (s) => {
+    // U1: the view tabs follow the ARIA tabs pattern
+    const tabState = () => evaluate(s, `({ focus: document.activeElement.id,
+      on: [...document.querySelectorAll('.view-switch [role=tab]')].filter(b => b.classList.contains('on')).map(b => b.id),
+      zero: [...document.querySelectorAll('.view-switch [role=tab]')].filter(b => b.tabIndex === 0).map(b => b.id) })`);
+    await evaluate(s, `document.getElementById('viewTimeline').focus()`);
+    const steps = [];
+    for (const [key, code, kc] of [['ArrowRight', 'ArrowRight', 39], ['End', 'End', 35], ['Home', 'Home', 36], ['ArrowLeft', 'ArrowLeft', 37]]) {
+      await pressKey(s, key, code, kc);
+      await sleep(300);
+      steps.push(await tabState());
+    }
+    const want = ['viewDays', 'viewMap', 'viewTimeline', 'viewMap'];
+    await t('tp-ui A: Right/End/Home/Left (wrapping) move focus and selection across the view tabs',
+      steps.every((st, i) => st.focus === want[i] && st.on.join() === want[i] && st.zero.join() === want[i]), JSON.stringify(steps), s);
+
+    // U3: both focusable maps have a name
+    const maps = await evaluate(s, `['mapCanvas', 'dayRouteCanvas'].map(id => { const e = document.getElementById(id); return e.getAttribute('role') + ':' + (e.getAttribute('aria-label') || '') })`);
+    await t('tp-ui A: the Map view and Day route maps are named regions', maps.every(m => /^region:.+/.test(m)), JSON.stringify(maps), s);
+    await pressKey(s, 'Home', 'Home', 36);
+    await sleep(300);
+
+    // D2: typing waits for a pause; an emptied box and Enter apply at once
+    const rowsNow = (js) => evaluate(s, `(()=>{const b=document.getElementById('searchBox'); ${js}; return document.querySelectorAll('#board .tp-row').length})()`);
+    const before = await evaluate(s, `document.querySelectorAll('#board .tp-row').length`);
+    const typed = await rowsNow(`b.value='zzz-no-match'; b.dispatchEvent(new Event('input',{bubbles:true}))`);
+    await t('tp-ui A: a search keystroke does not re-render synchronously', before > 0 && typed === before, `before=${before} typed=${typed}`, s);
+    await t('tp-ui A: the typed search applies after the pause',
+      await waitForExpr(s, `document.querySelectorAll('#board .tp-row').length === 0`, { timeout: 3000 }), '', s);
+    const cleared = await rowsNow(`b.value=''; b.dispatchEvent(new Event('input',{bubbles:true}))`);
+    await t('tp-ui A: emptying the search box applies at once', cleared === before, `cleared=${cleared}`, s);
+    const entered = await rowsNow(`b.value='zzz-no-match'; b.dispatchEvent(new Event('input',{bubbles:true})); b.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+    await t('tp-ui A: Enter applies the search at once', entered === 0, `entered=${entered}`, s);
+    await rowsNow(`b.value=''; b.dispatchEvent(new Event('input',{bubbles:true}))`);
+
+    // U5: reduced motion stops the dialog and toast pop
+    await s.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await openAddItem(s);
+    const anim = await evaluate(s, `(()=>{const d=document.createElement('div'); d.className='toast'; document.getElementById('toasts').appendChild(d);
+      const r={ modal: getComputedStyle(document.querySelector('#itemOverlay .modal')).animationName, toast: getComputedStyle(d).animationName }; d.remove(); return r})()`);
+    await t('tp-ui A: reduced motion: no dialog or toast animation', anim.modal === 'none' && anim.toast === 'none', JSON.stringify(anim), s);
+    await escape(s);
+    await s.send('Emulation.setEmulatedMedia', { features: [] });
+  });
+
+  /* ---- A2. focus never ends under the phone's sticky chrome (audit g4 D1) ---- */
+  freshIds();
+  const seedA2 = standardTrip(30, {});
+  for (let d = 0; d < 12; d++) {
+    for (const hh of ['09', '13', '18']) seedA2.items.push(item({ title: `Stop ${d}-${hh}`, location: 'Tokyo', startDate: iso(31 + (d % 3)), startTime: `${hh}:00` }));
+  }
+  await withPage('tp-ui A2', { db: dbOf([seedA2]), viewport: [390, 844] }, async (s) => {
+    await switchView(s, 'days');
+    // U4: the day row's Google Maps link is a 24px target
+    const links = await evaluate(s, `[...document.querySelectorAll('#daysList .dc-facts .tp-maps-link')].map(a => Math.round(a.getBoundingClientRect().height))`);
+    await t('tp-ui A2: the Days "Google Maps" link is at least 24px tall at 390', links.length > 0 && links.every(h => h >= 24), JSON.stringify(links.slice(0, 6)), s);
+    const hidden = [];
+    for (const filters of [false, true]) {
+      await evaluate(s, `document.body.classList.toggle('tp-filters-open', ${filters})`);
+      await sleep(300);
+      await evaluate(s, `(()=>{const b=[...document.querySelectorAll('#daysList button')]; const x=b[b.length-1]; x.scrollIntoView({block:'end'}); x.focus(); return 1})()`);
+      for (let i = 0; i < 30; i++) {
+        await pressKey(s, 'Tab', 'Tab', 9, 8);
+        const o = await evaluate(s, `(()=>{const a=document.activeElement; if(!a||a===document.body) return null; const r=a.getBoundingClientRect();
+          const pts=[[r.left+r.width/2,r.top+r.height/2],[r.left+2,r.top+2],[r.right-2,r.bottom-2]];
+          const under=pts.every(([x,y])=>{const h=document.elementFromPoint(x,y); return !!h && !!h.closest('#header, .toolbar') && !a.contains(h) && !h.contains(a)});
+          return under ? (a.getAttribute('aria-label')||a.textContent||'').trim().slice(0,30) : null})()`);
+        if (o) hidden.push((filters ? 'filters:' : '') + o);
+      }
+    }
+    await t('tp-ui A2: Shift+Tab never leaves focus fully under the header and sticky toolbar at 390',
+      hidden.length === 0, JSON.stringify(hidden.slice(0, 4)), s);
   });
 
   return R;

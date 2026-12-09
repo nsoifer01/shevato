@@ -5,6 +5,7 @@
 //      "Mark booked")
 //   O. Days view rendering (check-in/out, timed rows, covered-empty day,
 //      no-bed day, cancelled rows, Maps link, manual tie ordering)
+//   O4. an overnight leg's landing row on the landing day (no route stop)
 //   O2. the day-card header overflow menu (open/close/Escape/outside click)
 //   O3. Food & Drink as a real type + category (migration, form, filters,
 //       icon-only cards with an accessible category name)
@@ -163,6 +164,18 @@ export async function run({ base, cdpPort }) {
     // "show" jumps to and flashes the named row
     await clickSel(s, `.issue-jump[data-jump]`, { settle: 600 });
     await t('tp-views L: warning "show" flashes the row', await evaluate(s, `!!document.querySelector('#board .tp-row.flash')`), '', s);
+    await t('tp-views L: focus follows "show" to the flashed row',
+      await evaluate(s, `document.activeElement === document.querySelector('#board .tp-row.flash')`),
+      await evaluate(s, `document.activeElement.tagName + '.' + document.activeElement.className`), s);
+    // reduced motion: the jump scrolls instantly instead of smoothly
+    await s.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await evaluate(s, `(()=>{ window.__siv = []; const o = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (a) { window.__siv.push(a && a.behavior); return o.call(this, a); };
+      document.getElementById('issuesDetails').open = true; return 1 })()`);
+    await clickSel(s, `.issue-jump[data-jump]`, { settle: 600 });
+    const siv = await evaluate(s, `window.__siv`);
+    await t('tp-views L: under reduced motion the jump never scrolls smoothly', siv.length > 0 && !siv.includes('smooth'), JSON.stringify(siv), s);
+    await s.send('Emulation.setEmulatedMedia', { features: [] });
 
     // gap "show" rings exactly the uncovered night cells in the strip
     await evaluate(s, `document.getElementById('issuesDetails').open = true`);
@@ -236,6 +249,32 @@ export async function run({ base, cdpPort }) {
     await switchView(s, 'timeline');
     await switchView(s, 'days');
     await t('tp-views O: switching views never writes data', (await evaluate(s, `localStorage.getItem(${JSON.stringify(LS_KEY)})`)) === bytesAfterOrder && bytesAfterOrder !== bytesBefore, '', s);
+  });
+
+  /* ------------- O4. an overnight leg's landing on the landing day -------- */
+  // 2026-12-09 audit: the flight home's landing day read "No plans yet".
+  freshIds();
+  const homeFlight = item({ type: 'flight', title: 'Tokyo (HND) to Shreveport (SHV)', location: 'Tokyo', startDate: iso(32), startTime: '22:55', endDate: iso(33), endTime: '11:35', status: 'booked', cost: 700, costCurrency: 'USD' });
+  const o4Trip = trip({
+    name: 'Landing trip',
+    items: [
+      item({ type: 'stay', title: 'Harbour Hotel', location: 'Tokyo', startDate: iso(30), endDate: iso(32), status: 'booked' }),
+      homeFlight,
+    ],
+  });
+  await withPage('tp-views O4', { db: dbOf([o4Trip]) }, async (s) => {
+    await switchView(s, 'days');
+    const land = await evaluate(s, `(()=>{const c=[...document.querySelectorAll('.day-card')].find(x=>x.dataset.date===${JSON.stringify(iso(33))});
+      if(!c) return null; const rows=[...c.querySelectorAll('.dc-event')];
+      return { text: c.innerText, rows: rows.length, arrival: rows.filter(r=>r.classList.contains('dc-arrival')).map(r=>({ text: r.innerText,
+        data: [...r.attributes].filter(a=>a.name.startsWith('data-')).map(a=>a.name), del: !!r.querySelector('[data-act="delete"]') })) }})()`);
+    await t('tp-views O4: the landing day shows the landing, with its time and +1d',
+      !!land && land.arrival.length === 1 && /Lands/i.test(land.arrival[0].text) && /11:35/.test(land.arrival[0].text) && /\+1d/.test(land.arrival[0].text)
+        && !/No plans yet/.test(land.text), JSON.stringify(land), s);
+    await t('tp-views O4: the landing row is no route stop and cannot delete the flight',
+      !!land && land.rows === 1 && land.arrival.length === 1 && land.arrival[0].data.length === 0 && !land.arrival[0].del, JSON.stringify(land), s);
+    const dep = await evaluate(s, `[...document.querySelectorAll('#daysList .dc-event[data-flight]')].map(r=>r.closest('.day-card').dataset.date)`);
+    await t('tp-views O4: the flight is a route row on its departure day only', JSON.stringify(dep) === JSON.stringify([iso(32)]), JSON.stringify(dep), s);
   });
 
   /* ---------------- O3. Food & Drink: structured, not prefixed ------------ */
