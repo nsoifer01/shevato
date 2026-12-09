@@ -576,14 +576,14 @@ export async function run({ base, cdpPort }) {
       // F10: tonight's bed is in Porto, the day's only flight ends in Madrid
       const f10 = await readDay(s, F10);
       await t(`${L} a bed the flights contradict: no way back across the flight, and it says so`,
-        f10 && JSON.stringify(f10.gm.map(routeStops)) === JSON.stringify([['Porto Guesthouse Porto', OPO.q]])
+        f10 && JSON.stringify(f10.gm.map(routeStops)) === JSON.stringify([['Porto Guesthouse', OPO.q]])
           && /Tonight's stay Porto Guesthouse is not where today's flights end/.test(f10.tot),
         JSON.stringify(f10), s);
       // F11: the way home has only an arrival time: the route runs from that
       // landing, the lunch before it is named, and the round trip comes home
       const f11 = await readDay(s, F11);
       await t(`${L} a flight with only an arrival time: the ground route from its landing, home again`,
-        f11 && JSON.stringify(f11.gm.map(routeStops)) === JSON.stringify([[OPO.q, 'Port Cellar Porto', 'Porto Guesthouse Porto']])
+        f11 && JSON.stringify(f11.gm.map(routeStops)) === JSON.stringify([[OPO.q, 'Port Cellar Porto', 'Porto Guesthouse']])
           && /Before the flight lands: Lisbon Lunch not on the route/.test(f11.tot) && !/Set the flight time/.test(f11.tot)
           && !/not where today's flights end/.test(f11.tot),
         JSON.stringify(f11), s);
