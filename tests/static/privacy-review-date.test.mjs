@@ -67,9 +67,10 @@ const PREVIOUS = { date: '6 December 2026', digest: 'd2e1d884b836737d64c59ee746d
 const CURRENT = {
   // Trip Planner assistant: each item's planning state (planned, optional,
   // conditional, alternative, on the plan or chosen) and "no booking needed"
-  // are part of what the assistant is sent.
+  // are part of what the assistant is sent, and so is the part of the day
+  // chosen for an item with no time.
   date: '9 December 2026',
-  digest: '9ea6bdd606a01ffccdb9cc827da32e4664dbacd54d7f94d8021a1b7a94106ff5',
+  digest: '18f93bfaf781c640db321af8ee75bfcbc6fed2bfb79e5c9be17073b792bbf377',
 };
 
 /**

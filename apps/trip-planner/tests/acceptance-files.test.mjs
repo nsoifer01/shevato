@@ -17,7 +17,7 @@ import { bootApp, makeStorage, target, LS_KEY } from './app-harness.mjs';
 const TL = createRequire(import.meta.url)('../js/trip-logic.js');
 const file = (name) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 const read = (name) => readFileSync(file(name), 'utf8');
-const TRIP = JSON.parse(read('japan-thailand-2027.json')).trip;
+const TRIP = JSON.parse(read('synthetic-40-day-trip.json')).trip;
 
 const planOf = (text) => {
   const found = TL.findAgendaPayloads(text);
@@ -46,8 +46,8 @@ test('kyoto-2027-10-21-22-reply.txt: the same JSON, byte for byte, inside AI-sty
   assert.deepEqual(perDay(planOf(reply)), { '2027-10-21': 10, '2027-10-22': 9 });
 });
 
-test('japan-thailand-40-days.json: 147 items over all 40 days of the trip, none held for a decision', () => {
-  const p = planOf(read('acceptance/japan-thailand-40-days.json'));
+test('synthetic-40-days.json: 147 items over all 40 days of the trip, none held for a decision', () => {
+  const p = planOf(read('acceptance/synthetic-40-days.json'));
   assert.equal(p.ready, true);
   assert.equal(p.add.length, 147);
   assert.equal(p.days, 40);

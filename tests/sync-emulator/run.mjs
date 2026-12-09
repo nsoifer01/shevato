@@ -62,9 +62,9 @@ const ALL_OLD = process.env.SYNC_EMULATOR_ENGINE === 'before';
 
 const LS_KEY = 'trip-planner:v1';
 const FIX = path.join(REPO, 'apps', 'trip-planner', 'tests', 'fixtures');
-const TRIP = JSON.parse(readFileSync(path.join(FIX, 'japan-thailand-2027.json'), 'utf8')).trip;
+const TRIP = JSON.parse(readFileSync(path.join(FIX, 'synthetic-40-day-trip.json'), 'utf8')).trip;
 const KYOTO = readFileSync(path.join(FIX, 'acceptance', 'kyoto-2027-10-21-22.json'), 'utf8');        // 19 items
-const FORTY = readFileSync(path.join(FIX, 'acceptance', 'japan-thailand-40-days.json'), 'utf8');     // 147 items
+const FORTY = readFileSync(path.join(FIX, 'acceptance', 'synthetic-40-days.json'), 'utf8');     // 147 items
 const BASE_COUNT = TRIP.items.length;
 const SEED_DB = JSON.stringify({ version: 1, activeTripId: TRIP.id, trips: [TRIP] });
 const SEED = { db: SEED_DB, tripId: TRIP.id, count: BASE_COUNT };

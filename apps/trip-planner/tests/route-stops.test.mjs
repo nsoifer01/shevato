@@ -77,7 +77,7 @@ test('arrival anchor: a real stop before landing still means the day did not sta
 // The agenda import's distance check, in the real app.js. An unlocated ACTIVITY
 // is a stop nobody could measure and must still be counted; a note is not a
 // stop and has no travel time to check at all.
-const EXPORT = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/japan-thailand-2027.json', import.meta.url)), 'utf8'));
+const EXPORT = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/synthetic-40-day-trip.json', import.meta.url)), 'utf8'));
 function seeded() {
   const trip = structuredClone(EXPORT.trip);
   return makeStorage({

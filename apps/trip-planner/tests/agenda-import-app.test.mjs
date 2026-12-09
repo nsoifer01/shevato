@@ -14,7 +14,7 @@ import { bootApp, makeStorage, target, LS_KEY } from './app-harness.mjs';
 const TL = createRequire(import.meta.url)('../js/trip-logic.js');
 
 const fixture = (name) => readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), 'utf8');
-const EXPORT = JSON.parse(fixture('japan-thailand-2027.json'));
+const EXPORT = JSON.parse(fixture('synthetic-40-day-trip.json'));
 const KYOTO = fixture('acceptance/kyoto-2027-10-21-22-reply.txt');
 const KYOTO_COUNT = 19;
 

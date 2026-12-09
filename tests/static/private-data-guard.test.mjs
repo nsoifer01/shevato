@@ -51,7 +51,7 @@ test('every acceptance fixture is marked synthetic', () => {
 });
 
 test('the trip the acceptance fixtures import onto is marked synthetic', () => {
-  const trip = JSON.parse(readFileSync(join(FIX, 'japan-thailand-2027.json'), 'utf8'));
+  const trip = JSON.parse(readFileSync(join(FIX, 'synthetic-40-day-trip.json'), 'utf8'));
   assert.match(trip._fixture, /^Synthetic\b/);
   assert.match(trip.trip.name, /synthetic/i);
 });

@@ -1427,7 +1427,7 @@ unawaited promise; use `evalAsync`.
 and the new build on the same storage), `tests/acceptance-files.test.mjs` (the
 owner's acceptance files and the copied prompt), `e2e/agenda-import.mjs` (the
 real paste in Chrome at 390, 768, 1280 and 1440). `tests/app-harness.mjs` can
-boot build 88 (`legacySources()`) and records clipboard writes. Fixtures: `tests/fixtures/japan-thailand-2027.json`
+boot build 88 (`legacySources()`) and records clipboard writes. Fixtures: `tests/fixtures/synthetic-40-day-trip.json`
 (a synthetic trip), `tests/fixtures/acceptance/kyoto-2027-10-21-22-reply.txt` (10
 items on Oct 21, 9 on Oct 22) and `tests/fixtures/ai-replies/` (hand-written
 Claude-, ChatGPT- and Gemini-style replies and a fabricated-booking reply; not

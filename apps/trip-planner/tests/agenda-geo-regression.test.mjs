@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { bootApp, makeStorage, target, LS_KEY } from './app-harness.mjs';
 
 const fixture = (name) => readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), 'utf8');
-const EXPORT = JSON.parse(fixture('japan-thailand-2027.json'));
+const EXPORT = JSON.parse(fixture('synthetic-40-day-trip.json'));
 const AGENDA = fixture('acceptance/owner-agenda-one-day-per-stop.json');
 
 // Nominatim's top answer for each name, as the app stores it (pumpGeo).

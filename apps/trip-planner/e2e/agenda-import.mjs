@@ -23,7 +23,7 @@ const TL = createRequire(import.meta.url)('../js/trip-logic.js');
 const canon = (it) => JSON.stringify(TL.canonicalItem(it));
 
 const FIX = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
-const EXPORT = JSON.parse(readFileSync(path.join(FIX, 'japan-thailand-2027.json'), 'utf8'));
+const EXPORT = JSON.parse(readFileSync(path.join(FIX, 'synthetic-40-day-trip.json'), 'utf8'));
 const KYOTO = readFileSync(path.join(FIX, 'acceptance', 'kyoto-2027-10-21-22-reply.txt'), 'utf8');
 const KYOTO_COUNT = 19;
 const TIER_KEY = 'trip-planner:assist:tier';

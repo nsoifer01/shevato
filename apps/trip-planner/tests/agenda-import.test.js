@@ -20,7 +20,7 @@ const path = require('node:path');
 const TL = require('../js/trip-logic.js');
 
 const FIX = path.join(__dirname, 'fixtures');
-const EXPORT_TEXT = fs.readFileSync(path.join(FIX, 'japan-thailand-2027.json'), 'utf8');
+const EXPORT_TEXT = fs.readFileSync(path.join(FIX, 'synthetic-40-day-trip.json'), 'utf8');
 const KYOTO_REPLY = fs.readFileSync(path.join(FIX, 'acceptance', 'kyoto-2027-10-21-22-reply.txt'), 'utf8');
 const exportTrip = () => JSON.parse(EXPORT_TEXT).trip;
 
