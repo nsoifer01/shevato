@@ -6747,11 +6747,12 @@ const TripLogic = (() => {
   //      a place: you end up where it LANDS, which is the same spec an arrival
   //      anchor produces, so the airports table can pin it exactly);
   //   2. failing that, the day's own anchor: on a day a FLIGHT lands, where it
-  //      lands (the traveller is in the air or at the destination by any
-  //      hour a suggestion for that day can have; measuring a Bangkok
-  //      suggestion from the Kyoto hotel left that morning would be ~2,600
-  //      mi), otherwise dayAnchor (last night's bed, else the arrival, else
-  //      the morning stay or city).
+  //      lands, as before the day route learned to start at last night's bed
+  //      (an untimed Bangkok suggestion measured from the Kyoto hotel left
+  //      that morning read ~2,600 mi). A suggestion timed BEFORE a late flight
+  //      is still measured from the arrival, a known coarse answer kept from
+  //      master; otherwise dayAnchor (last night's bed, else the arrival,
+  //      else the morning stay or city).
   // Stays are skipped in (1) because (2) already answers with the hotel, and a
   // check-out row would otherwise claim the morning. null when nothing names an
   // origin at all, which renders as no chip rather than a guess. The shape

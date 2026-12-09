@@ -7556,7 +7556,10 @@
       for (const st of stops) {
         if (st.flight || !(flightUntimed || untimed(st.id))) continue;
         st.skip = true;
-        if (!flightUntimed) unordered.push((rows[st.id].dataset.distLabel || '').trim());
+        // named only when it could have been placed (the same test the "not
+        // located" list uses); the way back has no row and is never named
+        const d = typeof st.id === 'number' ? rows[st.id].dataset : null;
+        if (!flightUntimed && d && (d.distQ || d.distCity)) unordered.push((d.distLabel || '').trim());
       }
     }
     const route = dayRoute(flightUntimed ? null : anchor, stops);
