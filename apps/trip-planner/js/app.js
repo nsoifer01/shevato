@@ -159,7 +159,7 @@
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
     isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legTitleStay, legArrivalIata, parseTravelArrival, directionsUrl, legTravelMode, impossibleHops, warnablePair,
-    setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, WALKABLE_KM, directionsRouteUrl, routeUrlChunks, candidateBadges,
+    setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, WALKABLE_KM, directionsRouteUrl, ROUTE_URL_MAX_WAYPOINTS_MOBILE, placeCoordsExpired, candidateBadges,
     hasEstimate, displayCostOf, parseMoney, roundMoney, budgetVerdict, refundParts,
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
     matchSampleTrip, sampleTripOptions, buildSampleTrip,
@@ -3105,7 +3105,7 @@
               <button class="row-btn dc-more" data-act="day-menu" data-date="${card.date}" aria-haspopup="menu" aria-expanded="false" title="More day actions" aria-label="More actions for ${esc(fmtDate(card.date))}">⋯</button>
               <div class="dc-menu" role="menu" aria-label="Actions for ${esc(fmtDate(card.date))}" hidden>
                 <button class="dm-item" role="menuitem" data-act="share-day" data-date="${card.date}"${canCopy ? '' : ' disabled'} title="${canCopy ? 'Copy this day as message-ready text' : 'Nothing on this day to copy'}" aria-label="Copy ${esc(fmtDate(card.date))} as text"><span class="dm-ico">📋</span>Copy day as text</button>
-                <button class="dm-item" role="menuitem" data-act="day-ratings" data-date="${card.date}" title="Look up every place on this day on Google: rating, opening hours and exact location (one Google Places request per place not yet checked, after a confirmation with the count)" aria-label="Check Google ratings for every place on ${esc(fmtDate(card.date))}"><span class="dm-ico">⭐</span>Check ratings for this day</button>
+                <button class="dm-item" role="menuitem" data-act="day-places" data-date="${card.date}" title="Look up this day's places on Google for their exact location (so the distances and the route use the real places), opening hours and rating. One Google Places request per place not yet looked up this session, after a confirmation with the count" aria-label="Locate the places on ${esc(fmtDate(card.date))} on Google"><span class="dm-ico">📍</span>Locate this day's places</button>
                 <button class="dm-item" role="menuitem" data-act="duplicate-day" data-date="${card.date}"${canClear ? '' : ' disabled'} title="${canClear ? 'Copy every item on this day to another date' : 'Nothing on this day to copy'}" aria-label="Copy everything on ${esc(fmtDate(card.date))} to another date"><span class="dm-ico">📄</span>Copy to another date</button>
                 <button class="dm-item danger" role="menuitem" data-act="clear-day" data-date="${card.date}"${canClear ? '' : ' disabled'} title="${canClear ? 'Delete every item on this day' : 'Nothing on this day to delete'}" aria-label="Delete every item on ${esc(fmtDate(card.date))}"><span class="dm-ico">${TRASH_SVG}</span>Delete day's items</button>
               </div>
@@ -7329,7 +7329,11 @@
   function itemDistAttrs(it) {
     const trip = activeTrip();
     const loc = itemLocation(it, trip);
+    // the row's own saved place, or the stay a leg lands at, whose position
+    // has aged out: named as such on the strip, never silently a centroid
+    const own = (isTravelLeg(it) && legDestStay(it, trip)) || it;
     return distAttrs(loc.query, loc.name, loc.city, displayTitle(it), loc.key, loc.strict, loc.placeId, loc.canon)
+      + (placeCoordsExpired(own.place) ? ' data-dist-expired="1"' : '')
       + legEndAttrs(it, trip);
   }
 
@@ -7837,6 +7841,8 @@
   // external Google Maps route. Painted only when the chain has at least one
   // real leg; a day whose stops did not resolve keeps a clean card instead of
   // an empty strip.
+  // A phone or tablet: the device Google's three-waypoint limit applies to.
+  const coarsePointer = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   function paintDayRoute(cardEl, chain) {
     const old = cardEl.querySelector('.dc-route');
     const legs = chain.legs;
@@ -7861,10 +7867,15 @@
     // 2026-12-09). Inside its own city it measures nothing (unmeasurableLeg)
     // and was skipped without a word: Jan 9 read "32 mi" over three of its
     // eight stops, and nothing said five were missing.
-    const unplacedNames = chain.stops
+    const missing = chain.stops
       .filter(s => (!s.skip || s.deferred) && typeof s.id === 'number' && chain.rows[s.id]
         && (s.lat === undefined || (s.standin && s.precision === 'city'))
-        && (chain.rows[s.id].dataset.distQ || chain.rows[s.id].dataset.distCity))
+        && (chain.rows[s.id].dataset.distQ || chain.rows[s.id].dataset.distCity));
+    // a saved location that EXPIRED (Google's 29-day limit) is said apart
+    // from one never found: the fix is the same lookup, the cause is not
+    const expiredNames = [...new Set(missing.filter(s => chain.rows[s.id].dataset.distExpired === '1')
+      .map(s => (chain.rows[s.id].dataset.distLabel || '').trim()).filter(Boolean))];
+    const unplacedNames = missing.filter(s => chain.rows[s.id].dataset.distExpired !== '1')
       .map(s => (chain.rows[s.id].dataset.distLabel || '').trim());
     const anchorItem = cardEl.dataset.anchorId
       ? (activeTrip() || { items: [] }).items.find(x => x.id === cardEl.dataset.anchorId) : null;
@@ -7886,7 +7897,7 @@
         if (missArr) unplacedNames.push(f.to);
       }
     }
-    const unplaced = [...new Set(unplacedNames.filter(Boolean))].length;
+    const unplaced = [...new Set(unplacedNames.filter(Boolean))].length + expiredNames.length;
     // The external route walks the ORDERED STOPS (dayRoute's `seq`), not the
     // measured legs: a stop the app could not locate is still a place Google
     // Maps can search for by its name or address, so it keeps its place in
@@ -7910,22 +7921,31 @@
     const links = [];
     for (const g of groups) {
       if (g.stops.length < 2) continue;
-      // walking only when every hop of this part was measured as a walk; an
-      // unmeasured hop could be any length, and Maps can always drive
+      // walking only when every hop of this part was measured as a short
+      // hop; otherwise no mode at all, and Google offers the relevant ones
+      // (an unmeasured hop says nothing about how it is travelled)
       const mine = ground.filter(l => g.stops.some(e => e.id === l.id));
-      const mode = mine.length >= g.stops.length - 1 ? dayRouteMode(mine) : 'driving';
-      const byName = g.stops.filter(e => !e.placed).length;
-      for (const c of routeUrlChunks(g.stops.map(e => e.query))) {
-        const href = directionsRouteUrl(c[0], c.slice(1, -1), c[c.length - 1], mode);
-        if (href) links.push({ href, mode, byName });
+      const mode = mine.length >= g.stops.length - 1 ? dayRouteMode(mine) : '';
+      // fewer waypoints per link on a touch device: Google documents three on
+      // mobile browsers, nine elsewhere
+      const per = (coarsePointer() ? ROUTE_URL_MAX_WAYPOINTS_MOBILE : 9) + 2;
+      for (let at = 0; at < g.stops.length - 1; at += per - 1) {
+        const c = g.stops.slice(at, at + per);
+        if (c.length < 2) break;
+        const mid = c.slice(1, -1);
+        const href = directionsRouteUrl(c[0].query, mid.map(e => e.query), c[c.length - 1].query, mode,
+          { origin: c[0].placeId, destination: c[c.length - 1].placeId, waypoints: mid.map(e => e.placeId) });
+        if (href) links.push({ href, mode, byName: c.filter(e => !e.placed).length });
       }
     }
     if (!legs.length && !flights.length && !loose.length && !links.length && !unplaced) { if (old) old.remove(); return; }
     const parts = [];
-    if (totals.byMode.walk > 0) parts.push(`🚶 ${fmtDist(totals.byMode.walk)}`);
-    // a longer hop's MODE is not known (a train, a bus, a taxi): it is never
-    // labelled as a car ride
-    if (totals.byMode.ride > 0) parts.push(`🚆/🚕 ${fmtDist(totals.byMode.ride)}`);
+    // ONE figure, and no mode icon: the app records no travel mode, and a
+    // walker or a taxi beside a straight-line number reads as a claim about
+    // how the day is travelled (owner review, 2026-12-09). The short/long
+    // split is in the tooltip, as distances.
+    const groundKm = totals.byMode.walk + totals.byMode.ride;
+    if (groundKm > 0) parts.push(`📏 ${fmtDist(groundKm)}`);
     const transferKm = transfers.reduce((a, l) => a + l.km, 0);
     if (transferKm > 0) parts.push(`⇄ ${fmtDist(transferKm)} transfer`);
     for (const f of flights) {
@@ -7936,7 +7956,7 @@
     const measured = totals.byMode.walk > 0 || totals.byMode.ride > 0 || transferKm > 0;
     const names = list => unlocatedSummary(list).replace(/ not located$/, '');
     const notes = [
-      measured ? `straight-line${approx ? ', partly to city centres' : ''}${back ? (back.to && cardEl.dataset.retLabel && cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? ', ends at tonight\'s stay' : ', incl. the way back') : ''}` : '',
+      measured ? `straight-line, not routed${approx ? ', partly to city centres' : ''}${back ? (back.to && cardEl.dataset.retLabel && cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? ', ends at tonight\'s stay' : ', incl. the way back') : ''}` : '',
     ].filter(Boolean);
     const warnings = [
       !measured && unplaced && !flights.length ? 'Distances need located stops' : '',
@@ -7952,7 +7972,8 @@
     // with its first note, not with a stray "·"
     const extra = [
       ...notes.map(n => ['dc-route-note', n]),
-      ...(unplaced ? [['dc-route-unplaced', unlocatedSummary(unplacedNames)]] : []),
+      ...(unplaced > expiredNames.length ? [['dc-route-unplaced', unlocatedSummary(unplacedNames)]] : []),
+      ...(expiredNames.length ? [['dc-route-unplaced', `${names(expiredNames)}: saved location expired`]] : []),
       ...warnings.map(n => ['dc-route-unplaced', n]),
     ];
     const tot = parts.join(' · ')
@@ -7963,17 +7984,18 @@
       const label = links.length > 1 ? `Open in Google Maps (part ${i + 1} of ${links.length})` : 'Open day route in Google Maps';
       const named = l.byName ? ` ${l.byName} stop${l.byName === 1 ? ' is' : 's are'} not located in this app and ${l.byName === 1 ? 'is' : 'are'} passed to Google Maps by name, so check that Maps found the right place${l.byName === 1 ? '' : 's'}.` : '';
       return `<a class="tp-maps-link dc-route-gm" href="${esc(l.href)}" target="_blank" rel="noopener"
-        title="Every stop of this part of the day, in order, as one Google Maps route in ${l.mode === 'walking' ? 'walking' : 'driving'} mode (Google Maps cannot show public transport through several stops; switch the mode in Maps).${esc(named)}${split}">
+        title="Every stop of this part of the day, in order, as one Google Maps route${l.mode === 'walking' ? ' in walking mode (every hop is short)' : ' with no travel mode chosen: Google Maps offers the ones that fit, and you switch there'}. For trains and metro between two stops, each row's Directions opens public transport.${esc(named)}${split}">
         <span class="tpm-label">${esc(label)}</span></a>`;
     }).join('');
     const backNote = (back ? ` Includes the way ${cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? 'to tonight\'s stay' : 'back'}, ${back.to}${legs.some(l => l.id === 'return') && chain.stops.some(st => st.deferred) ? ' (with no check-in time set, the hotel is reached at the end of the day)' : ''}.` : '')
       + (flights.length ? ' Flights are not ground travel and are not in the total.' : '')
       + (transfers.length ? ' A transfer (⇄) is a transport whose mode is not set (a ferry, a train, a car): a straight line, never walked or driven here, and not in any Google Maps route.' : '')
       + (approx ? ' Some stops are only placed at their city\'s centre, so those legs are rough.' : '')
-      + (unplaced ? ' Stops that are not located are left out of the distances; "Check ratings for this day" in the ⋯ menu locates them.' : '');
+      + (unplaced ? ' Stops that are not located are left out of the distances; "Locate this day\'s places" in the ⋯ menu looks them up on Google.' : '')
+      + (expiredNames.length ? ' Google lets an app keep a place\'s position for 29 days, then it must be looked up again; the Google Maps links still open those exact places.' : '');
     const legCount = totals.legCount + transfers.filter(l => l.km > 0).length;
     const totTitle = measured
-      ? `Straight-line distances between stops, summed over today's ${legCount} leg${legCount === 1 ? '' : 's'}: not routed distances. 🚶 is hops short enough to walk (under ${fmtDist(WALKABLE_KM)}); 🚆/🚕 is longer hops, whatever the mode (a train, a bus or a taxi: this app does not know which).${backNote}`
+      ? `Straight-line distances between stops, summed over today's ${legCount} leg${legCount === 1 ? '' : 's'}. Not a routed distance (real streets and rail lines are longer) and not a travel mode: this app does not know how you travel. ${fmtDist(totals.byMode.walk)} of it is in hops under ${fmtDist(WALKABLE_KM)}, ${fmtDist(totals.byMode.ride)} in longer hops. Google Maps gives routed distances and times.${backNote}`
       : `No distance could be measured for today.${backNote}`;
     const html = `<span class="dc-route-tot" title="${esc(totTitle)}">${tot}</span>
       <span class="dc-route-acts">
@@ -12330,31 +12352,35 @@
   // loaded, settled or on its way, deduplicated by place - and nothing is sent
   // until the traveller has read how many lookups that is.
   // ONE DAY'S PLACES (owner request, 2026-12-09): the same bulk load, scoped
-  // to a single Days-view card from its ⋯ menu. A lookup returns the rating,
-  // the opening hours AND the place's exact position (persisted for 29 days,
-  // persistResolvedPlaces), so this is also how a day's distances and route
-  // stop depending on venues having been rated one at a time. When the batch
-  // settles, one toast says what came back.
-  let dayRatingBatch = null;
+  // to a single Days-view card from its ⋯ menu, and named for what the
+  // traveller wants from it: a lookup returns the place's exact position
+  // (persisted for 29 days, persistResolvedPlaces), its opening hours AND its
+  // rating, in one request. Every confirmed press is its OWN batch, so a
+  // second day started before the first finishes never takes over the
+  // first's summary; a batch for a trip no longer open ends silently.
+  const dayPlaceBatches = new Set();
   function loadDayRatings(date) {
     const card = document.querySelector(`#daysList .day-card[data-date="${date}"]`);
     if (!card) return;
     loadAllRowRatings(card, fmtDate(date));
   }
   function settleDayRatingBatch() {
-    const b = dayRatingBatch;
-    if (!b || [...b.keys].some(k => placesQueue.isPending(k))) return;
-    dayRatingBatch = null;
-    const tally = { loaded: 0, settled: 0, quota: 0, failed: 0 };
-    for (const k of b.keys) {
-      const st = rowRatingState(k).state;
-      if (st in tally) tally[st]++;
+    const open = activeTrip();
+    for (const b of [...dayPlaceBatches]) {
+      if (!open || open.id !== b.tripId) { dayPlaceBatches.delete(b); continue; }
+      if ([...b.keys].some(k => placesQueue.isPending(k))) continue;
+      dayPlaceBatches.delete(b);
+      const tally = { loaded: 0, settled: 0, quota: 0, failed: 0 };
+      for (const k of b.keys) {
+        const st = rowRatingState(k).state;
+        if (st in tally) tally[st]++;
+      }
+      const parts = [`${tally.loaded} place${tally.loaded === 1 ? '' : 's'} found with a rating`];
+      if (tally.settled) parts.push(`${tally.settled} with no rating or no match on Google`);
+      if (tally.quota) parts.push(`${tally.quota} not looked up (quota limit)`);
+      if (tally.failed) parts.push(`${tally.failed} Google did not answer for (press Check rating to retry)`);
+      toast(`${b.label}: ${parts.join(', ')}.`);
     }
-    const parts = [`${tally.loaded} rating${tally.loaded === 1 ? '' : 's'} loaded`];
-    if (tally.settled) parts.push(`${tally.settled} with no rating or no match on Google`);
-    if (tally.quota) parts.push(`${tally.quota} not loaded (quota limit)`);
-    if (tally.failed) parts.push(`${tally.failed} Google did not answer for (press Check rating to retry)`);
-    toast(`${b.label}: ${parts.join(', ')}.`);
   }
 
   function loadAllRowRatings(scope, dayLabel) {
@@ -12363,35 +12389,38 @@
     const forDay = typeof dayLabel === 'string' && dayLabel;
     const seen = new Set();
     const lookups = [];
-    let done = 0;
+    let done = 0, busy = 0;
     for (const el of view.querySelectorAll('.tpm-check[data-place-key]')) {
       if (!rowShown(el)) continue;                        // folded away, not in view
       const key = el.dataset.placeKey || '';
       if (!key || seen.has(key)) continue;
       const s = rowRatingState(key).state;
       seen.add(key);
-      if (s === 'loaded' || s === 'settled' || s === 'loading') { done++; continue; }
+      if (s === 'loading') { busy++; continue; }
+      if (s === 'loaded' || s === 'settled') { done++; continue; }
       const l = lookupFromEl(el);
       if (l) lookups.push(l);
     }
     if (!lookups.length) {
       toast(forDay
-        ? (seen.size ? `Every place on ${forDay} has already been checked on Google.` : `Nothing on ${forDay} has a place to check on Google (travel, notes and cancelled plans are not looked up).`)
-        : 'Every place in this view already has its Google rating loaded.');
+        ? (busy ? `${busy} place${busy === 1 ? ' on ' + forDay + ' is' : 's on ' + forDay + ' are'} still being looked up.`
+          : seen.size ? `Every place on ${forDay} has already been looked up on Google.` : `Nothing on ${forDay} has a place to look up on Google (travel, notes and cancelled plans are not looked up).`)
+        : busy ? `${busy} place${busy === 1 ? ' is' : 's are'} still being looked up.` : 'Every place in this view already has its Google rating loaded.');
       return;
     }
     const n = lookups.length;
-    const already = done ? ` ${done} other place${done === 1 ? ' is' : 's are'} already checked and will not be looked up again.` : '';
+    const already = (done ? ` ${done} other place${done === 1 ? ' is' : 's are'} already looked up and will not be asked for again.` : '')
+      + (busy ? ` ${busy} ${busy === 1 ? 'is' : 'are'} still being looked up.` : '');
     confirmDialog(
-      forDay ? `Check Google ratings for ${forDay}?` : 'Load Google ratings for all places in this view?',
+      forDay ? `Locate the places on ${forDay}?` : 'Load Google ratings for all places in this view?',
       forDay
-        ? `This looks up ${n} place${n === 1 ? '' : 's'} from this day on Google: the rating, the opening hours and the exact location, so the day's distances and its route use the real places. Each one uses a Google Places API request from the monthly quota.${already}`
+        ? `This looks up ${n} place${n === 1 ? '' : 's'} from this day on Google for the exact location, so the day's distances and its route use the real places. The same request brings each place's opening hours and rating. Each place is one Google Places request from the monthly quota, and the location is kept for 29 days.${already}`
         : `This looks up ${n} place${n === 1 ? '' : 's'} on Google at once. Each one uses a Google Places API request, `
           + 'and they come out of the monthly quota. You can load ratings individually instead, with "Check rating" beside each place.',
-      forDay ? `Check ${n} place${n === 1 ? '' : 's'}` : `Load all ratings (${n})`,
+      forDay ? `Look up ${n} place${n === 1 ? '' : 's'}` : `Load all ratings (${n})`,
       () => {
         for (const l of lookups) rowRatingBulk.add(l.key);
-        if (forDay) dayRatingBatch = { label: forDay, keys: new Set(lookups.map(l => l.key)) };
+        if (forDay) dayPlaceBatches.add({ label: forDay, tripId: (activeTrip() || {}).id, keys: new Set(lookups.map(l => l.key)) });
         requestRowRatings(lookups, 'normal');
         settleDayRatingBatch();
       },
@@ -14487,7 +14516,7 @@
     else if (act === 'ask-day') openAssist(date);
     else if (act === 'add-day') openItemModal(null, date);
     else if (act === 'share-day') shareDay(date);
-    else if (act === 'day-ratings') loadDayRatings(date);
+    else if (act === 'day-places') loadDayRatings(date);
     else if (act === 'duplicate-day') openDupDayModal(date);
     else if (act === 'clear-day') clearDay(date);
     else if (act === 'edit') openItemModal(btn.dataset.id);

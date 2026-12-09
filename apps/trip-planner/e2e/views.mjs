@@ -384,8 +384,8 @@ export async function run({ base, cdpPort }) {
     st = await state();
     await t('tp-views O2: toggle opens it and lifts the card',
       !!st && st.open === true && st.hidden === false && st.expanded === 'true' && st.lifted === true, JSON.stringify(st), s);
-    await t('tp-views O2: it holds exactly the three day operations',
-      !!st && JSON.stringify(st.acts) === JSON.stringify(['share-day', 'duplicate-day', 'clear-day']), JSON.stringify(st && st.acts), s);
+    await t('tp-views O2: it holds exactly the four day operations',
+      !!st && JSON.stringify(st.acts) === JSON.stringify(['share-day', 'day-places', 'duplicate-day', 'clear-day']), JSON.stringify(st && st.acts), s);
     await escape(s);
     st = await state();
     await t('tp-views O2: Escape closes it and hands focus back to the toggle',
@@ -614,19 +614,20 @@ export async function run({ base, cdpPort }) {
       dirOf('Return to hotel'), s);
     // the totals strip: same legs, split walk vs ride, ONE unit (default mi)
     const strip = snap.strip;
-    await t('tp-views S: the day strip sums walking and riding separately, in one unit',
-      !!strip && /🚶 [\d.]+ mi/.test(strip.tot) && /🚕 [\d.]+ mi/.test(strip.tot) && !strip.tot.includes('km'),
+    await t('tp-views S: the day strip gives one straight-line figure, no travel mode, in one unit',
+      !!strip && /^📏 [\d.]+ mi/.test(strip.tot) && /straight-line, not routed/.test(strip.tot) && !/🚶|🚕|🚆/.test(strip.tot) && !strip.tot.includes('km'),
       JSON.stringify(strip && strip.tot), s);
-    // the external route: the whole chain in order, one honest mode (driving,
-    // because the day mixes walk and ride and Maps takes one mode per URL)
+    // the external route: the whole chain in order, and NO mode: the day mixes
+    // short and long hops and the app does not know how they are travelled,
+    // so Google is left to offer the relevant modes
     const gmDecoded = strip ? decodeURIComponent(strip.gm) : '';
-    await t('tp-views S: the external route is ordered and single-mode driving',
+    await t('tp-views S: the external route is ordered and leaves the mode to Google',
       gmDecoded.includes('origin=Shibuya Stream Hotel')
         && gmDecoded.indexOf('Breakfast Cafe Shibuya') < gmDecoded.indexOf('Meiji Jingu')
         && gmDecoded.indexOf('Meiji Jingu') < gmDecoded.indexOf('Lunch Udon Shibuya')
         && gmDecoded.indexOf('Lunch Udon Shibuya') < gmDecoded.indexOf('Dinner Odaiba')
         && gmDecoded.includes('destination=Shibuya Stream Hotel')
-        && gmDecoded.includes('travelmode=driving'),
+        && !gmDecoded.includes('travelmode'),
       gmDecoded, s);
     // the internal Day route: numbered pins in schedule order, scoped to the day
     await clickSel(s, '[data-act="day-route"]', { settle: 800 });

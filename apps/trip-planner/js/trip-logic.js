@@ -7253,39 +7253,55 @@ const TripLogic = (() => {
   }
 
   // Which travelmode ONE Google Maps URL for the whole day should open in.
-  // Maps directions URLs accept a single travelmode for the entire waypoint
-  // route, and transit does not support waypoints at all, so a mixed day
-  // cannot be represented faithfully: walking is honest only when every leg
-  // is a walk, and driving is the one mode Maps can always route for the
-  // rest. The internal Day route stays the source of truth for the actual
-  // per-leg modes; this is documented on the link itself (its title).
+  // Maps directions URLs accept a single travelmode for the whole waypoint
+  // route. Walking is claimed only when every leg is a short walk. Anything
+  // else returns '' and the URL carries NO travelmode: Google then "shows one
+  // or more of the most relevant modes" (Maps URLs docs, checked 2026-12-09)
+  // and the traveller switches there. It used to be 'driving', which told a
+  // train-and-metro day in Tokyo to drive (owner review, 2026-12-09): the app
+  // does not know the mode, so it does not pick one.
   function dayRouteMode(legs) {
     const real = (Array.isArray(legs) ? legs : []).filter(l => l && l.km > 0);
     if (!real.length) return 'walking';
-    return real.every(l => l.km <= WALKABLE_KM) ? 'walking' : 'driving';
+    return real.every(l => l.km <= WALKABLE_KM) ? 'walking' : '';
   }
 
   // A directions URL through ordered waypoints, same shape and guards as
   // directionsUrl. Google's URL API caps waypoints at 9; the caller chunks
   // (routeUrlChunks) rather than silently dropping stops.
-  function directionsRouteUrl(origin, waypoints, destination, travelmode) {
+  // `ids` ({ origin, destination, waypoints: [] }) are Google place IDs, which
+  // may be stored indefinitely (Places policies), so a stop whose saved
+  // coordinates expired still opens as that exact place. Waypoint IDs are sent
+  // only when every waypoint has one, because Google pairs them by position.
+  function directionsRouteUrl(origin, waypoints, destination, travelmode, ids) {
     const dest = normalizePlaceQuery(destination);
     const from = normalizePlaceQuery(origin);
     if (!dest || !from) return '';
-    const via = (Array.isArray(waypoints) ? waypoints : [])
-      .map(normalizePlaceQuery).filter(Boolean);
-    const mode = travelmode === 'walking' || travelmode === 'driving' ? travelmode : 'driving';
+    const viaRaw = Array.isArray(waypoints) ? waypoints : [];
+    const via = viaRaw.map(normalizePlaceQuery).filter(Boolean);
+    const id = v => (typeof v === 'string' && /^[A-Za-z0-9_-]{10,}$/.test(v) ? v : '');
+    const o = ids && typeof ids === 'object' ? ids : {};
+    const wIds = Array.isArray(o.waypoints) && via.length === viaRaw.length && o.waypoints.length === via.length
+      ? o.waypoints.map(id) : [];
+    const idPart = (id(o.origin) ? `&origin_place_id=${id(o.origin)}` : '')
+      + (wIds.length && wIds.every(Boolean) ? `&waypoint_place_ids=${encodeURIComponent(wIds.join('|'))}` : '')
+      + (id(o.destination) ? `&destination_place_id=${id(o.destination)}` : '');
+    // an unknown mode is left to Google (see dayRouteMode)
+    const mode = travelmode === 'walking' || travelmode === 'driving' ? travelmode : '';
     return 'https://www.google.com/maps/dir/?api=1'
       + `&origin=${encodeURIComponent(from)}`
       + (via.length ? `&waypoints=${encodeURIComponent(via.join('|'))}` : '')
-      + `&destination=${encodeURIComponent(dest)}&travelmode=${mode}`;
+      + `&destination=${encodeURIComponent(dest)}${idPart}${mode ? `&travelmode=${mode}` : ''}`;
   }
 
   // Google's directions URL takes at most 9 waypoints between the origin and
-  // the destination. A day with more stops is split into consecutive parts
-  // (each part starting where the previous one ended) so every stop appears
-  // in exactly one link and none is silently dropped.
+  // the destination, and "up to three waypoints" on mobile browsers (Maps
+  // URLs docs, checked 2026-12-09), so the caller passes 3 on a touch device.
+  // A day with more stops is split into consecutive parts (each part starting
+  // where the previous one ended) so every stop appears in exactly one link
+  // and none is silently dropped.
   const ROUTE_URL_MAX_WAYPOINTS = 9;
+  const ROUTE_URL_MAX_WAYPOINTS_MOBILE = 3;
   function routeUrlChunks(queries, maxWaypoints = ROUTE_URL_MAX_WAYPOINTS) {
     const q = (Array.isArray(queries) ? queries : []).map(normalizePlaceQuery).filter(Boolean);
     if (q.length < 2) return [];
@@ -8535,6 +8551,19 @@ const TripLogic = (() => {
    *     would be the 809 km chip again. The ID survives: it is still the place
    *     the traveller picked, and a fresh lookup can re-verify it.
    */
+  // A saved place whose coordinates aged past the 29-day window: the ID is
+  // still there (it may be kept indefinitely), the position is not. The Days
+  // card says so by name, distinct from a place never located at all.
+  // Coordinates already deleted on an earlier read leave `stale: true` (the
+  // fact that they expired, never the coordinates themselves).
+  function placeCoordsExpired(rec, opts) {
+    if (!rec || typeof rec !== 'object') return false;
+    if (!validCoord(rec.lat, rec.lon)) return rec.stale === true;
+    const now = Number(opts && opts.now) || Date.now();
+    const at = Number(rec.at);
+    return Number.isFinite(at) && now - at >= PLACE_RECORD_TTL_MS;
+  }
+
   function normalizePlaceRecord(rec, opts) {
     const o = opts && typeof opts === 'object' ? opts : {};
     const now = Number(o.now) || Date.now();
@@ -8545,9 +8574,15 @@ const TripLogic = (() => {
     if (rec.verified === true) out.verified = true;
     if (typeof rec.city === 'string' && rec.city.trim()) out.city = rec.city.trim().slice(0, 80);
 
-    if (!validCoord(rec.lat, rec.lon)) return out;
+    if (!validCoord(rec.lat, rec.lon)) {
+      if (rec.stale === true) out.stale = true;
+      return out;
+    }
     const age = now - out.at;
-    if (!(age > -VENUE_FUTURE_SLACK_MS && age < PLACE_RECORD_TTL_MS)) return out;
+    // past Google's window the coordinates are deleted; `stale` keeps only
+    // the fact, so the Days card can say "expired" rather than "not located"
+    if (age >= PLACE_RECORD_TTL_MS) { out.stale = true; return out; }
+    if (!(age > -VENUE_FUTURE_SLACK_MS)) return out;
     const at = { lat: Number(rec.lat), lon: Number(rec.lon) };
     const anchor = o.cityPoint && validCoord(o.cityPoint.lat, o.cityPoint.lon) ? o.cityPoint : null;
     if (anchor && distKm(anchor, at) > PLACE_AREA_MAX_KM) return out;
@@ -12785,7 +12820,7 @@ const TripLogic = (() => {
     normalizePlaceQuery, placeCacheKey, placeAreaKey, planPlacesLookup, placesCacheUpdates,
     placeLookupFor, placeLookupRequest, asPlaceLookup, placeIdentity,
     areaAnchorFor, TRUSTED_GEO_CONF,
-    placeRecordFrom, normalizePlaceRecord, stayNeedsAnchor, placeMapsUrl, placeEntryUrl, plausiblePlacePoint,
+    ROUTE_URL_MAX_WAYPOINTS_MOBILE, placeRecordFrom, normalizePlaceRecord, placeCoordsExpired, stayNeedsAnchor, placeMapsUrl, placeEntryUrl, plausiblePlacePoint,
     assistDiscoveryIntent, discoveryHintFrom, discoveryQueryFrom, rebuildAssistProse,
     placeIdentityOf, dedupeByIdentity, placeQualityScore, rankVerifiedPlaces,
     mealFitness, MEAL_FIT_NUDGE,

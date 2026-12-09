@@ -292,7 +292,7 @@ function routeStops(href) {
   const via = u.searchParams.get('waypoints');
   return [u.searchParams.get('origin'), ...(via ? via.split('|') : []), u.searchParams.get('destination')];
 }
-// The footer's figures, in miles (the default unit): "🚶 0.6 mi · 🚕 21 mi".
+// The footer's figures, in miles (the default unit): "📏 21 mi · ⇄ 19 mi transfer".
 const footerMiles = tot => [...String(tot).matchAll(/([\d.]+) mi/g)].reduce((a, m) => a + Number(m[1]), 0);
 
 // Nominatim, answering the four names this fixture uses, for the cold cache.
@@ -357,7 +357,7 @@ export async function run({ base, cdpPort }) {
           const want = km(...exp.transfer) / MI;
           const got = Number((day.tot.match(/⇄ ([\d.]+) mi transfer/) || [])[1]);
           await t(`${tag}: the boat is a transfer of ${want.toFixed(1)} mi, not a walk or a ride`,
-            Math.abs(got - want) <= Math.max(0.06, want * 0.05) && !day.tot.includes(`🚕 ${(want).toFixed(0)} mi`), day.tot, s);
+            Math.abs(got - want) <= Math.max(0.06, want * 0.05) && !day.tot.includes(`📏 ${(want).toFixed(0)} mi`), day.tot, s);
         }
         await t(`${tag}: the Google Maps route is exactly the real stops`,
           day && day.gm.length === 1 && JSON.stringify(routeStops(day.gm[0])) === JSON.stringify(exp.stops),
@@ -593,7 +593,7 @@ export async function run({ base, cdpPort }) {
       const f12 = await readDay(s, F12);
       const lodgeMi = km(F.GUEST, F.LODGE) / MI;
       await t(`${L} a transfer with no time: the day's legs are distances only, with no Google Maps route`,
-        f12 && f12.gm.length === 0 && !/🚕|🚶/.test(f12.tot)
+        f12 && f12.gm.length === 0 && !/📏/.test(f12.tot)
           && Math.abs(Number((f12.tot.match(/⇄ ([\d.]+) mi transfer/) || [])[1]) - lodgeMi) <= lodgeMi * 0.05
           && /No time set: Porto to Pinhao, so today's legs are distances only/.test(f12.tot),
         JSON.stringify(f12), s);
@@ -756,21 +756,133 @@ export async function run({ base, cdpPort }) {
 
       // ---- Check ratings for this day ----
       await clickSel(s, `${sel} [data-act="day-menu"]`, { settle: 250 });
-      await clickSel(s, `${sel} [data-act="day-ratings"]`, { settle: 400 });
+      await clickSel(s, `${sel} [data-act="day-places"]`, { settle: 400 });
       const dlg = await evaluate(s, `(() => { const o = document.getElementById('confirmOverlay'); return o && o.classList.contains('open')
         ? { title: (document.getElementById('confirmTitle') || {}).textContent || '', body: (document.getElementById('confirmText') || {}).textContent || '', yes: document.getElementById('confirmYes').textContent } : null })()`);
       // the card's own places: four activities and tonight's check-in. The
       // check-out marker carries no Maps link, the morning leg is travel.
       await t(`${L}: the day action asks first, with this card's count`,
-        !!dlg && dlg.yes === 'Check 5 places' && lookups.length === 0, JSON.stringify(dlg), s);
-      const offered = Number(((dlg && dlg.yes) || '').match(/Check (\d+)/)?.[1] || 0);
+        !!dlg && dlg.yes === 'Look up 5 places' && /exact location/.test(dlg.body) && lookups.length === 0, JSON.stringify(dlg), s);
+      const offered = Number(((dlg && dlg.yes) || '').match(/Look up (\d+)/)?.[1] || 0);
       await clickSel(s, '#confirmYes', { settle: 300 });
-      await waitForExpr(s, `[...document.querySelectorAll('#toasts .toast')].some(t => /ratings? loaded/.test(t.textContent))`, { timeout: 8000 }).catch(() => false);
+      await waitForExpr(s, `[...document.querySelectorAll('#toasts .toast')].some(t => /found with a rating/.test(t.textContent))`, { timeout: 8000 }).catch(() => false);
       const toastText = await evaluate(s, `[...document.querySelectorAll('#toasts .toast')].map(t => t.textContent).join(' | ')`);
       await t(`${L}: exactly the offered places were looked up, all from this day`,
         lookups.length === offered && ['Bayview Grand Hotel', 'Aqua Park', 'Ramen Counter', 'Unmapped Gallery', 'Harbour Dinner']
           .every(n => lookups.filter(q => q.includes(n)).length === 1), JSON.stringify(lookups), s);
-      await t(`${L}: one toast reports what came back`, new RegExp(`${offered} ratings loaded`).test(toastText), toastText, s);
+      await t(`${L}: one toast reports what came back`, new RegExp(`${offered} places found with a rating`).test(toastText), toastText, s);
+    });
+  }
+
+  /* =====================================================================
+     I. The day action under load, expired locations, the mode and phones
+     (owner review, 2026-12-09). Two days looked up at once each get their
+     own summary, whatever order they finish in; a second press while a day
+     is still being looked up says so instead of "already looked up"; a saved
+     position past Google's 29 days is named as expired and the Google Maps
+     link still opens that exact place by its ID; a day of long hops sends
+     Google no travel mode; and a touch device gets at most three waypoints
+     per link.
+     ===================================================================== */
+  {
+    const L = 'tp-route I (batches, expiry, mode, phones)';
+    const P = { HOTEL: { lat: 35.6300, lon: 139.7400 }, FAR: { lat: 35.7100, lon: 139.8100 },
+      A: { lat: 35.6400, lon: 139.7500 }, B: { lat: 35.6500, lon: 139.7600 }, C: { lat: 35.6600, lon: 139.7700 },
+      D: { lat: 35.6700, lon: 139.7800 }, E: { lat: 35.6800, lon: 139.7900 } };
+    const I0 = iso(110), I1 = iso(111), I2 = iso(112), I3 = iso(113), I4 = iso(114), I5 = iso(115);
+    const old = Date.now() - 31 * 86400000;
+    freshIds();
+    const act = (title, date, time, extra = {}) => item({ type: 'activity', title, location: 'Riverton', startDate: date, startTime: time, mapsQuery: `${title} Riverton`, ...extra });
+    const fx = trip({ name: 'Batches', items: [
+      item({ type: 'stay', title: 'Riverton Inn', location: 'Riverton', startDate: I0, endDate: I5, status: 'booked', place: place('ChIJriverInn0001', P.HOTEL, 'Riverton') }),
+      act('Alpha Hall', I1, '10:00'), act('Beta Bridge', I1, '14:00'),
+      act('Gamma Garden', I2, '10:00'), act('Delta Deli', I2, '13:00'),
+      act('Expired Museum', I3, '11:00', { place: { id: 'ChIJexpiredMuseum1', lat: P.FAR.lat, lon: P.FAR.lon, city: 'Riverton', at: old } }),
+      ...['A', 'B', 'C', 'D', 'E'].map((k, i) => act(`Stop ${k}`, I4, `${10 + i}:00`, { place: place(`ChIJstop${k}000001`, P[k], 'Riverton') })),
+    ] });
+    let holding = true;
+    const held = [];
+    const lookups = [];
+    const answer = (qs) => ({ attribution: { text: 'Google Maps', url: 'https://www.google.com/maps' }, results: qs.map((q, i) => ({
+      id: q.id || q, query: q.q || q, status: 'ok', name: q.q || q, rating: 4.1, userRatingCount: 50 + i, ratingIncluded: true,
+      mapsUri: 'https://maps.google.com/?cid=1', confidence: 1, placeId: 'pid-' + (q.id || i), verified: true, areaBasis: 'point' })) });
+    const parse = request => { try { return JSON.parse(request.postData || '{}'); } catch { return {}; } };
+    const net = (url, request) => {
+      if (url.includes('tp-places')) {
+        const body = parse(request);
+        if (body.budget === true) return { status: 200, body: { left: 500, scope: 'free_month', resetAt: Date.now() + 86400000 } };
+        const qs = Array.isArray(body.queries) ? body.queries : [];
+        lookups.push(...qs.map(q => (typeof q === 'string' ? q : q.q)));
+        if (holding) return 'hold';
+        return { status: 200, body: answer(qs) };
+      }
+      return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+    };
+    await withPage(L, { db: dbOf([fx]), net }, async (s) => {
+      s.on((method, p) => { if (method === 'Fetch.requestPaused' && holding && p.request.url.includes('tp-places') && !parse(p.request).budget) held.push(p); });
+      await switchView(s, 'days');
+      const card = d => `#daysList .day-card[data-date="${d}"]`;
+      await waitForExpr(s, `!!document.querySelector('${card(I4)} .dc-route')`, { timeout: 8000 }).catch(() => false);
+      const press = async (d) => {
+        await clickSel(s, `${card(d)} [data-act="day-menu"]`, { settle: 200 });
+        await clickSel(s, `${card(d)} [data-act="day-places"]`, { settle: 300 });
+        return evaluate(s, `(() => { const o = document.getElementById('confirmOverlay'); return !!(o && o.classList.contains('open')) })()`);
+      };
+      const toasts = () => evaluate(s, `[...document.querySelectorAll('#toasts .toast')].map(t => t.textContent)`);
+      // day 1: confirmed, its lookups held at the network
+      const open1 = await press(I1);
+      if (open1) await clickSel(s, '#confirmYes', { settle: 600 });
+      await waitForExpr(s, `true`, { timeout: 100 });
+      const heldCount = held.length;
+      // a second press on the same day while it is still being looked up
+      const reopen = await press(I1);
+      const busyToast = (await toasts()).join(' | ');
+      await t(`${L}: a second press while the day is being looked up says so, with no dialog`,
+        open1 && heldCount > 0 && reopen === false && /2 places on .* are still being looked up/.test(busyToast), `${heldCount} held; ${busyToast}`, s);
+      // day 2, answered at once, finishes first
+      holding = false;
+      const open2 = await press(I2);
+      if (open2) await clickSel(s, '#confirmYes', { settle: 300 });
+      await waitForExpr(s, `[...document.querySelectorAll('#toasts .toast')].some(t => /found with a rating/.test(t.textContent))`, { timeout: 8000 }).catch(() => false);
+      let found = (await toasts()).filter(x => /found with a rating/.test(x));
+      await t(`${L}: the day that finished first gets its own summary, and only that one`,
+        found.length === 1 && /^.*2 places found with a rating\.?$/.test(found[0]), JSON.stringify(found), s);
+      // release day 1: its batch was not overwritten by day 2
+      for (const p of held) {
+        const qs = (parse(p.request).queries) || [];
+        await s.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+          body: Buffer.from(JSON.stringify(answer(qs))).toString('base64') }).catch(() => {});
+      }
+      await waitForExpr(s, `[...document.querySelectorAll('#toasts .toast')].filter(t => /found with a rating/.test(t.textContent)).length >= 2`, { timeout: 8000 }).catch(() => false);
+      found = (await toasts()).filter(x => /found with a rating/.test(x));
+      await t(`${L}: the day started first still gets its summary when it finishes last`,
+        found.length === 2 && found.every(x => /2 places found with a rating/.test(x)) && found[0] !== found[1], JSON.stringify(found), s);
+      await t(`${L}: exactly the four places of the two days were looked up, once each`,
+        ['Alpha Hall', 'Beta Bridge', 'Gamma Garden', 'Delta Deli'].every(n => lookups.filter(q => q.includes(n)).length === 1)
+          && !lookups.some(q => /Expired|Stop /.test(q)), JSON.stringify(lookups), s);
+
+      // expired saved position: named as expired, and Maps still opens it by ID
+      const d3 = await readDay(s, I3);
+      await t(`${L}: a saved position past 29 days is named as expired, not as never found`,
+        /Expired Museum: saved location expired/.test(d3.tot) && !/Expired Museum not located/.test(d3.tot), d3.tot, s);
+      const gm3 = d3.gm[0] || '';
+      await t(`${L}: the Google Maps link still carries the expired place's ID and no travel mode`,
+        /waypoint_place_ids=ChIJexpiredMuseum1/.test(gm3) && /origin_place_id=ChIJriverInn0001/.test(gm3) && !/travelmode/.test(gm3), gm3, s);
+
+      // phones: at most three waypoints per link
+      const d4 = await readDay(s, I4);
+      await evaluate(s, `(() => { const real = window.matchMedia.bind(window); window.matchMedia = q => /coarse/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : real(q); return 1 })()`);
+      await switchView(s, 'timeline');
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('${card(I4)} .dc-route-gm')`, { timeout: 8000 }).catch(() => false);
+      const d4m = await readDay(s, I4);
+      const stopsOf = list => list.map(routeStops);
+      const flat = list => stopsOf(list).flatMap((st, i) => (i ? st.slice(1) : st));
+      await t(`${L}: a desktop link carries the whole day; a touch device gets parts of at most three waypoints, no stop lost`,
+        d4.gm.length === 1 && routeStops(d4.gm[0]).length === 7 && d4m.gm.length === 2
+          && stopsOf(d4m.gm).every(st => st.length <= 5) && JSON.stringify(flat(d4m.gm)) === JSON.stringify(routeStops(d4.gm[0])),
+        JSON.stringify({ desktop: stopsOf(d4.gm), touch: stopsOf(d4m.gm) }), s);
     });
   }
 

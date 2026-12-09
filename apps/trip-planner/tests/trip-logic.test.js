@@ -7815,9 +7815,10 @@ test('dayTravelTotals sums the chain legs by the same mode judgement the chips p
   assert.equal(L.dayTravelTotals(undefined).km, 0);
 });
 
-test('dayRouteMode is walking only when EVERY leg is walkable, else driving', () => {
+test('dayRouteMode is walking only when EVERY leg is walkable, else no mode at all (Google picks)', () => {
   assert.equal(L.dayRouteMode([{ km: 0.5 }, { km: 1.9 }]), 'walking');
-  assert.equal(L.dayRouteMode([{ km: 0.5 }, { km: 3.1 }]), 'driving');
+  // a train-and-metro day is not a drive: the app does not know the mode
+  assert.equal(L.dayRouteMode([{ km: 0.5 }, { km: 3.1 }]), '');
   assert.equal(L.dayRouteMode([{ km: L.WALKABLE_KM }]), 'walking');
   // no located legs: walking is the harmless default for a link that will not
   // be offered anyway (the caller needs a chain to build the URL at all)
@@ -7835,9 +7836,11 @@ test('directionsRouteUrl carries origin, ordered waypoints, destination and one 
   // link's affordance, not the route's
   assert.equal(L.directionsRouteUrl('', ['A'], 'B', 'walking'), '');
   assert.equal(L.directionsRouteUrl('A', ['B'], '', 'walking'), '');
-  // transit does not support waypoints in the Maps URL API; anything but the
-  // two supported modes falls back to driving rather than lying
-  assert.match(L.directionsRouteUrl('A', [], 'B', 'transit'), /travelmode=driving/);
+  // any mode but walking or driving is left to Google: no travelmode at all
+  assert.ok(!/travelmode/.test(L.directionsRouteUrl('A', ['C'], 'B', 'transit')));
+  assert.ok(!/travelmode/.test(L.directionsRouteUrl('A', ['C'], 'B', '')));
+  assert.match(L.directionsRouteUrl('A', ['C'], 'B', 'walking'), /&travelmode=walking$/);
+  assert.equal(L.ROUTE_URL_MAX_WAYPOINTS_MOBILE, 3);
   // unlocatable waypoints are dropped from the URL, never turned into ""
   assert.ok(!L.directionsRouteUrl('A', ['', null, 'C'], 'B', 'driving').includes('%7C%7C'));
 });

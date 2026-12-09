@@ -139,3 +139,35 @@ test('normalizePlaceRecord keeps the verified flag the record was written with',
   assert.equal(rec.verified, true);
   assert.equal('verified' in L.normalizePlaceRecord({ id: 'pid', at: now, lat: 35.6, lon: 139.7 }, { now }), false);
 });
+
+test('an aged place record loses its coordinates but keeps its ID and the fact that they expired', () => {
+  const now = Date.UTC(2027, 0, 20);
+  const day = 86400000;
+  const aged = { id: 'ChIJagedPlace0001', at: now - 30 * day, lat: 35.6, lon: 139.7, city: 'Tokyo' };
+  const rec = L.normalizePlaceRecord(aged, { now });
+  assert.deepEqual([rec.id, rec.lat, rec.lon, rec.stale], ['ChIJagedPlace0001', undefined, undefined, true]);
+  // read again (the stored form): still expired, still no coordinates
+  assert.equal(L.normalizePlaceRecord(rec, { now }).stale, true);
+  assert.equal(L.placeCoordsExpired(rec, { now }), true);
+  assert.equal(L.placeCoordsExpired(aged, { now }), true, 'a raw record past 29 days');
+  // fresh coordinates are never expired, whatever an old flag says
+  const fresh = { id: 'ChIJagedPlace0001', at: now - day, lat: 35.6, lon: 139.7, stale: true };
+  assert.equal(L.placeCoordsExpired(fresh, { now }), false);
+  assert.equal('stale' in L.normalizePlaceRecord(fresh, { now }), false);
+  // a record that never had coordinates was never located: not "expired"
+  assert.equal(L.placeCoordsExpired({ id: 'ChIJnoCoords00001', at: now }, { now }), false);
+  assert.equal(L.placeCoordsExpired(null), false);
+});
+
+test('directionsRouteUrl: place IDs ride along; waypoint IDs only when every waypoint has one', () => {
+  const ids = { origin: 'ChIJoriginPlace01', destination: 'ChIJdestPlace0001', waypoints: ['ChIJwayPlace00001', 'ChIJwayPlace00002'] };
+  const u = new URL(L.directionsRouteUrl('Inn', ['Museum', 'Cafe'], 'Inn', '', ids));
+  assert.equal(u.searchParams.get('origin_place_id'), 'ChIJoriginPlace01');
+  assert.equal(u.searchParams.get('destination_place_id'), 'ChIJdestPlace0001');
+  assert.equal(u.searchParams.get('waypoint_place_ids'), 'ChIJwayPlace00001|ChIJwayPlace00002');
+  assert.equal(u.searchParams.get('travelmode'), null, 'no mode the app does not know');
+  const partial = new URL(L.directionsRouteUrl('Inn', ['Museum', 'Cafe'], 'Inn', 'walking', { ...ids, waypoints: ['ChIJwayPlace00001', ''] }));
+  assert.equal(partial.searchParams.get('waypoint_place_ids'), null, 'IDs pair by position, so a gap sends none');
+  assert.equal(partial.searchParams.get('travelmode'), 'walking');
+  assert.equal(new URL(L.directionsRouteUrl('Inn', [], 'Cafe', '', { origin: 'not an id' })).searchParams.get('origin_place_id'), null);
+});
