@@ -223,7 +223,7 @@ second gets `-2`, `-3`. Examples:
 | Gym Tracker | storage-full rescue backup | `gym-tracker-rescue-backup-2026-11-30_17-54-06.json` |
 | MapTap Rivals | Export JSON | `maptap-rivals-2026-11-30_17-54-06.json` |
 | Mario Kart | Export JSON (Mario Kart 8 Deluxe / Mario Kart World) | `mario-kart-mk8-deluxe-2026-11-30_17-54-06.json`, `mario-kart-world-2026-11-30_17-54-06.json` |
-| Trip Planner | Export trip (JSON) | `trip-planner-japan-thailand-2027-2026-11-30_17-54-06.json` |
+| Trip Planner | Export trip (JSON) | `trip-planner-iceland-norway-2028-2026-11-30_17-54-06.json` |
 | Trip Planner | Export all trips (JSON), and the two "Download a backup of all data" buttons | `trip-planner-full-backup-2026-11-30_17-54-06.json` |
 | every app | sync conflict "Download the saved copy" | `<app>-saved-copy-2026-11-30_17-54-06.json` (`shevato-...` outside `apps/`) |
 
@@ -325,6 +325,26 @@ recompiling would have deleted 342 selectors of live styling, including the
 `#footer h2` accessibility rules and the `.content--two-col` footer layout.
 Keeping a build input that silently destroys shipped CSS is worse than having
 no build step at all, so the sources were deleted rather than reconciled.
+
+### Private data
+
+This repository is public. Real trip exports, bookings and itineraries never
+go in it: test fixtures are synthetic. `.gitignore` ignores Trip Planner
+exports (`trip-planner-*.json`) and any `.private/` folder, and
+`tests/static/private-data-guard.test.mjs` fails if one is tracked or if an
+acceptance fixture loses its "synthetic" marker.
+
+`scripts/hooks/private-data-guard.sh` is an optional pre-commit hook that
+refuses a commit whose staged additions match a denylist kept outside the
+repository (`~/.config/shevato/private-denylist.txt`, or the path in
+`SHEVATO_PRIVATE_DENYLIST`; one fixed string per line, case-insensitive). It
+does nothing when the denylist is absent. Hooks are shared by every worktree
+of a clone (`git rev-parse --git-path hooks` names the directory), so install
+it from the main checkout:
+
+```bash
+ln -s "$PWD/scripts/hooks/private-data-guard.sh" "$(git rev-parse --git-path hooks)/pre-commit"
+```
 
 ## Testing
 

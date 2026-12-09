@@ -64,7 +64,7 @@ test('timestamp: an invalid or missing date stamps "now" instead of NaN', () => 
 });
 
 test('slugify: lowercase a-z0-9 and single hyphens, accents folded, symbols dropped', () => {
-    assert.equal(J.slugify('Japan & Thailand 2027'), 'japan-thailand-2027');
+    assert.equal(J.slugify('Iceland & Norway 2028'), 'iceland-norway-2028');
     assert.equal(J.slugify('  Café — São Paulo!!  '), 'cafe-sao-paulo');
     assert.equal(J.slugify('a<b>c:d"e/f\\g|h?i*j'), 'a-b-c-d-e-f-g-h-i-j');
     assert.equal(J.slugify('Ünïcödé Ñame'), 'unicode-name');
@@ -92,7 +92,7 @@ test('slugify: long names are cut to MAX_DATA_PART at a word boundary', () => {
 test('exportFilename: <app>[-<data>]-YYYY-MM-DD_HH-mm-ss.json, data dropped when empty or equal to the app', () => {
     const now = new Date(2026, 10, 30, 17, 54, 6); // local 2026-11-30 17:54:06
     assert.equal(J.exportFilename('fpl-planner', '', { now }), 'fpl-planner-2026-11-30_17-54-06.json');
-    assert.equal(J.exportFilename('trip-planner', 'Japan & Thailand 2027', { now }), 'trip-planner-japan-thailand-2027-2026-11-30_17-54-06.json');
+    assert.equal(J.exportFilename('trip-planner', 'Iceland & Norway 2028', { now }), 'trip-planner-iceland-norway-2028-2026-11-30_17-54-06.json');
     assert.equal(J.exportFilename('mario-kart', 'Mario Kart', { now: new Date(2026, 10, 30, 17, 54, 7) }), 'mario-kart-2026-11-30_17-54-07.json');
     assert.equal(J.exportFilename('trip-planner', '東京', { now: new Date(2026, 10, 30, 17, 54, 8), fallback: 'trip' }), 'trip-planner-trip-2026-11-30_17-54-08.json');
     assert.equal(J.exportFilename('trip-planner', '   ', { now: new Date(2026, 10, 30, 17, 54, 9) }), 'trip-planner-2026-11-30_17-54-09.json');

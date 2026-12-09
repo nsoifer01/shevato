@@ -106,8 +106,8 @@ test('TP-02: the junk-title gate still holds, on BOTH travel rungs', () => {
 test('TP-02: a place code is what makes an uncached origin trustworthy', () => {
   // The mechanism, stated on its own: with no code and no cache entry the rung
   // declines (above); with a code it does not need the cache at all.
-  const coded = [item({ id: 'f', type: 'flight', title: 'Shreveport (SHV) to Tokyo (HND)', startDate: '2026-11-01', status: 'booked' })];
-  assert.equal(L.dayMorningCity(coded, '2026-11-01', cold).city, 'Shreveport');
+  const coded = [item({ id: 'f', type: 'flight', title: 'Omaha (OMA) to Tokyo (HND)', startDate: '2026-11-01', status: 'booked' })];
+  assert.equal(L.dayMorningCity(coded, '2026-11-01', cold).city, 'Omaha');
   const bare = [item({ id: 'f', type: 'flight', title: 'Nowhereville to Tokyo', startDate: '2026-11-01', status: 'booked' })];
   assert.deepEqual(L.dayMorningCity(bare, '2026-11-01', cold), { city: '', source: '' });
   // ...and the cache is still a way to say yes, for a title with no code

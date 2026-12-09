@@ -16,7 +16,7 @@
 //      server's geographic rule (AREA_MAX_KM = 150), so this block passes only
 //      if the client stops sending the wrong coordinate.
 //
-//   B. KATA BEACH. "Sugar Marina -> Kata On Fire -> Return to hotel" printed
+//   B. KATA BEACH. "Coral Lagoon -> Kata On Fire -> Return to hotel" printed
 //      ~14 km / ~27 min taxi for a 450 m walk, because the return leg fell
 //      through to the centroid of Phuket province.
 //
@@ -45,7 +45,7 @@ const PHI_PHI_HOTEL = { lat: 7.7412, lon: 98.7736 };     // the stay's doorstep
 // against the live service on 2026-09-05; classifyGeoMatch scores it `low`
 // (addresstype `islet`, importance 0.127).
 const TRAT_ISLET = { lat: 11.8237522, lon: 102.4463456 };
-const KATA = { lat: 7.8203, lon: 98.2988 };              // Sugar Marina, Kata Beach
+const KATA = { lat: 7.8203, lon: 98.2988 };              // Coral Lagoon, Kata Beach
 const KATA_ON_FIRE = { lat: 7.8189, lon: 98.2971 };      // ~200 m away
 const PHUKET_PROVINCE = { lat: 7.9366015, lon: 98.3529292 }; // Nominatim's "Phuket"
 const TOKYO = { lat: 35.6812, lon: 139.7671 };
@@ -77,7 +77,7 @@ const VENUES = {
   'DMC Restaurant': { lat: 7.7392, lon: 98.7702, rating: 4.3, count: 1220, pid: 'PID_DMC', kind: 'restaurant' },
   'Efe Mediterranean Cuisine': { lat: 7.7399, lon: 98.7716, rating: 4.7, count: 1510, pid: 'PID_EFE', kind: 'restaurant' },
   'Papaya Restaurant': { lat: 7.7388, lon: 98.7726, rating: 4.4, count: 2100, pid: 'PID_PAPAYA', kind: 'restaurant' },
-  'Chao Koh Restaurant': { lat: 7.7383, lon: 98.7731, rating: 4.2, count: 780, pid: 'PID_CHAOKOH', kind: 'restaurant' },
+  'Chao Koh Restaurant': { lat: 7.7383, lon: 98.7731, rating: 4.2, count: 780, pid: 'PID_TALAYON', kind: 'restaurant' },
   'Phi Phi Viewpoint': { lat: 7.7452, lon: 98.7745, rating: 4.6, count: 8900, pid: 'PID_VIEWPOINT', kind: 'tourist_attraction' },
   'Loh Dalum Beach': { lat: 7.740278, lon: 98.7703457, rating: 4.1, count: 1077, pid: 'ChIJ4RXOeeDeUTARjyay8ON3bRY', kind: 'beach' },
   'Monkey Beach': { lat: 7.7288, lon: 98.7626, rating: 4.2, count: 3400, pid: 'PID_MONKEY', kind: 'beach' },
@@ -88,7 +88,7 @@ const VENUES = {
   'Maya Bay': { lat: 7.6790, lon: 98.7650, rating: 4.4, count: 12000, pid: 'PID_MAYA', kind: 'beach' },
   'Maya Bay Tours': { lat: 7.7415, lon: 98.7739, rating: 4.6, count: 210, pid: 'PID_MAYATOURS', kind: 'travel_agency' },
   'Kata On Fire': { ...KATA_ON_FIRE, rating: 4.7, count: 1300, pid: 'PID_KOF', kind: 'restaurant' },
-  'Sugar Marina Hotel - FASHION - Kata Beach': { ...KATA, rating: 4.3, count: 2400, pid: 'PID_SUGAR', kind: 'hotel' },
+  'Coral Lagoon Hotel - SEASIDE - Kata Beach': { ...KATA, rating: 4.3, count: 2400, pid: 'PID_SUGAR', kind: 'hotel' },
   'Phi Phi Bayview Resort': { ...PHI_PHI_HOTEL, rating: 4.2, count: 1900, pid: 'PID_BAYVIEW', kind: 'hotel' },
   'Narisawa': { lat: 35.6664, lon: 139.7220, rating: 4.5, count: 1600, pid: 'PID_NARISAWA', kind: 'restaurant' },
   'teamLab Planets TOKYO': { lat: 35.6489, lon: 139.7900, rating: 4.4, count: 30000, pid: 'PID_TEAMLAB', kind: 'tourist_attraction' },
@@ -273,7 +273,7 @@ export async function run({ base, cdpPort }) {
     }
   };
 
-  const DAY = '2027-01-27';
+  const DAY = '2027-11-03';
 
   /* =====================================================================
      A. KO PHI PHI - the day that came back empty.
@@ -283,7 +283,7 @@ export async function run({ base, cdpPort }) {
     const log = [];
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29',
+      startDate: '2027-11-02', endDate: '2027-11-05',
       mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const phiPhi = trip({ name: 'Thailand', items: [stay] });
@@ -409,11 +409,11 @@ export async function run({ base, cdpPort }) {
   freshIds();
   {
     const log = [];
-    const day = '2027-02-10';
+    const day = '2027-11-17';
     const hotel = item({
-      type: 'stay', title: 'Sugar Marina Hotel - FASHION - Kata Beach', location: 'Phuket',
-      startDate: '2027-02-09', endDate: '2027-02-12',
-      mapsQuery: 'Sugar Marina Hotel - FASHION - Kata Beach',
+      type: 'stay', title: 'Coral Lagoon Hotel - SEASIDE - Kata Beach', location: 'Phuket',
+      startDate: '2027-11-16', endDate: '2027-11-19',
+      mapsQuery: 'Coral Lagoon Hotel - SEASIDE - Kata Beach',
     });
     const dinner = item({
       type: 'activity', title: 'Dinner: Kata On Fire', meal: 'dinner', location: 'Phuket',
@@ -422,14 +422,14 @@ export async function run({ base, cdpPort }) {
     const home = item({
       type: 'local', title: 'Return to hotel', location: 'Phuket',
       startDate: day, startTime: '21:30',
-      mapsQuery: 'Sugar Marina Hotel - FASHION - Kata Beach',
+      mapsQuery: 'Coral Lagoon Hotel - SEASIDE - Kata Beach',
     });
     const kataTrip = trip({ name: 'Phuket', items: [hotel, dinner, home] });
     const stores = {
       'trip-planner:geo:v3': {
         // Nominatim answers "Phuket" with the PROVINCE, 14 km north of Kata.
         phuket: { ...PHUKET_PROVINCE, country: 'Thailand', cc: 'TH', conf: 'confident', kind: 'province' },
-        'sugar marina hotel - fashion - kata beach': { ...KATA, country: 'Thailand', cc: 'TH', conf: 'confident' },
+        'coral lagoon hotel - seaside - kata beach': { ...KATA, country: 'Thailand', cc: 'TH', conf: 'confident' },
       },
     };
 
@@ -494,7 +494,7 @@ export async function run({ base, cdpPort }) {
       })()`);
       await t('B3: the Day Route opens with the hotel at both ends of the day',
         stops === 1 && Array.isArray(route) && route.length >= 2
-          && /Sugar Marina/i.test(route[0]) && /Return to hotel/i.test(route[route.length - 1]),
+          && /Coral Lagoon/i.test(route[0]) && /Return to hotel/i.test(route[route.length - 1]),
         JSON.stringify(route) || '(no overlay found)', s);
       // The pins must sit on the hotel, not on the province: the whole day is
       // a few hundred metres across, so every leg of the route has to be too.
@@ -512,10 +512,10 @@ export async function run({ base, cdpPort }) {
   freshIds();
   {
     const log = [];
-    const day = '2027-01-28';
+    const day = '2027-11-04';
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const mayaTrip = trip({ name: 'Thailand', items: [stay] });
     const stores = {
@@ -600,10 +600,10 @@ export async function run({ base, cdpPort }) {
   freshIds();
   {
     const log = [];
-    const day = '2027-01-29';
+    const day = '2027-11-05';
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-31', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-07', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const mixedTrip = trip({ name: 'Thailand', items: [stay] });
     const stores = {
@@ -646,7 +646,7 @@ export async function run({ base, cdpPort }) {
   {
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const offTrip = trip({ name: 'Thailand', items: [stay] });
     const stores = {
@@ -690,7 +690,7 @@ export async function run({ base, cdpPort }) {
     const log = [];
     const stay = item({
       type: 'stay', title: 'Phi Phi Bayview Resort', location: 'Ko Phi Phi',
-      startDate: '2027-01-26', endDate: '2027-01-29', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
+      startDate: '2027-11-02', endDate: '2027-11-05', mapsQuery: 'Phi Phi Bayview Resort Ko Phi Phi',
     });
     const phoneTrip = trip({ name: 'Thailand', items: [stay] });
     const stores = {

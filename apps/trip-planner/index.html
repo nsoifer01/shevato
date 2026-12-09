@@ -71,7 +71,7 @@
   <link rel="stylesheet" href="../../assets/css/main.css">
   <link rel="stylesheet" href="../../assets/css/sync-status.css">
   <link rel="stylesheet" href="/assets/css/back-to-top.css">
-  <link rel="stylesheet" href="css/styles.css?v=77">
+  <link rel="stylesheet" href="css/styles.css?v=78">
 
   <!-- Google Analytics. Loaded async + defer so it never blocks first paint;
        all tracking goes through the shared helper in analytics.js, which
@@ -250,6 +250,7 @@
       <option value="">All statuses</option>
       <option value="booked">Booked</option>
       <option value="to-book">To book</option>
+      <option value="none">No booking needed</option>
       <option value="decide">Decide later</option>
       <option value="cancelled">Cancelled</option>
     </select>
@@ -338,7 +339,7 @@
         </div>
         <div class="field" id="fTitle">
           <label id="titleLabel" for="inTitle">Title</label>
-          <input id="inTitle" maxlength="120" placeholder="e.g. Shreveport to Tokyo (HND)">
+          <input id="inTitle" maxlength="120" placeholder="e.g. Omaha to Tokyo (HND)">
           <!-- Google rating for a hotel picked from the stay dropdown. Empty
                and hidden until a pick resolves, so an unconfigured or
                out-of-quota endpoint leaves no trace in the form. -->
@@ -386,6 +387,34 @@
             <label id="timeLabel" for="inTime">Time <small>(optional)</small></label>
             <input type="time" id="inTime">
           </div>
+          <!-- With no exact time (setModalType hides it for stays and
+               flights): which part of the day, never a clock time. -->
+          <div class="field" id="fDaypart">
+            <label for="inDaypart">Time of day <small>(optional, with no exact time)</small></label>
+            <div class="sel-wrap">
+              <select id="inDaypart">
+                <option value="">Not set</option>
+                <option value="morning">Morning</option>
+                <option value="afternoon">Afternoon</option>
+                <option value="evening">Evening</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <!-- Stays alone: when the traveller means to be at the hotel, which is
+             not its official check-in or check-out hour. -->
+        <div id="fStayTimes">
+          <div class="m-row">
+            <div class="field">
+              <label for="inArrive">Planned arrival <small>(optional, check-in day)</small></label>
+              <input type="time" id="inArrive">
+            </div>
+            <div class="field">
+              <label for="inLeave">Planned departure <small>(optional, check-out day)</small></label>
+              <input type="time" id="inLeave">
+            </div>
+          </div>
+          <div class="hint">When you plan to be there, not the hotel's hours. Without an arrival time the day's route reaches the hotel at the end of the day, or with a leg that arrives at it.</div>
         </div>
         <div class="m-row" id="fArrivalRow">
           <div class="field" id="fArrDate">
@@ -400,6 +429,36 @@
         </div>
       </section>
 
+      <!-- Activities and Food & Drink alone (syncPlanRow): whether the item is
+           going to happen, which is not whether it is booked. Planned stores
+           nothing; the others are off the route and the Full plan total until
+           "On the plan" / "Chosen" is ticked. -->
+      <section class="m-section" id="fPlan">
+        <div class="m-section-head"><h3>Plan</h3></div>
+        <div class="m-row">
+          <div class="field">
+            <label for="inPlan">Plan <small>(optional)</small></label>
+            <div class="sel-wrap">
+              <select id="inPlan">
+                <option value="" selected>Planned</option>
+                <option value="optional">Optional</option>
+                <option value="conditional">Conditional (e.g. if the weather holds)</option>
+                <option value="alternative">Alternative (one of several)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" id="fPlanGroup">
+            <label for="inPlanGroup">Alternative group <small>(optional)</small></label>
+            <input id="inPlanGroup" maxlength="40" placeholder="e.g. Day 3 boat trip">
+            <div class="hint">Alternatives in one group, or on one day when this is blank, are one choice: only the chosen one counts.</div>
+          </div>
+          <div class="field" id="fPlanActive">
+            <label class="plan-active"><input type="checkbox" id="inPlanActive"> <span id="planActiveText">On the plan</span></label>
+            <div class="hint">Off the plan, it stays on the day but out of the route, the Google Maps day route and the Full plan total.</div>
+          </div>
+        </div>
+      </section>
+
       <section class="m-section">
         <div class="m-section-head"><h3>Booking</h3></div>
         <div class="m-row">
@@ -409,6 +468,7 @@
               <select id="inStatus">
                 <option value="booked">Booked</option>
                 <option value="to-book" selected>To book</option>
+                <option value="none">No booking needed</option>
                 <option value="decide">Decide later</option>
                 <option value="cancelled">Cancelled</option>
               </select>
@@ -648,6 +708,8 @@
     </div>
     <div class="modal-foot">
       <button type="button" class="btn ghost" data-close>Cancel</button>
+      <!-- a second way forward some dialogs offer (confirmDialog's `alt`) -->
+      <button type="button" class="btn" id="confirmAlt" hidden></button>
       <button type="button" class="btn danger" id="confirmYes">Delete</button>
     </div>
   </div>
@@ -1020,8 +1082,8 @@
   </script>
 
   <script src="../../assets/js/json-file.js"></script>
-  <script src="js/trip-logic.js?v=68"></script>
-  <script src="js/app.js?v=98"></script>
+  <script src="js/trip-logic.js?v=69"></script>
+  <script src="js/app.js?v=99"></script>
   <script src="/assets/js/back-to-top.js" defer></script>
 </body>
 </html>

@@ -63,13 +63,13 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const html = readFileSync(join(REPO_ROOT, 'privacy.html'), 'utf8');
 
 // The two most recent reviews. Append by moving CURRENT down to PREVIOUS.
-const PREVIOUS = { date: '4 December 2026', digest: 'bae1b7ae5f55abcae7da6f20f6c82934d8a59d6cd4ba323cc4b9dffefa1ec923' };
+const PREVIOUS = { date: '6 December 2026', digest: 'd2e1d884b836737d64c59ee746dd3c5f36f899b8f22c51f9c6bc4234451164eb' };
 const CURRENT = {
-  // Trip Planner venue lookups: the larger areas of the item's city
-  // (district, province, the day's city) reach our function as search hints
-  // and are not passed to Google.
-  date: '6 December 2026',
-  digest: 'd2e1d884b836737d64c59ee746dd3c5f36f899b8f22c51f9c6bc4234451164eb',
+  // Trip Planner assistant: each item's planning state (planned, optional,
+  // conditional, alternative, on the plan or chosen) and "no booking needed"
+  // are part of what the assistant is sent.
+  date: '9 December 2026',
+  digest: '9ea6bdd606a01ffccdb9cc827da32e4664dbacd54d7f94d8021a1b7a94106ff5',
 };
 
 /**

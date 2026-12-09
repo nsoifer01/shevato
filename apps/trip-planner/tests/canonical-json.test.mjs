@@ -18,9 +18,10 @@ const TL = createRequire(import.meta.url)('../js/trip-logic.js');
 // ---- the documented order (README, "Canonical JSON order") ----------------
 const ITEM_ORDER = ['id', 'type', 'title', 'location', 'fromStay', 'toStay',
   'startDate', 'endDate', 'startTime', 'endTime', 'order', 'meal',
-  'status', 'bookBy', 'confirmation',
+  'plan', 'planGroup', 'planActive',
+  'status', 'noBooking', 'bookBy', 'confirmation',
   'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'payment', 'paidBy', 'travelers', 'splitAmounts',
-  'mapsQuery', 'place', 'details', 'createdAt'];
+  'mapsQuery', 'place', 'hoursOverride', 'details', 'createdAt'];
 const TRIP_ORDER = ['id', 'name', 'currency', 'budget', 'budgetFrom', 'budgetCurrency',
   'travelers', 'visaExtras', 'essentials', 'packing', 'items', 'detailsOverflow'];
 const PLACE_ORDER = ['id', 'city', 'lat', 'lon', 'verified', 'stale', 'at'];
@@ -68,7 +69,8 @@ function richTrip() {
       { toStay: 's1', fromStay: 's1', id: 'l1', type: 'local', title: 'Tram to the castle', location: 'Lisbon',
         startDate: '2027-05-03', endDate: '', startTime: '10:00', endTime: '10:20', status: 'to-book', cost: null,
         costNote: '', confirmation: '', bookBy: '', details: '', createdAt: '2027-01-04T08:00:00.000Z', order: 1 },
-      { id: 'a2', type: 'activity', title: 'Castle', location: 'Lisbon', startDate: '2027-05-03', endDate: '',
+      { planActive: true, noBooking: true, planGroup: 'Castle morning', plan: 'alternative',
+        id: 'a2', type: 'activity', title: 'Castle', location: 'Lisbon', startDate: '2027-05-03', endDate: '',
         startTime: '10:00', endTime: '12:00', status: 'to-book', cost: null, costNote: '', confirmation: '', bookBy: '',
         details: '', createdAt: '2027-01-05T08:00:00.000Z', order: 0 },
       { details: 'Bring the adapter', createdAt: '2027-01-06T08:00:00.000Z', bookBy: '', confirmation: '', costNote: '',

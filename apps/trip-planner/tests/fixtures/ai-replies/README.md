@@ -10,7 +10,7 @@ in `../../agenda-import.test.js` were counted from these files by hand.
 
 | File | Style | Items | Days |
 | --- | --- | --- | --- |
-| `claude-kyoto.txt` | headed prose, one fenced `tripActions` block, prose after | 9 | 2027-01-14, 2027-01-15 |
-| `chatgpt-kyoto.txt` | emoji, a Markdown table, then one fenced bare list per day | 8 | 2027-01-14, 2027-01-15 |
-| `gemini-kyoto.txt` | bold headings, `JSON` fence, 4-space indent, long details | 6 | 2027-01-14, 2027-01-15 |
-| `fabricated-booking.txt` | a reply claiming bookings, paid prices, codes, place IDs and ratings | 3 | 2027-01-14 |
+| `claude-kyoto.txt` | headed prose, one fenced `tripActions` block, prose after | 9 | 2027-10-21, 2027-10-22 |
+| `chatgpt-kyoto.txt` | emoji, a Markdown table, then one fenced bare list per day | 8 | 2027-10-21, 2027-10-22 |
+| `gemini-kyoto.txt` | bold headings, `JSON` fence, 4-space indent, long details | 6 | 2027-10-21, 2027-10-22 |
+| `fabricated-booking.txt` | a reply claiming bookings, paid prices, codes, place IDs and ratings | 3 | 2027-10-21 |

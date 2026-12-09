@@ -16,8 +16,8 @@ const L = require('../js/trip-logic.js');
 
 const NOW = 1790000000000;
 const KO_PHI_PHI = { lat: 7.7407, lon: 98.7784 };
-const stay = (over = {}) => ({ id: 's1', type: 'stay', title: 'ChaoKoh Hotel', location: 'Ko Phi Phi', status: 'booked', ...over });
-const rec = (over = {}) => ({ id: 'PID_CHAOKOH', at: NOW - 86400000, lat: 7.7431, lon: 98.7722, ...over });
+const stay = (over = {}) => ({ id: 's1', type: 'stay', title: 'TalaYon Hotel', location: 'Ko Phi Phi', status: 'booked', ...over });
+const rec = (over = {}) => ({ id: 'PID_TALAYON', at: NOW - 86400000, lat: 7.7431, lon: 98.7722, ...over });
 
 test('a typed stay with no saved place needs an anchor', () => {
   assert.equal(L.stayNeedsAnchor(stay(), { now: NOW }), true);
@@ -37,7 +37,7 @@ test('a saved point past the 29-day coordinate window needs re-anchoring (the ID
 });
 
 test('a saved place with an identity but no point needs an anchor', () => {
-  assert.equal(L.stayNeedsAnchor(stay({ place: { id: 'PID_CHAOKOH', at: NOW } }), { now: NOW }), true);
+  assert.equal(L.stayNeedsAnchor(stay({ place: { id: 'PID_TALAYON', at: NOW } }), { now: NOW }), true);
 });
 
 test('a saved point its own city refuses is treated as no point, exactly as every read treats it', () => {

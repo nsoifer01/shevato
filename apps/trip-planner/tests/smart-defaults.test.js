@@ -75,14 +75,14 @@ test('newItemCity: a same-day leg with no arrival date still lands that day', ()
 
 test('newItemCity: a bare IATA code is never offered as a city name', () => {
   // stripPlaceCode only removes a PARENTHESISED code, so an imported or
-  // hand-typed "SHV to HND" leaves "HND" in the city slot. A code is not a
+  // hand-typed "OMA to HND" leaves "HND" in the city slot. A code is not a
   // place, with or without a table loaded to translate it.
-  const f = flight({ title: 'SHV to HND', startDate: '2027-06-10', endDate: '', startTime: '09:00', endTime: '13:00' });
+  const f = flight({ title: 'OMA to HND', startDate: '2027-06-10', endDate: '', startTime: '09:00', endTime: '13:00' });
   assert.deepEqual(newItemCity([f], '2027-06-10'), { city: '', source: '' });
 });
 
 test('newItemCity: an injected airports table resolves a bare code instead', () => {
-  const f = flight({ title: 'SHV to HND', startDate: '2027-06-10', endDate: '', startTime: '09:00', endTime: '13:00' });
+  const f = flight({ title: 'OMA to HND', startDate: '2027-06-10', endDate: '', startTime: '09:00', endTime: '13:00' });
   const resolveIata = (code) => (code === 'HND' ? 'Tokyo' : '');
   assert.deepEqual(newItemCity([f], '2027-06-10', { resolveIata }), { city: 'Tokyo', source: 'arrival' });
 });
@@ -116,7 +116,7 @@ test('newItemCity: the departure rung never reads a leg it cannot parse', () => 
   // "Return", and a bare code is not a place name.
   const local = [item({ type: 'local', title: 'Return to hotel', startDate: '2027-06-10', startTime: '19:00' })];
   assert.deepEqual(newItemCity(local, '2027-06-10'), { city: '', source: '' });
-  const code = [item({ type: 'flight', title: 'SHV to HND', startDate: '2027-06-10', startTime: '09:00' })];
+  const code = [item({ type: 'flight', title: 'OMA to HND', startDate: '2027-06-10', startTime: '09:00' })];
   assert.deepEqual(newItemCity(code, '2027-06-10'), { city: '', source: '' });
   // and a title with no "to" at all claims nothing
   const odd = [item({ type: 'flight', title: 'Ferry ride', startDate: '2027-06-10', startTime: '09:00' })];
@@ -430,13 +430,13 @@ test('an imported flight confirmation feeds the city to the next item added', ()
     countries: { JP: 'Japan', US: 'United States' },
     rows: [
       ['HND', 'Tokyo Haneda International Airport', 'Tokyo', 'JP', 35.5523, 139.7798, 1, ''],
-      ['SHV', 'Shreveport Regional Airport', 'Shreveport', 'US', 32.4466, -93.8256, 0, ''],
+      ['OMA', 'Eppley Airfield', 'Omaha', 'US', 41.3032, -95.8941, 0, ''],
     ],
   });
   const doc = [
     'Flight confirmation',
     'Booking reference: XJ7K2Q',
-    'Depart: SHV Shreveport 08/12/2027 08:00',
+    'Depart: OMA Omaha 08/12/2027 08:00',
     'Arrive: HND Tokyo 08/13/2027 14:25',
   ].join('\n');
   const found = T.extractBookings(doc, { airports: table });

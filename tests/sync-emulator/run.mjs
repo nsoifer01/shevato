@@ -63,10 +63,11 @@ const ALL_OLD = process.env.SYNC_EMULATOR_ENGINE === 'before';
 const LS_KEY = 'trip-planner:v1';
 const FIX = path.join(REPO, 'apps', 'trip-planner', 'tests', 'fixtures');
 const TRIP = JSON.parse(readFileSync(path.join(FIX, 'japan-thailand-2027.json'), 'utf8')).trip;
-const KYOTO = readFileSync(path.join(FIX, 'acceptance', 'kyoto-2027-01-14-15.json'), 'utf8');        // 19 items
+const KYOTO = readFileSync(path.join(FIX, 'acceptance', 'kyoto-2027-10-21-22.json'), 'utf8');        // 19 items
 const FORTY = readFileSync(path.join(FIX, 'acceptance', 'japan-thailand-40-days.json'), 'utf8');     // 147 items
 const BASE_COUNT = TRIP.items.length;
 const SEED_DB = JSON.stringify({ version: 1, activeTripId: TRIP.id, trips: [TRIP] });
+const SEED = { db: SEED_DB, tripId: TRIP.id, count: BASE_COUNT };
 // Firebase's production endpoints. Fonts and the SDK's CDN are not on it: a refused
 // font while a device is offline is not a production request.
 const PROD_HOSTS = /identitytoolkit\.googleapis\.com|securetoken\.googleapis\.com|firestore\.googleapis\.com|firebaseinstallations\.googleapis\.com|firebaseapp\.com|firebaseio\.com/i;
@@ -181,8 +182,8 @@ async function signIn(s, email, create) {
   await assertIsolated(s);
 }
 const db = (s) => evaluate(s, `(() => { const d = JSON.parse(localStorage.getItem(${JSON.stringify(LS_KEY)}) || 'null'); if (d && window.TripLogic) window.TripLogic.unpackDetailsFromStorage(d); return d; })()`);
-const titles = async (s) => { const d = await db(s); const t = d && d.trips.find((x) => x.id === TRIP.id); return t ? t.items.map((i) => i.title) : []; };
-const count = async (s) => (await titles(s)).length;
+const titles = async (s, tripId = TRIP.id) => { const d = await db(s); const t = d && d.trips.find((x) => x.id === tripId); return t ? t.items.map((i) => i.title) : []; };
+const count = async (s, tripId) => (await titles(s, tripId)).length;
 const has = async (s, title) => (await titles(s)).includes(title);
 const idle = (s) => evaluate(s, `(() => { const g = window.gymGetGlobalSyncStatus && window.gymGetGlobalSyncStatus(); return !!g && g.activeNamespaces > 0 && g.totalQueueSize === 0; })()`);
 const copies = (s) => evaluate(s, `Object.keys(localStorage).filter((k) => k.startsWith('shevato:sync-conflict:') && k !== 'shevato:sync-conflicts').map((k) => localStorage.getItem(k))`);
@@ -196,10 +197,10 @@ async function pasteImport(s, text) {
   await evaluate(s, `(document.querySelector('#assistPasteParse').click(), 1)`);
   await sleep(500, 'import');
 }
-const note = (title) => JSON.stringify([{ type: 'note', title, startDate: '2027-01-14' }]);
+const note = (title) => JSON.stringify([{ type: 'note', title, startDate: '2027-10-21' }]);
 
 // A account with the seeded trip on A, and B signed in to it with the trip received.
-async function pair(tag, { legacyB = false, freshB = false } = {}) {
+async function pair(tag, { legacyB = false, freshB = false, seed = SEED } = {}) {
   const email = `sync-${tag}-${Date.now()}@emulator.test`;
   // The trip is written INTO A's live session, the way a person's edit
   // arrives: A signs up first, then the value is set through the engine's own
@@ -217,25 +218,25 @@ async function pair(tag, { legacyB = false, freshB = false } = {}) {
     const through = localStorage.setItem;
     localStorage.setItem = function (k, v) { if (k === ${JSON.stringify(LS_KEY)} && !window.__seeding) return; return through.apply(this, arguments); };
     window.__seeding = true;
-    localStorage.setItem(${JSON.stringify(LS_KEY)}, ${JSON.stringify(SEED_DB)});
+    localStorage.setItem(${JSON.stringify(LS_KEY)}, ${JSON.stringify(seed.db)});
     window.__seeding = false;
     return localStorage.getItem(${JSON.stringify(LS_KEY)}).length;
   })()`);
   // evaluate() hands an exception back as a value: check it, never assume.
-  if (seeded !== SEED_DB.length) throw new Error(`seeding A failed: ${JSON.stringify(seeded)}`);
+  if (seeded !== seed.db.length) throw new Error(`seeding A failed: ${JSON.stringify(seeded)}`);
   if (!(await until(() => idle(A)))) throw new Error('A never uploaded the seeded trip');
   await goto(A, `http://127.0.0.1:${PORT_NEW}/apps/trip-planner/?r=${Date.now()}`, { settle: 1200 });
   await waitForExpr(A, '!!window.firebaseAuth && !!window.__TP_BUILD && !!window._debugSync && window.firebaseAuth.isSignedIn()', { timeout: 20000 });
   await assertIsolated(A);
-  if (!(await until(async () => (await count(A)) === BASE_COUNT && (await idle(A)), 20000))) {
+  if (!(await until(async () => (await count(A, seed.tripId)) === seed.count && (await idle(A)), 20000))) {
     throw new Error(`A did not keep the seeded trip: ${JSON.stringify(((await db(A)) || { trips: [] }).trips.map((t) => [t.id, t.items.length]))}`);
   }
   const B = await device(legacyB ? 'C (before PR #697)' : 'B', legacyB ? `http://127.0.0.1:${PORT_LEGACY}` : freshB ? `http://127.0.0.1:${PORT_FRESH}` : `http://localhost:${PORT_NEW}`);
   await signIn(B, email, false);
-  if (!(await until(async () => (await count(B)) === BASE_COUNT && (await idle(B))))) {
+  if (!(await until(async () => (await count(B, seed.tripId)) === seed.count && (await idle(B))))) {
     const why = await evaluate(B, `JSON.stringify({ count: (JSON.parse(localStorage.getItem(${JSON.stringify(LS_KEY)}) || '{}').trips || []).map((t) => [t.id, (t.items || []).length]), g: window._debugSync && window._debugSync.status(), signedIn: window.firebaseAuth && window.firebaseAuth.isSignedIn(), modal: !!document.querySelector('.sync-loading-modal:not([hidden]), #syncLoadingModal') })`).catch((e) => e.message);
     const keys = await evaluate(B, `JSON.stringify(Object.keys(localStorage).sort().map((k) => [k, String(localStorage.getItem(k)).slice(0, 160)]))`).catch((e) => e.message);
-    throw new Error(`${B.label} never received the trip: ${why}\nA holds ${JSON.stringify(((await db(A)) || { trips: [] }).trips.map((t) => [t.id, t.items.length]))} (seeded ${TRIP.id})\nB storage ${keys}\n${B.consoleLines.slice(-25).join('\n')}`);
+    throw new Error(`${B.label} never received the trip: ${why}\nA holds ${JSON.stringify(((await db(A)) || { trips: [] }).trips.map((t) => [t.id, t.items.length]))} (seeded ${seed.tripId})\nB storage ${keys}\n${B.consoleLines.slice(-25).join('\n')}`);
   }
   return { A, B, email };
 }
@@ -428,6 +429,270 @@ scenario('rules NOT yet deployed: an old copy writing online while a new device 
   check('after the rules are deployed the new client still commits to that document', await until(async () => (await idle(A)), 20000));
   const D2 = await serverView(email);
   check('and its edit reaches the server', await until(() => has(D2, 'After the rules deploy'), 20000));
+});
+
+/* ------------------ Trip Planner across two devices (2026-12-09) ------------------ */
+// What the engine does with this app's data when two signed-in devices edit it,
+// asserted on both devices' storage, the server document and the page's
+// notices. The whole planner is ONE synced key, `trip-planner:v1`, and the
+// engine's three-way merge works on its top-level keys {version, activeTripId,
+// trips}, so `trips` is one entry: two devices that both change it conflict
+// whatever items they touched. The cloud's version stays live and the other
+// device's whole value is kept as a recovery copy (resolveConflict,
+// mergeValues preferRemote).
+const SYN_ID = 'trip-sync-xdev';
+const SYN_AT = '2026-12-01T09:00:00.000Z';
+const synNote = (n) => `Go before sunset. [R-${n}] Bring water.`;
+const SYN_TRIP = {
+  id: SYN_ID, name: 'Cross-device sync (synthetic)', currency: 'USD',
+  items: [
+    ...Array.from({ length: 50 }, (_, i) => ({
+      id: `syn-${i + 1}`, type: 'activity', title: `Viewpoint ${i + 1}`, location: 'Porto',
+      startDate: `2027-03-${String(1 + (i % 20)).padStart(2, '0')}`, startTime: `${String(9 + (i % 9)).padStart(2, '0')}:00`,
+      status: 'to-book', details: synNote(i + 1), createdAt: SYN_AT,
+    })),
+    { id: 'syn-spare', type: 'activity', title: 'Spare afternoon', location: 'Porto', startDate: '2027-03-21', startTime: '14:00',
+      status: 'decide', details: 'Nothing planned yet.', createdAt: SYN_AT },
+    // A planning state, and a key this copy of the app does not know (a newer
+    // copy's field): both must travel through sync untouched.
+    { id: 'syn-opt', type: 'activity', title: 'Rooftop bar, if the weather holds', location: 'Porto', startDate: '2027-03-21', startTime: '19:00',
+      status: 'decide', plan: 'optional', zzFutureField: { kept: true, note: 'unknown to this copy' }, details: 'Only if it is warm.', createdAt: SYN_AT },
+  ],
+};
+const SYN = { db: JSON.stringify({ version: 1, activeTripId: SYN_ID, trips: [SYN_TRIP] }), tripId: SYN_ID, count: SYN_TRIP.items.length };
+const synSeedItem = (id) => SYN_TRIP.items.find((i) => i.id === id);
+
+const itemOn = async (s, id) => { const d = await db(s); const t = d && d.trips.find((x) => x.id === SYN_ID); return (t && t.items.find((i) => i.id === id)) || null; };
+const rawOn = (s) => evaluate(s, `localStorage.getItem(${JSON.stringify(LS_KEY)})`);
+const uidOf = (s) => evaluate(s, 'window.firebaseAuth.getCurrentUser().uid');
+const undoEnabled = (s) => evaluate(s, `!document.getElementById('undoBtn').disabled`);
+const conflictBanner = (s) => evaluate(s, `(() => { const b = document.querySelector('.sync-banner[data-state="conflict"]'); if (!b || b.hidden) return null;
+  const a = b.querySelector('.sync-banner__action'); return { text: b.textContent, action: a ? a.textContent : null }; })()`);
+const toastLog = (s) => evaluate(s, 'window.__toastLog || []');
+const appWrites = (s) => evaluate(s, 'window.__appWrites');
+const UPDATED = 'Updated from another device';
+// Every toast the page shows, and every write the PAGE makes to the planner
+// key (the engine writes a delivery through its own saved setItem, which this
+// does not see), from now until the page reloads.
+const watch = (s) => evaluate(s, `(() => { window.__toastLog = []; window.__appWrites = 0;
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList && n.classList.contains('toast')) window.__toastLog.push(n.textContent); })
+    .observe(document.getElementById('toasts'), { childList: true });
+  const through = localStorage.setItem;
+  localStorage.setItem = function (k, v) { if (k === ${JSON.stringify(LS_KEY)}) window.__appWrites++; return through.apply(this, arguments); };
+  return 1; })()`);
+
+// Firestore's REST value JSON, both ways. Map keys are kept in the order given/returned.
+function fromFs(v) {
+  if ('mapValue' in v) { const o = {}; for (const [k, x] of Object.entries(v.mapValue.fields || {})) o[k] = fromFs(x); return o; }
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromFs);
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  return null;
+}
+function toFs(v) {
+  if (v === null || v === undefined) return { nullValue: null };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(toFs) } };
+  if (typeof v === 'object') return { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toFs(x)])) } };
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+}
+// The server document, read with the emulator's admin bypass (rules skipped).
+async function serverDoc(uid) {
+  const res = await fetch(`${FS_DOCS}/users/${uid}/apps/tripPlannerApp`, { headers: { Authorization: 'Bearer owner' } });
+  if (!res.ok) throw new Error(`server read ${res.status}`);
+  const d = fromFs({ mapValue: { fields: (await res.json()).fields } });
+  const entry = d.data[LS_KEY];
+  if (!entry || entry.chunked) throw new Error(`the planner entry is ${entry ? 'chunked' : 'missing'} on the server`);
+  return { entry, writeRev: d.meta.writeRev, item: (id) => ((entry.value.trips.find((t) => t.id === SYN_ID) || { items: [] }).items.find((i) => i.id === id) || null) };
+}
+
+// An assistant reply pasted on the Copy & paste tier and shown as cards: the
+// same extract -> validate -> renderProposals path a live model reply takes.
+async function proposeUpdates(s, updates) {
+  await evaluate(s, `(() => { if (!document.querySelector('#assistPasteBox')) document.querySelector('#assistBtn').click(); return 1; })()`);
+  await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 8000 });
+  const before = await evaluate(s, `document.querySelectorAll('#assistMessages .assist-proposal').length`);
+  const reply = `Here are the changes.\n\n\`\`\`json\n${JSON.stringify({ tripActions: updates.map(([id, details]) => ({ op: 'update', match: { id }, set: { details } })) })}\n\`\`\``;
+  await evaluate(s, `(() => { const b = document.querySelector('#assistPasteBox'); b.value = ${JSON.stringify(reply)}; b.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
+  await evaluate(s, `(document.querySelector('#assistPasteReview').click(), 1)`);
+  await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length === ${before + updates.length}`, { timeout: 15000 });
+}
+// One card's own "Apply change".
+async function applyOne(s, id, details) {
+  await proposeUpdates(s, [[id, details]]);
+  await evaluate(s, `([...document.querySelectorAll('#assistMessages .assist-proposal [data-act="accept-proposal"]')].pop().click(), 1)`);
+  if (!(await until(async () => ((await itemOn(s, id)) || {}).details === details, 8000, 200))) throw new Error(`${s.label}: the card did not apply ${id}`);
+}
+
+// A and B on one synthetic trip; B goes offline and edits, A edits and uploads,
+// B reconnects and converges. Returns once both are idle and late writes had time to land.
+async function offlineEdits(tag, a, b) {
+  const { A, B } = await pair(tag, { seed: SYN });
+  const uid = await uidOf(A);
+  await watch(A); await watch(B);
+  await setOffline(B, true);
+  await sleep(1200, 'offline');
+  await applyOne(B, b.id, b.details);
+  check('B made its edit offline', ((await itemOn(B, b.id)) || {}).details === b.details);
+  await applyOne(A, a.id, a.details);
+  check('A uploaded its edit while B was away', await until(async () => (await serverDoc(uid)).item(a.id).details === a.details && (await idle(A)), 20000));
+  const revAfterA = (await serverDoc(uid)).writeRev;
+  check('B holds no recovery copy before it reconnects', (await copies(B)).length === 0);
+  await setOffline(B, false);
+  check('B converged on the server\'s value', await until(async () => ((await itemOn(B, a.id)) || {}).details === a.details && (await idle(B)), 40000));
+  await sleep(4000, 'any late write-back');
+  return { A, B, uid, revAfterA };
+}
+// What the conflict left behind, asserted the same way for both conflict scenarios.
+async function assertConflictOutcome({ A, B, uid, revAfterA }, a, b) {
+  const server = await serverDoc(uid);
+  check('the server holds A\'s value: A\'s edit is live', server.item(a.id).details === a.details, server.item(a.id).details);
+  if (a.id !== b.id) check('B\'s edit is not live on the server (the whole trips entry is one value, and the cloud\'s stays)', server.item(b.id).details === synSeedItem(b.id).details, server.item(b.id).details);
+  check('B wrote nothing to the server: writeRev is where A\'s commit left it', Number.isInteger(revAfterA) && server.writeRev === revAfterA, `${server.writeRev} vs ${revAfterA}`);
+  const live = await db(B);
+  check('B shows exactly what the server holds', JSON.stringify(live.trips.find((t) => t.id === SYN_ID).items.map((i) => [i.id, i.details]))
+    === JSON.stringify(server.entry.value.trips.find((t) => t.id === SYN_ID).items.map((i) => [i.id, i.details])));
+  check('A never saw B\'s edit and kept its own', ((await itemOn(A, a.id)) || {}).details === a.details && ((await itemOn(A, b.id)) || {}).details !== b.details);
+  const saved = (await copies(B)).map((c) => JSON.parse(c));
+  const copy = saved[0];
+  const inCopy = copy && copy.value && copy.value.trips && (copy.value.trips.find((t) => t.id === SYN_ID) || { items: [] }).items.find((i) => i.id === b.id);
+  check('B\'s losing value is recoverable: ONE recovery copy, of the planner key, holding B\'s whole value with its edit',
+    saved.length === 1 && copy.key === LS_KEY && !!inCopy && inCopy.details === b.details && copy.value.trips.find((t) => t.id === SYN_ID).items.length === SYN.count,
+    JSON.stringify(saved.map((c) => [c.key, c.reason, c.recordIds])));
+  check('the copy records why: a record conflict on the top-level "trips" entry', !!copy && copy.reason === 'record-conflict' && JSON.stringify(copy.recordIds) === '["trips"]', copy && JSON.stringify([copy.reason, copy.recordIds]));
+  const banner = await conflictBanner(B);
+  check('B is told, with a way to get its version back', !!banner && /a copy of the other one was saved on this device/.test(banner.text) && banner.action === 'Download the saved copy', JSON.stringify(banner));
+  check('and the trip on screen says it changed', (await toastLog(B)).some((t) => t.includes(UPDATED)), JSON.stringify(await toastLog(B)));
+  check('A holds no copy and shows no conflict', (await copies(A)).length === 0 && !(await conflictBanner(A)));
+  await sleep(4000, 'watch for a ping-pong');
+  check('nothing bounces afterwards: no further server commit, no page write on either device',
+    Number.isInteger(revAfterA) && (await serverDoc(uid)).writeRev === revAfterA && (await appWrites(B)) === 1 && (await appWrites(A)) === 1, `${(await serverDoc(uid)).writeRev} ${await appWrites(A)} ${await appWrites(B)}`);
+}
+
+scenario('Trip Planner: two devices edit DIFFERENT items of one trip, one offline: the cloud\'s value stays, the other is a recovery copy with a notice', RULES_NEW, async () => {
+  const a = { id: 'syn-1', details: 'Edited on A: sunrise is better here.' };
+  const b = { id: 'syn-2', details: 'Edited on B while offline: closed on Mondays.' };
+  await assertConflictOutcome(await offlineEdits('tp-diff', a, b), a, b);
+});
+
+scenario('Trip Planner: two devices edit the SAME field of one item, one offline: the cloud\'s value stays, the other is a recovery copy with a notice', RULES_NEW, async () => {
+  const a = { id: 'syn-3', details: 'A version of the note.' };
+  const b = { id: 'syn-3', details: 'B version of the note, typed offline.' };
+  await assertConflictOutcome(await offlineEdits('tp-same', a, b), a, b);
+});
+
+scenario('Trip Planner: a 50-item assistant batch applied on A reaches B as one update, with one commit and nothing written back', RULES_NEW, async () => {
+  const { A, B } = await pair('tp-bulk', { seed: SYN });
+  const uid = await uidOf(A);
+  await watch(A); await watch(B);
+  // B has an Undo step of its own before the batch arrives.
+  await applyOne(B, 'syn-spare', 'Picked on B: the tile museum.');
+  check('B\'s own edit reached A', await until(async () => ((await itemOn(A, 'syn-spare')) || {}).details === 'Picked on B: the tile museum.' && (await idle(A)) && (await idle(B)), 30000));
+  check('B has an Undo step before the batch', await undoEnabled(B));
+  const rev0 = (await serverDoc(uid)).writeRev;
+  const expected = SYN_TRIP.items.slice(0, 50).map((i) => [i.id, i.details.replace(/ ?\[R-\d+\]/, '')]);
+  await proposeUpdates(A, expected);
+  const bar = '#assistMessages .ap-bulk';
+  check('A: the bulk bar offers all 50', await until(async () => (await evaluate(A, `(document.querySelector('${bar} [data-bulk="apply-all"]') || {}).textContent`)) === 'Apply all (50)', 10000, 300));
+  const writesBefore = await appWrites(A);
+  await evaluate(A, `(document.querySelector('${bar} [data-bulk="apply-all"]').click(), 1)`);
+  await waitForExpr(A, `document.getElementById('confirmOverlay').classList.contains('open')`, { timeout: 5000 });
+  await evaluate(A, `(document.getElementById('confirmYes').click(), 1)`);
+  const allOn = async (s) => { for (const [id, d] of expected) if (((await itemOn(s, id)) || {}).details !== d) return false; return true; };
+  check('A applied all 50 in ONE save', await until(() => allOn(A), 10000, 300) && (await appWrites(A)) - writesBefore === 1, (await appWrites(A)) - writesBefore);
+  check('A uploaded the batch', await until(async () => { const sv = await serverDoc(uid); return expected.every(([id, d]) => sv.item(id).details === d) && (await idle(A)); }, 20000));
+  const rev1 = (await serverDoc(uid)).writeRev;
+  check('the batch is ONE server commit', rev1 === rev0 + 1, `${rev0} -> ${rev1}`);
+  check('B shows the new notes on all 50 items', await until(async () => (await allOn(B)) && (await idle(B)), 30000));
+  check('B kept its own earlier edit (it was already on the server)', ((await itemOn(B, 'syn-spare')) || {}).details === 'Picked on B: the tile museum.');
+  await sleep(5000, 'any late write-back');
+  const toastsB = await toastLog(B);
+  check('B is told once', toastsB.filter((t) => t.includes(UPDATED)).length === 1, JSON.stringify(toastsB));
+  check('B\'s Undo history was reset by the delivery (documented: undoing another device\'s change would push a stale state back up)', !(await undoEnabled(B)));
+  check('B wrote nothing back: no page write since its own edit, and no further server commit',
+    (await appWrites(B)) === 1 && (await serverDoc(uid)).writeRev === rev1, `B page writes ${await appWrites(B)}, writeRev ${(await serverDoc(uid)).writeRev}`);
+  check('A\'s own echo left its Undo alone: the batch Undo is still offered', await evaluate(A, `!!document.querySelector('#assistMessages .apb-summary [data-bulk="undo"]') && !document.getElementById('undoBtn').disabled`));
+  check('no recovery copy and no conflict on either device', (await copies(A)).length === 0 && (await copies(B)).length === 0 && !(await conflictBanner(A)) && !(await conflictBanner(B)));
+});
+
+// A value with every object's keys in reverse order: same content, other bytes.
+const reversedKeys = (v) => (Array.isArray(v) ? v.map(reversedKeys)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).reverse().map((k) => [k, reversedKeys(v[k])])) : v);
+// Write the planner entry straight into the server document (admin bypass), the
+// way another writer would, advancing rev and writeRev as a real commit does.
+async function writeEntry(uid, value, hash) {
+  const { entry, writeRev } = await serverDoc(uid);
+  const fields = { data: toFs({}), meta: toFs({}) };
+  fields.data.mapValue.fields[LS_KEY] = toFs({ value, rev: entry.rev + 1, hash });
+  fields.data.mapValue.fields[LS_KEY].mapValue.fields.updatedAt = { timestampValue: new Date().toISOString() };
+  fields.meta.mapValue.fields.writeRev = toFs(writeRev + 1);
+  const mask = [`data.\`${LS_KEY}\``, 'meta.writeRev'].map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join('&');
+  const res = await fetch(`${FS_DOCS}/users/${uid}/apps/tripPlannerApp?${mask}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' }, body: JSON.stringify({ fields }),
+  });
+  if (!res.ok) throw new Error(`server write ${res.status} ${await res.text()}`);
+  return writeRev + 1;
+}
+
+scenario('Trip Planner: canonical JSON across sync: identical bytes on both devices, and a key-order-only delivery is no change', RULES_NEW, async () => {
+  const { A, B } = await pair('tp-canon', { seed: SYN });
+  const uid = await uidOf(A);
+  await watch(A); await watch(B);
+  await applyOne(B, 'syn-4', 'Edited on B: the viewpoint is fenced off after six.');
+  check('A received B\'s edit', await until(async () => ((await itemOn(A, 'syn-4')) || {}).details === 'Edited on B: the viewpoint is fenced off after six.' && (await idle(A)) && (await idle(B)), 30000));
+  const rawA = await rawOn(A), rawB = await rawOn(B);
+  check('B\'s stored trip-planner:v1 is in the canonical order', await evaluate(B, `(() => { const r = localStorage.getItem(${JSON.stringify(LS_KEY)}); return JSON.stringify(window.TripLogic.canonicalTripFile(JSON.parse(r))) === r; })()`));
+  check('after sync, A\'s stored trip-planner:v1 is byte-identical to B\'s', rawA === rawB, `A ${rawA.length} chars, B ${rawB.length} chars; first difference at ${[...rawA].findIndex((ch, i) => ch !== rawB[i])}`);
+  check('B has an Undo step', await undoEnabled(B));
+
+  // (a) Same content in another key order, with the content hash any copy of
+  // the engine writes (hashValue sorts keys): the engine sees no change.
+  const { entry } = await serverDoc(uid);
+  const reordered = reversedKeys(entry.value);
+  check('the delivery really differs in bytes, not in content', JSON.stringify(reordered) !== JSON.stringify(entry.value) && await evaluate(A, `window.TripLogic.canonicalKey(${JSON.stringify(reordered)}) === window.TripLogic.canonicalKey(${JSON.stringify(entry.value)})`));
+  const toastsBefore = { A: (await toastLog(A)).length, B: (await toastLog(B)).length };
+  const newToasts = async (s) => (await toastLog(s)).slice(toastsBefore[s.label]);
+  const revA = await writeEntry(uid, reordered, entry.hash);
+  check('the emulator holds the delivery in the order written', JSON.stringify((await serverDoc(uid)).entry.value) === JSON.stringify(reordered));
+  await sleep(6000, 'the delivery reaches both devices');
+  for (const s of [A, B]) {
+    check(`(a) ${s.label}: no "${UPDATED}", no conflict, no page write`, !(await newToasts(s)).some((t) => t.includes(UPDATED)) && !(await conflictBanner(s)) && (await appWrites(s)) === (s === B ? 1 : 0),
+      JSON.stringify([await newToasts(s), await appWrites(s)]));
+  }
+  check('(a) nothing was written back to the server', (await serverDoc(uid)).writeRev === revA);
+  check('(a) both devices still hold the canonical bytes, and B keeps its Undo', (await rawOn(A)) === rawA && (await rawOn(B)) === rawB && (await undoEnabled(B)));
+
+  // (b) The same reordered value under a hash that does not match it (a writer
+  // that hashed something else), so the engine cannot dedupe it, writes it
+  // into storage and hands it to the page: the APP's own comparison decides.
+  const revB = await writeEntry(uid, reordered, 'feedface');
+  check('(b) the engine delivered it: the stored bytes are now the delivered order', await until(async () => (await rawOn(B)) !== rawB && (await rawOn(A)) !== rawA, 15000, 300));
+  await sleep(4000, 'the pages react');
+  for (const s of [A, B]) {
+    check(`(b) ${s.label}: no "${UPDATED}", no conflict, no page write`, !(await newToasts(s)).some((t) => t.includes(UPDATED)) && !(await conflictBanner(s)) && (await appWrites(s)) === (s === B ? 1 : 0),
+      JSON.stringify([await newToasts(s), await appWrites(s)]));
+  }
+  check('(b) nothing was written back to the server', (await serverDoc(uid)).writeRev === revB);
+  check('(b) B keeps its Undo: content equal in another key order is not a change', await undoEnabled(B));
+});
+
+scenario('Trip Planner: a planning state and an unknown field survive sync both ways and an edit of another field', RULES_NEW, async () => {
+  const { A, B } = await pair('tp-plan', { seed: SYN });
+  const uid = await uidOf(A);
+  const seed = synSeedItem('syn-opt');
+  const intact = (it) => !!it && it.plan === 'optional' && JSON.stringify(it.zzFutureField) === JSON.stringify(seed.zzFutureField);
+  check('A kept plan "optional" and the unknown key through its boot', intact(await itemOn(A, 'syn-opt')), JSON.stringify(await itemOn(A, 'syn-opt')));
+  check('the server holds both', intact((await serverDoc(uid)).item('syn-opt')), JSON.stringify((await serverDoc(uid)).item('syn-opt')));
+  check('they arrived on B intact', intact(await itemOn(B, 'syn-opt')), JSON.stringify(await itemOn(B, 'syn-opt')));
+  const NEW = 'Edited on B: book the 19:30 table if it is warm.';
+  await applyOne(B, 'syn-opt', NEW);
+  check('B\'s edit of another field kept both', intact(await itemOn(B, 'syn-opt')) && (await itemOn(B, 'syn-opt')).details === NEW, JSON.stringify(await itemOn(B, 'syn-opt')));
+  check('the edit reached the server with both intact', await until(async () => { const it = (await serverDoc(uid)).item('syn-opt'); return intact(it) && it.details === NEW && (await idle(B)); }, 20000), JSON.stringify((await serverDoc(uid)).item('syn-opt')));
+  check('and came back to A with both intact', await until(async () => { const it = await itemOn(A, 'syn-opt'); return intact(it) && it.details === NEW; }, 20000), JSON.stringify(await itemOn(A, 'syn-opt')));
 });
 
 /* ----------------------------------- run ----------------------------------- */

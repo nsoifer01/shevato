@@ -1,4 +1,4 @@
-**Kyoto: January 14-15, 2027**
+**Kyoto: October 21-22, 2027**
 
 **Day 1: Temples and Tea**
 
@@ -17,7 +17,7 @@
                 "type": "activity",
                 "title": "Tōfuku-ji",
                 "location": "Kyoto",
-                "startDate": "2027-01-14",
+                "startDate": "2027-10-21",
                 "startTime": "09:00",
                 "endTime": "10:30",
                 "mapsQuery": "Tofuku-ji Higashiyama Kyoto",
@@ -32,7 +32,7 @@
                 "type": "activity",
                 "title": "Tea ceremony at Camellia Garden",
                 "location": "Kyoto",
-                "startDate": "2027-01-14",
+                "startDate": "2027-10-21",
                 "startTime": "11:30",
                 "endTime": "12:30",
                 "mapsQuery": "Camellia Garden tea ceremony Kyoto",
@@ -46,7 +46,7 @@
             "item": {
                 "type": "transport",
                 "title": "Kyoto to Nara",
-                "startDate": "2027-01-15",
+                "startDate": "2027-10-22",
                 "startTime": "08:30",
                 "endTime": "09:20",
                 "estCost": 720,
@@ -60,7 +60,7 @@
                 "type": "activity",
                 "title": "Tōdai-ji and Nara Park",
                 "location": "Nara",
-                "startDate": "2027-01-15",
+                "startDate": "2027-10-22",
                 "startTime": "09:45",
                 "endTime": "12:30",
                 "mapsQuery": "Todai-ji Nara",
@@ -73,7 +73,7 @@
             "item": {
                 "type": "transport",
                 "title": "Nara to Kyoto",
-                "startDate": "2027-01-15",
+                "startDate": "2027-10-22",
                 "startTime": "15:00",
                 "endTime": "15:50",
                 "estCost": 720,
@@ -87,7 +87,7 @@
                 "meal": "dinner",
                 "title": "Menbakaichidai (Fire Ramen)",
                 "location": "Kyoto",
-                "startDate": "2027-01-15",
+                "startDate": "2027-10-22",
                 "startTime": "18:00",
                 "endTime": "19:00",
                 "mapsQuery": "Menbakaichidai Fire Ramen Kyoto",

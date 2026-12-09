@@ -14,8 +14,9 @@ import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import {
   recorder, freshIds, dbOf, trip, item, iso, openApp, openTab, readDb, tpErrors, closePage,
-  evaluate, evalAsync, clickSel, setValue, waitForExpr, menuAct, toastText, screenshot, sleep,
+  evaluate, evalAsync, clickSel, setValue, waitForExpr, menuAct, toastText, screenshot, sleep, switchView,
 } from './helpers.mjs';
+import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 
 const TIER_KEY = 'trip-planner:assist:tier';
 const D = (n) => iso(40 + n);
@@ -449,6 +450,175 @@ export async function run({ base, cdpPort }) {
     await shot(s, 'bulk-mobile-390-done.png');
     await clickSel(s, '#assistMessages .apb-summary [data-bulk="undo"]', { settle: 800 });
     await t('large: one Undo restores all 320', JSON.stringify(await itemsOf(s, H.id)) === JSON.stringify(before), '', s);
+  });
+
+  /* ===== I. opening hours in a batch (2026-12-09): a notes-only change applies past a warning the item already had,
+     a change that moves a visit into closed hours waits on its own card with the reason, and every count the
+     traveller reads equals what was stored. Places is mocked; hours are 11:00-22:00 (09:00-18:00 for the tea garden). ===== */
+  const WEEK = (open, close) => ({ periods: [0, 1, 2, 3, 4, 5, 6].map((day) => ({ open: { day, min: open }, close: { day, min: close } })), special: [] });
+  const VENUE_HOURS = { 'Noodle Counter': WEEK(660, 1320), 'Dumpling House': WEEK(660, 1320), 'Tea Garden': WEEK(540, 1080), 'Lantern Walk': WEEK(0, 1439), 'River Steps': WEEK(0, 1439) };
+  const hoursNet = (log, mode = 'ok') => (url, request) => {
+    if (!url.includes('tp-places')) return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+    let body = {};
+    try { body = JSON.parse(request.postData || '{}'); } catch { /* recorded as empty */ }
+    if (body.budget === true) return { status: 200, body: { left: 500, scope: 'free_month', resetAt: 0 } };
+    const qs = Array.isArray(body.queries) ? body.queries : [];
+    log.push(...qs.map((q) => (q && q.q) || String(q)));
+    if (mode === 'fail') return { status: 502, body: { error: 'upstream' } };
+    return { status: 200, body: { attribution: { text: 'Google Maps', url: 'https://www.google.com/maps' }, results: qs.map((q) => {
+      const text = (q && q.q) || String(q), id = (q && q.id) || text;
+      const name = Object.keys(VENUE_HOURS).find((n) => text.includes(n));
+      return name
+        ? { id, query: text, status: 'ok', name: text, mapsUri: 'https://maps.google.com/?cid=9', placeId: 'pid-' + name.replace(/\W/g, ''),
+          verified: true, areaBasis: 'point', confidence: 1, lat: 41.15, lon: -8.61, ratingIncluded: false, hours: VENUE_HOURS[name] }
+        : { id, query: text, status: 'no_match', reason: 'not_found' };
+    }) } };
+  };
+  const venue = (title, startTime, details) => item({ type: 'activity', title, location: 'Porto', mapsQuery: `${title} Porto`, startDate: D(1),
+    startTime, endTime: '', status: 'to-book', details });
+  const hoursTrip = (name) => trip({ name, items: [
+    venue('Noodle Counter', '10:20', 'We queue from 10:20 [R-1]; the doors open at 11:00.'),
+    venue('Dumpling House', '12:00', 'Lunch [R-2] by the river.'),
+    venue('Tea Garden', '15:00', 'Afternoon tea [R-3].'),
+    venue('Lantern Walk', '20:00', 'Evening walk [R-4].'),
+    venue('River Steps', '09:00', 'Morning steps, no reference here.'),
+  ] });
+  const echoAct = (it, set) => ({ op: 'update', match: { id: it.id }, set: { type: it.type, title: it.title, location: it.location,
+    mapsQuery: it.mapsQuery, startDate: it.startDate, startTime: it.startTime, details: it.details, ...set } });
+  const mixedActions = (T) => [
+    echoAct(byTitle(T, 'Noodle Counter'), { details: byTitle(T, 'Noodle Counter').details.replace(REF, '') }),   // notes only, item opens later
+    echoAct(byTitle(T, 'Tea Garden'), { details: byTitle(T, 'Tea Garden').details.replace(REF, '') }),           // notes only
+    echoAct(byTitle(T, 'Dumpling House'), { startTime: '23:30' }),                                               // moves into closed hours
+    echoAct(byTitle(T, 'Lantern Walk'), { details: byTitle(T, 'Lantern Walk').details.replace(REF, '') }),       // goes stale below
+    echoAct(byTitle(T, 'River Steps'), {}),                                                                      // changes nothing
+    { op: 'update', match: { id: 'no-such-item' }, set: { details: 'x' } },                                      // invalid
+  ];
+  const changedIds = (before, after) => [...new Set(fieldChanges(before, after).map((x) => x.id))].sort();
+  const appliedNumber = (text) => { const m = /Applied (\d+) change/.exec(text || ''); return m ? Number(m[1]) : 0; };
+  const editInOtherTab = async (T) => {
+    let tab = null;
+    try {
+      tab = await openTab(cdpPort, base);
+      await evaluate(tab, `(()=>{const db=JSON.parse(localStorage.getItem('trip-planner:v1'));
+        db.trips[0].items.find(x=>x.id===${JSON.stringify(byTitle(T, 'Lantern Walk').id)}).details='Typed later in another tab.';
+        localStorage.setItem('trip-planner:v1', JSON.stringify(db)); return 1})()`);
+    } finally { if (tab) try { await closePage(cdpPort, tab); } catch { /* gone */ } }
+    await sleep(600, 'the storage event reaches the first tab');
+  };
+  for (const [w, h] of [[1280, 900], [390, 844]]) {
+    freshIds();
+    const I = hoursTrip(`Hours E2E ${w}`);
+    const hlog = [];
+    await withPage(`hours ${w}`, { db: dbOf([I]), stores: { [TIER_KEY]: 'copy' }, viewport: [w, h], net: hoursNet(hlog) }, async (s) => {
+      await openPanel(s);
+      await t(`hours ${w}: 6 cards render`, await pasteCards(s, mixedActions(I), 6), '', s);
+      // the move's own card judges the time it moves to, from the hours that just landed
+      const judged = await waitForExpr(s, `!!document.querySelector('#assistMessages .assist-proposal .tp-hours[data-verdict="closed"]')`, { timeout: 10000 });
+      const lines = await evaluate(s, `[...document.querySelectorAll('#assistMessages .assist-proposal')].map(c => ({
+        t: (c.querySelector('.ap-title')||{}).textContent || '', hours: (c.querySelector('.tp-hours')||{}).textContent || '' }))`);
+      await t(`hours ${w}: only the card that moves a visit carries an hours line, and it says closed at 11:30 PM`,
+        judged && lines.filter((l) => l.hours).length === 1 && /^Closed at 11:30 PM/.test(lines.find((l) => l.t === 'Dumpling House').hours),
+        JSON.stringify(lines), s);
+      await t(`hours ${w}: the venues were looked up (mocked Places)`, ['Noodle Counter', 'Dumpling House', 'Tea Garden'].every((n) => hlog.some((q) => q.includes(n))), JSON.stringify(hlog), s);
+      await editInOtherTab(I);
+      const before = await itemsOf(s, I.id);
+      await clickSel(s, `${BAR} [data-bulk="apply-all"]`, { settle: 250 });
+      const c = await confirmState(s);
+      // derived from the rule: 2 notes-only changes apply; the move into closed hours and the no-op wait; the edited one is stale
+      await t(`hours ${w}: the dialog counts 2 to apply, 2 for review and 1 that no longer matches`,
+        c.open && c.title === 'Apply 2 changes?' && /2 suggestions need your review/.test(c.text) && /1 no longer matches the trip/.test(c.text), JSON.stringify(c), s);
+      await pressYes(s);
+      await waitForExpr(s, `/applied/.test((document.querySelector('#assistMessages .apb-done')||{}).textContent||'')`, { timeout: 8000 });
+      const after = await itemsOf(s, I.id);
+      const status = await evaluate(s, `(document.querySelector('${BAR} .apb-status')||{}).textContent||''`);
+      const changed = changedIds(before, after);
+      await t(`hours ${w}: the number the bar reports applied equals the items that changed in storage`,
+        appliedNumber(status) === changed.length && changed.length === 2 && appliedNumber(await toastText(s)) === changed.length, `${status} | ${JSON.stringify(changed)}`, s);
+      await t(`hours ${w}: the two notes-only changes are stored, notes only; the early queue time is untouched`,
+        JSON.stringify(changed) === JSON.stringify([byTitle(I, 'Noodle Counter').id, byTitle(I, 'Tea Garden').id].sort())
+        && fieldChanges(before, after).every((x) => x.field === 'details')
+        && after.find((x) => x.title === 'Noodle Counter').startTime === '10:20', JSON.stringify(fieldChanges(before, after)), s);
+      await t(`hours ${w}: the summary line says the same numbers`,
+        (await summaryText(s)) === '✓ 2 changes applied · 1 could not be applied · 2 left for your review', await summaryText(s), s);
+      const notes = await evaluate(s, `[...document.querySelectorAll('#assistMessages .assist-proposal')].map(c => ({
+        t: (c.querySelector('.ap-title')||{}).textContent || '', note: (c.querySelector('.ap-bulk-note')||{}).textContent || '' })).filter(x => x.note)`);
+      await t(`hours ${w}: the held move says why, in its own words, and the no-op says it changes nothing`,
+        notes.some((n) => n.t === 'Dumpling House' && /closed at 11:30 PM \(its regular hours\)/.test(n.note))
+        && notes.some((n) => n.t === 'River Steps' && /changes nothing/.test(n.note)), JSON.stringify(notes), s);
+      await evaluate(s, `(document.querySelector('#assistMessages .apb-summary').scrollIntoView({ block: 'start' }), 1)`);
+      if (shots) await shot(s, `hours-mixed-batch-${w}.png`);
+
+      // the held move, from its own card: the explicit override
+      const idx = await cardIndex(s, 'Dumpling House');
+      await clickSel(s, `#assistMessages .assist-proposal:nth-child(${idx + 3}) [data-act="accept-proposal"]`, { settle: 300 });
+      const k = await evaluate(s, `({ open: document.getElementById('confirmOverlay').classList.contains('open'), title: document.getElementById('confirmTitle').textContent,
+        text: document.getElementById('confirmText').textContent, yes: document.getElementById('confirmYes').textContent,
+        alt: document.getElementById('confirmAlt').hidden ? '' : document.getElementById('confirmAlt').textContent })`);
+      await t(`hours ${w}: its own button asks, offering "Keep this time" and "Edit the item"`,
+        k.open && k.title === 'Closed at that time' && k.yes === 'Keep this time' && k.alt === 'Edit the item' && /closed at 11:30 PM/.test(k.text), JSON.stringify(k), s);
+      const foot = await evaluate(s, `(()=>{ const r=[...document.querySelectorAll('#confirmOverlay .modal-foot button')].filter(b=>!b.hidden).map(b=>b.getBoundingClientRect());
+        return { right: Math.max(...r.map(x=>x.right)), vw: innerWidth, minH: Math.min(...r.map(x=>x.height)), n: r.length } })()`);
+      await t(`hours ${w}: the three dialog buttons fit the screen`, foot.n === 3 && foot.right <= foot.vw && foot.minH >= 36, JSON.stringify(foot), s);
+      if (shots) await shot(s, `hours-keep-this-time-${w}.png`);
+      await pressYes(s);
+      await sleep(400, 'the kept change is written');
+      const kept = (await itemsOf(s, I.id)).find((x) => x.title === 'Dumpling House');
+      await t(`hours ${w}: "Keep this time" stores the move and the exception, for that date, time and venue`,
+        kept.startTime === '23:30' && !!kept.hoursOverride && kept.hoursOverride.date === D(1) && kept.hoursOverride.time === '23:30' && /^[0-9a-f]{8}$/.test(kept.hoursOverride.venue),
+        JSON.stringify(kept), s);
+      const all = await itemsOf(s, I.id);
+      await t(`hours ${w}: the summary now counts 3 applied, which is exactly what changed since the reply`,
+        (await summaryText(s)) === '✓ 3 changes applied · 1 could not be applied · 1 left for your review' && changedIds(before, all).length === 3, await summaryText(s), s);
+
+      // the warnings stay where they show: the Days view still says both, the kept one says it was kept
+      await evaluate(s, `(document.getElementById('assistCloseBtn') && document.getElementById('assistCloseBtn').click(), 1)`);
+      await switchView(s, 'days');
+      await waitForExpr(s, `[...document.querySelectorAll('.dc-hours')].filter(e => e.textContent).length >= 2`, { timeout: 6000 });
+      const days = await evaluate(s, `[...document.querySelectorAll('.dc-hours')].map(e => e.textContent).filter(Boolean)`);
+      await t(`hours ${w}: Days still warns that the queue starts before opening, and marks the kept late visit as kept`,
+        days.some((x) => /^Opens at 11:00 AM/.test(x) && !/kept/.test(x)) && days.some((x) => /^Closed at 11:30 PM/.test(x) && /kept by you$/.test(x)), JSON.stringify(days), s);
+      await evaluate(s, `([...document.querySelectorAll('.dc-hours')].find(e => /kept by you/.test(e.textContent)).scrollIntoView({ block: 'center' }), 1)`);
+      if (shots) await shot(s, `hours-days-kept-${w}.png`);
+    });
+  }
+
+  /* ===== J. the same batch with storage full, and with Places failing: counts still equal what was stored ===== */
+  freshIds();
+  const J = hoursTrip('Hours quota E2E');
+  await withPage('hours quota', { db: dbOf([J]), stores: { [TIER_KEY]: 'copy' }, net: hoursNet([]) }, async (s) => {
+    await openPanel(s);
+    await pasteCards(s, mixedActions(J), 6);
+    await waitForExpr(s, `!!document.querySelector('#assistMessages .tp-hours[data-verdict="closed"]')`, { timeout: 10000 });
+    const before = await itemsOf(s, J.id);
+    await evaluate(s, `(()=>{ const orig = localStorage.setItem;
+      localStorage.setItem = function (k, v) { if (k === 'trip-planner:v1') throw new DOMException('full', 'QuotaExceededError'); return orig.call(this, k, v); }; return 1 })()`);
+    await clickSel(s, `${BAR} [data-bulk="apply-all"]`, { settle: 250 });
+    await pressYes(s);
+    await waitForExpr(s, `/none of the/.test((document.querySelector('${BAR} .apb-status')||{}).textContent||'')`, { timeout: 8000 });
+    const status = await evaluate(s, `(document.querySelector('${BAR} .apb-status')||{}).textContent||''`);
+    await t('hours quota: a failed save reports none applied, stores nothing, and no card says done',
+      /none of the 3 changes was applied/.test(status) && changedIds(before, await itemsOf(s, J.id)).length === 0
+      && (await summaryText(s)) === '' && appliedNumber(await toastText(s)) === 0, status, s);
+  });
+  freshIds();
+  const K = hoursTrip('Hours offline E2E');
+  const klog = [];
+  await withPage('hours provider down', { db: dbOf([K]), stores: { [TIER_KEY]: 'copy' }, net: hoursNet(klog, 'fail') }, async (s) => {
+    await openPanel(s);
+    await pasteCards(s, mixedActions(K).filter((a) => a.match.id !== byTitle(K, 'Lantern Walk').id), 5);
+    for (let i = 0; i < 40 && !klog.some((q) => q.includes('Dumpling House')); i++) await sleep(100, 'the lookup is attempted');
+    await sleep(800, 'the failed lookup settles');
+    await t('hours provider down: the lookup was attempted', klog.some((q) => q.includes('Dumpling House')), JSON.stringify(klog), s);
+    const before = await itemsOf(s, K.id);
+    await clickSel(s, `${BAR} [data-bulk="apply-all"]`, { settle: 250 });
+    await pressYes(s);
+    await waitForExpr(s, `/applied/.test((document.querySelector('#assistMessages .apb-done')||{}).textContent||'')`, { timeout: 8000 });
+    const after = await itemsOf(s, K.id);
+    const status = await evaluate(s, `(document.querySelector('${BAR} .apb-status')||{}).textContent||''`);
+    await t('hours provider down: with no hours to check nothing is refused for hours; the move applies, unverified, and the count matches storage',
+      appliedNumber(status) === changedIds(before, after).length && changedIds(before, after).length === 3
+      && after.find((x) => x.title === 'Dumpling House').startTime === '23:30' && !after.find((x) => x.title === 'Dumpling House').hoursOverride,
+      `${status} | ${JSON.stringify(fieldChanges(before, after))}`, s);
   });
 
   return R;

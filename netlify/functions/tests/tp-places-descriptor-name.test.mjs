@@ -64,7 +64,7 @@ test('every spaced separator marks a descriptor tail', () => {
 test('a hyphen inside a name is not a separator (the chain-sibling case still refuses)', () => {
   const area = normalizeArea({ city: 'Phuket', country: 'Thailand' });
   const addr = 'Kata, Karon, Mueang Phuket District, Phuket 83100, Thailand';
-  const m = matchConfidence('Sugar Marina Hotel -FASHION- Kata Beach', 'Sugar Marina Hotel -POP- Kata Beach', area, addr);
+  const m = matchConfidence('Coral Lagoon Hotel -SEASIDE- Kata Beach', 'Coral Lagoon Hotel -SUN- Kata Beach', area, addr);
   assert.equal(m.confident, false);
 });
 

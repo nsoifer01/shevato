@@ -17,13 +17,13 @@ const card = (cards, d) => cards.find(c => c.date === d);
 const ids = list => list.map(e => e.item.id);
 
 const items = [
-  it({ id: 'out', type: 'flight', title: 'SHV to HND', startDate: '2027-03-01', startTime: '10:00', endDate: '2027-03-02', endTime: '17:45' }),
+  it({ id: 'out', type: 'flight', title: 'OMA to HND', startDate: '2027-03-01', startTime: '10:00', endDate: '2027-03-02', endTime: '17:45' }),
   it({ id: 'st', type: 'stay', title: 'Harbour Hotel', location: 'Tokyo', startDate: '2027-03-02', endDate: '2027-03-05' }),
   it({ id: 'train', type: 'transport', title: 'Sleeper', startDate: '2027-03-03', startTime: '21:00', endDate: '2027-03-05', endTime: '07:10' }),
   it({ id: 'same', type: 'flight', title: 'Hop', startDate: '2027-03-04', startTime: '08:00', endDate: '2027-03-04', endTime: '09:00' }),
   it({ id: 'gone', type: 'flight', title: 'Cancelled red-eye', status: 'cancelled', startDate: '2027-03-04', startTime: '23:00', endDate: '2027-03-05', endTime: '06:00' }),
   it({ id: 'fest', type: 'activity', title: 'Two-day festival', startDate: '2027-03-03', endDate: '2027-03-04' }),
-  it({ id: 'home', type: 'flight', title: 'HND to SHV', startDate: '2027-03-05', startTime: '22:55', endDate: '2027-03-06', endTime: '11:35' }),
+  it({ id: 'home', type: 'flight', title: 'HND to OMA', startDate: '2027-03-05', startTime: '22:55', endDate: '2027-03-06', endTime: '11:35' }),
 ];
 const cards = dayCards(trip(items));
 

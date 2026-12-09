@@ -82,18 +82,18 @@ test('the NAME gate alone still accepts the wrong branch, which is why the geo g
 
 test('but a chain SIBLING is refused on the name, before geography is asked', () => {
   // Found while verifying the 2026-09-05 fix against production: asked for
-  // "Sugar Marina Hotel -FASHION- Kata Beach", Google returned the same
-  // chain's -POP- property 350 m up the same beach, and it scored 0.80.
+  // "Coral Lagoon Hotel -SEASIDE- Kata Beach", Google returned the same
+  // chain's -SUN- property 350 m up the same beach, and it scored 0.80.
   // Both names carry a word the other lacks, and that word is the whole
   // identity. Geography cannot separate these - they are neighbours.
   const area = { city: 'Kata Beach', country: 'Thailand' };
   const m = matchConfidence(
-    'Sugar Marina Hotel -FASHION- Kata Beach', 'Sugar Marina Hotel -POP- Kata Beach', area);
+    'Coral Lagoon Hotel -SEASIDE- Kata Beach', 'Coral Lagoon Hotel -SUN- Kata Beach', area);
   assert.equal(m.confident, false);
   assert.equal(m.reason, 'competing_discriminator');
   // and the same chain's own property still resolves to itself
   assert.equal(matchConfidence(
-    'Sugar Marina Hotel -FASHION- Kata Beach', 'Sugar Marina Hotel -FASHION- Kata Beach', area).confident, true);
+    'Coral Lagoon Hotel -SEASIDE- Kata Beach', 'Coral Lagoon Hotel -SEASIDE- Kata Beach', area).confident, true);
 });
 
 test('one-sided extra words are a longer form of one name, not a conflict', () => {
@@ -111,7 +111,7 @@ test('one-sided extra words are a longer form of one name, not a conflict', () =
   }
   assert.equal(hasCompetingDiscriminator('Nabezo Shinjuku', 'Nabezo Shinjuku Sanchome', area), false);
   assert.equal(hasCompetingDiscriminator(
-    'Sugar Marina Hotel -FASHION- Kata Beach', 'Sugar Marina Hotel -POP- Kata Beach',
+    'Coral Lagoon Hotel -SEASIDE- Kata Beach', 'Coral Lagoon Hotel -SUN- Kata Beach',
     { city: 'Kata Beach' }), true);
 });
 

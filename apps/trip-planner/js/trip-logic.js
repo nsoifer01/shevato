@@ -141,9 +141,34 @@ const TripLogic = (() => {
     ? String(it.order).padStart(3, '0')
     : String(ORDER_MAX));
 
+  // A TIME OF DAY, for an item with no clock time (2026-12-09): `daypart` is
+  // morning, afternoon or evening, and says which part of the day it belongs
+  // to without claiming a minute. The item sorts just after the last timed
+  // minute of its window (a "morning" temple after the 08:00 breakfast, before
+  // a 12:00 lunch); the position is for ORDER only and is never printed. A
+  // stay and a flight take none: a stay has its planned arrival and departure
+  // (stayArriveTime), and a flight's order is its airports' business.
+  const DAYPARTS = ['morning', 'afternoon', 'evening'];
+  const DAYPART_LABELS = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening' };
+  const DAYPART_WINDOWS = { morning: ['00:00', '12:00'], afternoon: ['12:00', '17:00'], evening: ['17:00', '24:00'] };
+  // '~' sorts after every digit and before nothing a clock can be, so
+  // "11:59~" is after an 11:59 row and before 12:00
+  const DAYPART_SORT = { morning: '11:59~', afternoon: '16:59~', evening: '23:59~' };
+  const CLOCK_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  function itemDaypart(it) {
+    if (!it || it.type === 'stay' || it.type === 'flight') return '';
+    if (CLOCK_TIME_RE.test(String(it.startTime || ''))) return '';
+    return DAYPARTS.includes(it.daypart) ? it.daypart : '';
+  }
+  // A stay's planned arrival (on its check-in date) and departure (on its
+  // check-out date): when the traveller means to be at the hotel, not the
+  // hotel's official hours, which the app does not record. Optional.
+  const stayArriveTime = s => (s && s.type === 'stay' && CLOCK_TIME_RE.test(String(s.arriveTime || '')) ? s.arriveTime : '');
+  const stayLeaveTime = s => (s && s.type === 'stay' && CLOCK_TIME_RE.test(String(s.leaveTime || '')) ? s.leaveTime : '');
+
   function sortKey(it) {
     const t = TYPE_ORDER[it.type] !== undefined ? TYPE_ORDER[it.type] : 9;
-    return `${it.startDate || '9999-99-99'}|${it.startTime || '99:99'}|${orderPart(it)}|${t}|${it.createdAt || ''}`;
+    return `${it.startDate || '9999-99-99'}|${it.startTime || DAYPART_SORT[itemDaypart(it)] || '99:99'}|${orderPart(it)}|${t}|${it.createdAt || ''}`;
   }
   // 0 on an identical key, not 1. Every sort here used `sortKey(a) < sortKey(b)
   // ? -1 : 1`, which reports "b comes first" for two items that are equal. That
@@ -168,7 +193,7 @@ const TripLogic = (() => {
   // check-out positions rather than at a time anybody typed (see
   // ASSUMED_CHECKIN_TIME), and the same booking appears twice in a day, so
   // "above this row" would not name one place in the data to store.
-  const tieKey = it => `${it.startDate}|${it.startTime || ''}`;
+  const tieKey = it => `${it.startDate}|${it.startTime || (itemDaypart(it) ? '~' + itemDaypart(it) : '')}`;
   const tieEligible = it => !!it && !isStay(it) && isIsoDate(it.startDate);
 
   // Every tie of two or more, keyed by date|time, each in the order it renders.
@@ -413,7 +438,7 @@ const TripLogic = (() => {
     }
     const confirmed = items.filter(it => it.status === 'booked' && it.cost != null && it.cost !== '')
       .reduce((s, it) => s + Number(it.cost), 0);
-    const planned = items.filter(it => it.cost != null && it.cost !== '')
+    const planned = items.filter(it => countsTowardPlan(it) && it.cost != null && it.cost !== '')
       .reduce((s, it) => s + Number(it.cost), 0);
     // A night counts as booked when ANY booked item spans it: a hotel stay
     // or an overnight flight/train (the plane is that night's bed). A Set
@@ -1597,7 +1622,7 @@ const TripLogic = (() => {
   //     which is a question the row's own country line answers on screen, and
   //     picking a winner here would just be guessing at the traveller.
   //   - Washington DCA/IAD: OWNER DECISION, do not "fix" this by adding IAD.
-  //     Dulles is the intercontinental gateway, but Reagan National is inside
+  //     Dulles is the baycrest gateway, but Reagan National is inside
   //     the city, carries comparable domestic traffic, and is what its city
   //     field says it is. So "washington" answers DCA on the plain city match
   //     and Dulles lists second, which is where an unpromoted NAME_PREFIX hit
@@ -1942,6 +1967,13 @@ const TripLogic = (() => {
 
   // ---------- ICS calendar export ----------
   const ICS_STATUS = { booked: 'Booked', 'to-book': 'To book', decide: 'Decide later', cancelled: 'Cancelled' };
+  // `noBooking: true` rides on a To book item (an older copy of the app, which
+  // coerces any status it does not know to To book, then still reads it
+  // right), and is what a walk-in, a free viewpoint or a beach reads as.
+  function statusLabel(it) {
+    if (it && it.status === 'to-book' && it.noBooking === true) return 'No booking needed';
+    return (it && (ICS_STATUS[it.status] || it.status)) || '';
+  }
   // The wording from the payment picker in the item modal. Both exports that
   // carry the tag print this, never the stored token: a CSV cell and a calendar
   // entry are read by a person, and "prepaid" is not what the app calls it.
@@ -2018,7 +2050,12 @@ const TripLogic = (() => {
       lines.push(`DTSTART;VALUE=DATE:${compact(it.startDate)}`);
       lines.push(`DTEND;VALUE=DATE:${compact(addDays(it.startDate, 1))}`);
     }
-    lines.push(`SUMMARY:${icsEscapeText(icsSummaryText(it))}`);
+    // An off-plan item still goes into the calendar, as what it is: RFC 5545
+    // STATUS:TENTATIVE, and named in the summary, because most calendars draw
+    // TENTATIVE no differently and the summary is what is read.
+    const offPlan = !isPlanOn(it);
+    lines.push(`SUMMARY:${icsEscapeText((offPlan ? PLAN_LABELS[planStateOf(it)] + ': ' : '') + icsSummaryText(it))}`);
+    if (offPlan) lines.push('STATUS:TENTATIVE');
     if (it.location) lines.push(`LOCATION:${icsEscapeText(it.location)}`);
     const descParts = [];
     if (it.details) descParts.push(it.details);
@@ -2027,7 +2064,8 @@ const TripLogic = (() => {
     // that is precisely the moment the code is needed. It rides in DESCRIPTION
     // rather than a column of its own because ICS has no field for it.
     if (it.confirmation) descParts.push('Ref: ' + it.confirmation);
-    descParts.push('Status: ' + (ICS_STATUS[it.status] || it.status || ''));
+    descParts.push('Status: ' + statusLabel(it));
+    if (planLabel(it)) descParts.push('Plan: ' + planLabel(it));
     // The booking deadline and the payment tag ride along for the same reason
     // the code does: they are what you check on the phone, away from the app.
     // Each line exists only when its field does, so an item carrying neither
@@ -2205,10 +2243,11 @@ const TripLogic = (() => {
   // CSV is read by a person; bookBy stays ISO like every other date column.
   // `category` is APPENDED (the column-order contract: older spreadsheets keep
   // their columns): the food & drink kind for a meal row, empty otherwise.
+  // `plan` is appended after it the same way: planLabel, empty when planned.
   function csvColumns(base) {
     return ['startDate', 'startTime', 'endDate', 'endTime', 'nights', 'type', 'title', 'location',
       'details', 'status', 'cost', 'costCurrency', `costIn${base}`, 'estimatedCost',
-      'estimatedCostCurrency', 'costNote', 'confirmation', 'travelers', 'bookBy', 'paymentMethod', 'category'];
+      'estimatedCostCurrency', 'costNote', 'confirmation', 'travelers', 'bookBy', 'paymentMethod', 'category', 'plan'];
   }
   const csvCell = v => `"${String(v).replace(/"/g, '""')}"`;
   // A cell whose TEXT begins with =, +, - or @ is a formula to Excel, Sheets
@@ -2236,13 +2275,14 @@ const TripLogic = (() => {
         csvCell(it.endTime || ''), csvCell(nights(it) ?? ''),
         csvCell(it.type), csvTextCell(it.title), csvTextCell(it.location || ''),
         csvTextCell(it.details || ''),
-        csvCell(ICS_STATUS[it.status] || it.status || ''),
+        csvCell(statusLabel(it)),
         csvCell(it.cost ?? ''), csvCell(from), csvCell(conv == null ? '' : conv.toFixed(2)),
         csvCell(it.estCost ?? ''), csvCell(it.estCost != null ? (it.estCostCurrency || cur) : ''),
         csvTextCell(it.costNote || ''), csvTextCell(it.confirmation || ''),
         csvTextCell(Array.isArray(it.travelers) ? it.travelers.join('; ') : ''),
         csvCell(it.bookBy || ''), csvCell(PAYMENT_LABEL[it.payment] || ''),
         csvCell(mealLabel(itemMealKind(it))),
+        csvCell(planLabel(it)),
       ].join(','));
     }
     return lines.join('\n');
@@ -2418,8 +2458,9 @@ const TripLogic = (() => {
   // exactly as the trip-wide Confirmed total flags itself, while an equality
   // check or a for..in over the totals never trips on it.
   //
-  // Which items count: every NON-CANCELLED item carrying a finite cost, matching
-  // tripStats/tripMoney's base filter (cancelled is the one status dropped). An
+  // Which items count: every item countsTowardPlan keeps (not cancelled, and on
+  // the plan or already booked) carrying a finite cost, matching
+  // tripStats/tripMoney's base filter. An
   // item assigned to nobody (item.travelers empty or absent) is "Everyone" and
   // splits evenly across ALL named travellers; an item assigned to a subset
   // splits evenly across that subset. Division is at full precision and only
@@ -2441,7 +2482,7 @@ const TripLogic = (() => {
     for (const n of names) { totals[n] = 0; unconverted[n] = []; }
     const base = (trip && trip.currency) || 'USD';
     for (const it of (trip.items || [])) {
-      if (it.status === 'cancelled') continue;
+      if (!countsTowardPlan(it)) continue;
       if (it.cost == null || it.cost === '' || isNaN(it.cost)) continue;
       const assigned = assignedTravelers(it, names);
       const payers = assigned.length ? assigned : names; // Everyone, never "nobody"
@@ -2601,7 +2642,8 @@ const TripLogic = (() => {
   // currency. An item with no `payment` tag is not counted, because "not
   // tracked" is the absence of a claim, not a claim that a card will do.
   //
-  // Cancelled items drop out (that money is not going anywhere), a blank cost
+  // Cancelled items drop out (that money is not going anywhere), and so does an
+  // unbooked item off the plan (countsTowardPlan), a blank cost
   // contributes nothing, and a negative amount (a refund of cash) nets into its
   // currency rather than being hidden: a row may legitimately read zero or
   // negative. A currency nobody tagged as cash simply has no row, never a $0.00
@@ -2614,7 +2656,7 @@ const TripLogic = (() => {
     const base = (trip && trip.currency) || 'USD';
     const sums = new Map();
     for (const it of ((trip && trip.items) || [])) {
-      if (!it || it.payment !== 'cash' || it.status === 'cancelled') continue;
+      if (!it || it.payment !== 'cash' || !countsTowardPlan(it)) continue;
       if (it.cost == null || it.cost === '' || isNaN(it.cost)) continue;
       const cur = it.costCurrency || base;
       sums.set(cur, (sums.get(cur) || 0) + Number(it.cost));
@@ -2754,7 +2796,7 @@ const TripLogic = (() => {
    * you are (dayMorningCity), and this is what says the item is not.
    */
   function arrivalConflicts(items) {
-    const list = (Array.isArray(items) ? items : []).filter(it => it && it.status !== 'cancelled');
+    const list = (Array.isArray(items) ? items : []).filter(it => it && it.status !== 'cancelled' && isPlanOn(it));
     const out = [];
     for (const leg of list) {
       if (leg.type !== 'flight' && leg.type !== 'transport') continue;
@@ -2829,7 +2871,7 @@ const TripLogic = (() => {
   // construction (the item form hides the time field for them).
   function sameTimeCollisions(items) {
     const live = [...(items || [])]
-      .filter(it => it && it.status !== 'cancelled' && !isStay(it) && isIsoDate(it.startDate) && TIME_RE.test(it.startTime || ''))
+      .filter(it => it && it.status !== 'cancelled' && isPlanOn(it) && !isStay(it) && isIsoDate(it.startDate) && TIME_RE.test(it.startTime || ''))
       .sort(bySortKey);
     const out = [];
     for (let i = 0; i < live.length; i++) {
@@ -2870,7 +2912,10 @@ const TripLogic = (() => {
    * Decide later / Cancelled and about needing a real item date lives here.
    */
   function openBookingDeadline(it) {
-    return !!it && it.status === 'to-book' && isIsoDate(it.bookBy) && isIsoDate(it.startDate);
+    // nothing to book (noBooking) and nothing committed to (off the plan)
+    // raise no reminder; activating the item brings the deadline back
+    return !!it && it.status === 'to-book' && it.noBooking !== true && isPlanOn(it)
+      && isIsoDate(it.bookBy) && isIsoDate(it.startDate);
   }
 
   function bookingDeadlines(items, todayStr) {
@@ -2961,6 +3006,8 @@ const TripLogic = (() => {
   // ev.time and must never be rendered, because we do not know the real times.
   const ASSUMED_CHECKOUT_TIME = '11:00';
   const ASSUMED_CHECKIN_TIME = '15:00';
+  // after every clock and every time of day: tonight's bed reached last
+  const END_OF_DAY = '24:00';
 
   // Same shape as sortKey, and the manual order sits in the same place: after
   // the clock, before the type. A stay carries no order (it is in no tie group),
@@ -2995,7 +3042,7 @@ const TripLogic = (() => {
 
   /**
    * Where the day's route ENDS: the bed the traveller sleeps in tonight (owner
-   * report, 2026-12-08: "Ebisuholic Hotel -> Usagi Ramen" never came back).
+   * report, 2026-12-08: "Ebisuvista Hotel -> Usagi Ramen" never came back).
    * The stays covering tonight are the candidates. When several do, the
    * last one checked into today, in the order the day card lists its
    * check-ins, wins: that is the bed they end up in. Otherwise the stay they
@@ -3012,7 +3059,7 @@ const TripLogic = (() => {
       && isIsoDate(s.startDate) && isIsoDate(s.endDate) && s.startDate <= date && date < s.endDate);
     const today = covering
       .filter(s => s.startDate === date)
-      .map(item => ({ kind: 'checkin', item, sortTime: ASSUMED_CHECKIN_TIME }))
+      .map(item => ({ kind: 'checkin', item, sortTime: stayArriveTime(item) || ASSUMED_CHECKIN_TIME }))
       .sort((a, b) => (eventSortKey(a) < eventSortKey(b) ? -1 : 1));
     if (today.length) return today[today.length - 1].item;
     return covering[0] || null;
@@ -3038,7 +3085,7 @@ const TripLogic = (() => {
     return `Nothing planned, staying at ${(host.title || host.location).trim()}`;
   }
 
-  // "Shreveport (SHV)" -> "Shreveport". Airport and station codes ride in
+  // "Omaha (OMA)" -> "Omaha". Airport and station codes ride in
   // parentheses and are never a place a geocoder or a traveller recognises.
   function stripPlaceCode(name) {
     return String(name || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -3257,7 +3304,7 @@ const TripLogic = (() => {
     if (arrival) {
       // The title's own words first: that is the city the traveller reads on
       // the row. But stripPlaceCode only removes a PARENTHESISED code, so a
-      // hand-typed or imported "SHV to HND" leaves "HND" sitting in the city
+      // hand-typed or imported "OMA to HND" leaves "HND" sitting in the city
       // slot - a code is not a place name and must never reach the field, with
       // or without a table loaded to translate it.
       const city = String(arrival.city || '').trim();
@@ -3473,11 +3520,15 @@ const TripLogic = (() => {
       const arrivals = [];
       for (const it of items) {
         if (isStay(it)) {
-          if (it.startDate === d) events.push({ kind: 'checkin', item: it, time: '', sortTime: ASSUMED_CHECKIN_TIME });
-          if (isIsoDate(it.endDate) && it.endDate === d) events.push({ kind: 'checkout', item: it, time: '', sortTime: ASSUMED_CHECKOUT_TIME });
+          // a planned arrival or departure is a time the traveller set: listed
+          // and printed at it, and a visit on the route (see dayCardChain)
+          const at = stayArriveTime(it), off = stayLeaveTime(it);
+          if (it.startDate === d) events.push({ kind: 'checkin', item: it, time: at, sortTime: at || ASSUMED_CHECKIN_TIME, visit: at ? 'planned' : '' });
+          if (isIsoDate(it.endDate) && it.endDate === d) events.push({ kind: 'checkout', item: it, time: off, sortTime: off || ASSUMED_CHECKOUT_TIME, planned: !!off });
         } else if (it.startDate === d) {
           const t = it.startTime || '';
-          (t ? events : untimed).push({ kind: 'item', item: it, time: t, sortTime: t });
+          const dp = itemDaypart(it);
+          (t || dp ? events : untimed).push({ kind: 'item', item: it, time: t, sortTime: t || DAYPART_SORT[dp] || '', daypart: dp });
         } else if (TRAVEL_TYPE[it.type] && it.status !== 'cancelled' && it.endDate === d
           && isIsoDate(it.startDate) && it.startDate < d) {
           arrivals.push({ kind: 'arrival', item: it, time: it.endTime || '', plusDays: diffDays(it.startDate, d) });
@@ -3490,7 +3541,7 @@ const TripLogic = (() => {
       // trip on to another city). Display order only: a check-out row is
       // never a route stop.
       for (const ev of events) {
-        if (ev.kind !== 'checkout') continue;
+        if (ev.kind !== 'checkout' || ev.planned) continue;
         for (const leg of events) {
           const lt = leg.item.startTime || '';
           if (leg.kind !== 'item' || !TRAVEL_TYPE[leg.item.type] || leg.item.status === 'cancelled'
@@ -3502,7 +3553,64 @@ const TripLogic = (() => {
           }
         }
       }
-      events.sort((a, b) => eventSortKey(a) < eventSortKey(b) ? -1 : 1);
+      const byKey = (a, b) => (eventSortKey(a) < eventSortKey(b) ? -1 : 1);
+      // A CHECK-IN IS LISTED WHERE THE ROUTE REACHES THE HOTEL (2026-12-09).
+      // A stay with no planned arrival used to be listed at the assumed 15:00
+      // while the route reached it somewhere else, so the row needed an "End
+      // of the day on the route" note to undo its own position. Now:
+      //   - planned arrival: at that time (above);
+      //   - a timed ground leg that arrives at this stay (its "Arrives at
+      //     stay", its title, its Maps query): right after the first such leg;
+      //   - tonight's bed on a day with no flight: right after a timed leg
+      //     that lands nowhere of its own when it is the last stop before the
+      //     hotel would hand the room over (ASSUMED_CHECKIN_TIME), else at the
+      //     END of the day, after every timed row;
+      //   - otherwise (a flight day, a second hotel the same day) where the
+      //     assumed 15:00 sorts it: dayRoute places it against the flights.
+      // dayCardChain reads this order, and `visit` says which case it is.
+      const flightDay = items.some(it => it.type === 'flight' && it.startDate === d && isRouteStop(it));
+      const bed = dayEndStay(items, d);
+      const follows = new Map();
+      const groundLeg = it => (it.type === 'local' || it.type === 'transport') && isRouteStop(it);
+      for (const ev of events) {
+        if (ev.kind !== 'checkin' || ev.visit) continue;
+        const lands = events.filter(l => l.kind === 'item' && l.time && groundLeg(l.item)
+          && legDestinationStay(l.item, items) === ev.item).sort(byKey)[0];
+        if (lands) { ev.visit = 'leg'; follows.set(ev, lands); continue; }
+        if (flightDay || ev.item !== bed) continue;
+        const before = events.filter(o => o.kind === 'item' && isRouteStop(o.item) && o.sortTime <= ASSUMED_CHECKIN_TIME).sort(byKey).pop();
+        // and only after the day's check-out: a leg before it is an errand
+        // from the old hotel, not the way to the new one
+        if (before && before.time && groundLeg(before.item) && !legDestinationStay(before.item, items)
+          && !itemMapsQuery(before.item) && !legArrivalIata(before.item)
+          && events.every(c => c.kind !== 'checkout' || byKey(c, before) < 0)) {
+          ev.visit = 'leg';
+          follows.set(ev, before);
+          continue;
+        }
+        ev.visit = 'end';
+        ev.sortTime = END_OF_DAY;
+      }
+      events.sort(byKey);
+      for (const [ev, leg] of follows) {
+        events.splice(events.indexOf(ev), 1);
+        events.splice(events.indexOf(leg) + 1, 0, ev);
+      }
+      // A time of day says which part of the day, not which side of a
+      // transfer inside it: with a flight or a between-city transport leaving
+      // or landing in that window, the item could be in either city, so it is
+      // `unordered` (listed in its window, never routed; see dayCardChain).
+      const crossings = items.filter(it => (it.type === 'flight' || it.type === 'transport') && isRouteStop(it))
+        .map(it => {
+          const dep = it.startDate === d && CLOCK_TIME_RE.test(String(it.startTime || '')) ? it.startTime : '';
+          const arr = (isIsoDate(it.endDate) ? it.endDate : it.startDate) === d && CLOCK_TIME_RE.test(String(it.endTime || '')) ? it.endTime : '';
+          return dep || arr ? { it, span: [dep || arr, arr || dep].sort() } : null;
+        }).filter(Boolean);
+      for (const ev of events) {
+        if (!ev.daypart) continue;
+        const [from, to] = DAYPART_WINDOWS[ev.daypart];
+        if (crossings.some(c => c.it !== ev.item && c.span[0] < to && c.span[1] >= from)) ev.unordered = true;
+      }
       untimed.sort((a, b) => eventSortKey(a) < eventSortKey(b) ? -1 : 1);
       arrivals.sort((a, b) => (a.time || '99') < (b.time || '99') ? -1 : 1);
       const host = dayHostStay(items, d);
@@ -3547,7 +3655,9 @@ const TripLogic = (() => {
     const leaving = candidates.find(s => s.endDate === d);
     const arriving = candidates.find(s => s.startDate === d && s.endDate !== d);
     if (leaving && arriving) {
-      return (it.startTime && it.startTime < ASSUMED_CHECKOUT_TIME) ? leaving : arriving;
+      // a "morning" with no clock belongs to the hotel woken up in, as an
+      // 08:00 does
+      return ((it.startTime && it.startTime < ASSUMED_CHECKOUT_TIME) || itemDaypart(it) === 'morning') ? leaving : arriving;
     }
     return leaving || arriving || candidates[0];
   }
@@ -3986,7 +4096,11 @@ const TripLogic = (() => {
       // nobody has dragged is byte-for-byte what it was.
       // `meal` rides along like `type` does: it is what tells the far side a
       // "Saba" at 19:30 is a dinner, and the import sanitizer re-validates it
-      for (const k of ['type', 'meal', 'title', 'location', 'startDate', 'endDate', 'startTime', 'endTime', 'status', 'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'confirmation', 'bookBy', 'payment', 'details', 'mapsQuery', 'order']) {
+      // The planning state and "no booking needed" ride along like `status`:
+      // without them the far side, and the assistant, read an optional bar or
+      // the boat trip not chosen as a firm plan. They are stored only when set,
+      // so a trip that never used them produces the payload it always did.
+      for (const k of ['type', 'meal', 'title', 'location', 'startDate', 'endDate', 'startTime', 'endTime', 'daypart', 'arriveTime', 'leaveTime', 'status', 'noBooking', 'plan', 'planGroup', 'planActive', 'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'confirmation', 'bookBy', 'payment', 'details', 'mapsQuery', 'order']) {
         if (keep(it[k])) out[k] = it[k];
       }
       // who owes this cost travels with the item; the far side clamps it to the
@@ -4280,10 +4394,11 @@ const TripLogic = (() => {
   // added, dropped or changed: an absent key stays absent, '' and null stay
   // as they are. The result is a NEW object; the input is never touched.
   const CANONICAL_ITEM_FIELDS = ['id', 'type', 'title', 'location', 'fromStay', 'toStay',
-    'startDate', 'endDate', 'startTime', 'endTime', 'order', 'meal',
-    'status', 'bookBy', 'confirmation',
+    'startDate', 'endDate', 'startTime', 'endTime', 'daypart', 'arriveTime', 'leaveTime', 'order', 'meal',
+    'plan', 'planGroup', 'planActive',
+    'status', 'noBooking', 'bookBy', 'confirmation',
     'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'payment', 'paidBy', 'travelers', 'splitAmounts',
-    'mapsQuery', 'place', 'details', 'createdAt'];
+    'mapsQuery', 'place', 'hoursOverride', 'details', 'createdAt'];
   const CANONICAL_PLACE_FIELDS = ['id', 'city', 'lat', 'lon', 'verified', 'stale', 'at'];
   const CANONICAL_TRIP_FIELDS = ['id', 'name', 'currency', 'budget', 'budgetFrom', 'budgetCurrency',
     'travelers', 'visaExtras', 'essentials', 'packing', 'items', 'detailsOverflow'];
@@ -4340,9 +4455,10 @@ const TripLogic = (() => {
   const AGENDA_STATUS_WORDS = { 'booked': 'booked', 'to book': 'to-book', 'to-book': 'to-book', 'decide': 'decide', 'decide later': 'decide', 'cancelled': 'cancelled', 'canceled': 'cancelled' };
   const AGENDA_PAYMENTS = ['cash', 'card', 'prepaid'];
   // Every field an item can store. Anything else is reported as ignored.
-  const AGENDA_FIELDS = ['id', 'type', 'title', 'location', 'startDate', 'endDate', 'startTime', 'endTime',
+  const AGENDA_FIELDS = ['id', 'type', 'title', 'location', 'startDate', 'endDate', 'startTime', 'endTime', 'daypart', 'arriveTime', 'leaveTime',
     'status', 'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'details', 'mapsQuery',
-    'meal', 'place', 'bookBy', 'confirmation', 'createdAt', 'payment', 'paidBy', 'travelers', 'splitAmounts', 'order', 'fromStay', 'toStay'];
+    'meal', 'place', 'bookBy', 'confirmation', 'createdAt', 'payment', 'paidBy', 'travelers', 'splitAmounts', 'order', 'fromStay', 'toStay',
+    'plan', 'planGroup', 'planActive', 'noBooking'];
   // The same caps the item form and sanitizeItem apply.
   // The same caps the item form, sanitizeItem and repairItemFields apply.
   // `details` was 500 until 2026-11-29 and is now DETAILS_MAX (5,000).
@@ -4642,6 +4758,24 @@ const TripLogic = (() => {
       notes.push(`a stay has no start time in Trip Planner, so ${raw.startTime} is not kept`);
       delete raw.startTime;
     }
+    // A planned arrival and departure belong to a stay; a time of day to an
+    // item with no clock time that is not a stay or a flight.
+    for (const k of ['arriveTime', 'leaveTime']) {
+      const v = str(k);
+      if (v === undefined || v === '') continue;
+      const t = typeof v === 'string' ? agendaPad(v) : '';
+      if (!AGENDA_CLOCK.test(t)) err(k, `"${String(v).slice(0, 10)}" is not a 24-hour time (HH:MM)`);
+      else if (raw.type && raw.type !== 'stay') notes.push(`${k} is for stays only, so it is not kept`);
+      else raw[k] = t;
+    }
+    const daypart = str('daypart');
+    if (daypart !== undefined && daypart !== '') {
+      const dp = typeof daypart === 'string' ? daypart.trim().toLowerCase() : '';
+      if (!DAYPARTS.includes(dp)) err('daypart', `must be one of ${DAYPARTS.join(', ')}`);
+      else if (raw.type === 'stay' || raw.type === 'flight') notes.push(`a ${raw.type} takes no time of day, so "${dp}" is not kept`);
+      else if (raw.startTime) notes.push(`it has a time (${raw.startTime}), so the time of day "${dp}" is not kept`);
+      else raw.daypart = dp;
+    }
     // Ending at an earlier clock than it starts, on no stated end date, is an
     // overnight activity (a New Year's Eve temple visit, 22:00 to 01:30). A
     // flight or a train may land at an earlier LOCAL clock the same day, so
@@ -4658,6 +4792,21 @@ const TripLogic = (() => {
       if (!s) err('status', `must be one of ${AGENDA_STATUSES.join(', ')} (got "${String(status).slice(0, 20)}")`);
       else raw.status = s;
     }
+
+    // The planning state: an agenda may say an activity is optional,
+    // conditional or one of several alternatives (and name the group). It
+    // lands off the plan; only the traveller activates or chooses
+    // (planActive), and only the traveller says nothing needs booking.
+    const plan = str('plan');
+    if (plan !== undefined && plan !== '' && plan !== 'planned') {
+      if (typeof plan !== 'string' || !PLAN_STATES.includes(plan.trim().toLowerCase())) err('plan', `must be one of planned, ${PLAN_STATES.join(', ')}`);
+      else if (raw.type && raw.type !== 'activity') notes.push(`plan "${plan}" applies to activities only, so it is not kept`);
+      else raw.plan = plan.trim().toLowerCase();
+    }
+    const planGroup = str('planGroup');
+    if (raw.plan === 'alternative' && typeof planGroup === 'string' && planGroup.trim()) raw.planGroup = planGroup.trim().slice(0, PLAN_GROUP_MAX);
+    if (raw.plan && input.planActive === true) raw.planActive = true;
+    if (input.noBooking === true) raw.noBooking = true;
 
     for (const [amount, cur] of [['cost', 'costCurrency'], ['estCost', 'estCostCurrency']]) {
       const v = str(amount);
@@ -4764,6 +4913,14 @@ const TripLogic = (() => {
           adjusted.push(`carried "${k}", a fact about money already paid; it is left out`);
           delete raw[k];
         }
+      }
+      if (raw.planActive) {
+        adjusted.push(`was marked as ${raw.plan === 'alternative' ? 'the chosen alternative' : 'on the plan'}; it is added off the plan, because only the traveller picks what happens`);
+        delete raw.planActive;
+      }
+      if (raw.noBooking) {
+        adjusted.push('was marked as needing no booking; added as To book, because only the traveller can say a place takes walk-ins');
+        delete raw.noBooking;
       }
     }
 
@@ -5609,7 +5766,8 @@ const TripLogic = (() => {
   // The normalized shape both sides speak (null when nothing usable):
   //   { always: bool,                      // open 24/7 (Google's no-close convention)
   //     periods: [{ open: {day, min}, close: {day, min} }],   // weekly, day 0=Sunday
-  //     special: [{ open: {date, min}, close: {date, min}|null }] }  // dated (next ~7 days)
+  //     special: [{ open: {date, min}, close: {date, min}|null }],  // dated (next ~7 days)
+  //     exceptional?: [date] }   // Google's specialDays: a holiday or event may change that date
   //
   // All times are minutes past midnight IN THE VENUE'S OWN LOCAL TIME, which is
   // also what every itinerary time is (the app's times are floating local
@@ -5621,6 +5779,11 @@ const TripLogic = (() => {
   // not a visit - and a start at the opening minute is open.
   const HOURS_MAX_PERIODS = 56;
   const HOURS_CLOSING_SOON_MIN = 60;
+  // How long hours fetched in this session count as verified. Google's terms
+  // let no hours field be cached, so they never outlive the page; this bounds
+  // a page left open for days, whose dated table (today plus six days, as of
+  // the fetch) no longer says what Google says today.
+  const HOURS_FRESH_MS = 24 * 3600000;
   const hhmmToMin = t => (/^\d{2}:\d{2}$/.test(String(t || '')) ? (+t.slice(0, 2)) * 60 + (+t.slice(3, 5)) : null);
   const hoursDow = date => new Date(date + 'T00:00:00Z').getUTCDay();
 
@@ -5651,7 +5814,11 @@ const TripLogic = (() => {
     }
     const always = raw.always === true;
     if (!always && !periods.length && !special.length) return null;
-    return { always, periods: always ? [] : periods, special };
+    const out = { always, periods: always ? [] : periods, special };
+    // Google's specialDays: dates whose hours a holiday or an event may change.
+    const exceptional = [...new Set((Array.isArray(raw.exceptional) ? raw.exceptional : []).filter(isIsoDate))].sort().slice(0, 14);
+    if (exceptional.length) out.exceptional = exceptional;
+    return out;
   }
 
   // Google's Place Details shape -> ours. `regular` is regularOpeningHours
@@ -5692,7 +5859,9 @@ const TripLogic = (() => {
       if (cm == null || !cd) continue;
       special.push({ open: { date: od, min: om }, close: { date: cd, min: cm } });
     }
-    return sanitizeHours({ always, periods, special });
+    const exceptional = ((current && Array.isArray(current.specialDays)) ? current.specialDays : [])
+      .map(d => toDate(d)).filter(Boolean);
+    return sanitizeHours({ always, periods, special, exceptional });
   }
 
   // Does any dated period cover (date, t)? Returns { closesMin } relative to
@@ -5807,8 +5976,20 @@ const TripLogic = (() => {
       if (closesMin != null && win && closesMin - t < win) return { status: 'closingSoon', closesMin };
       return { status: 'open', closesMin };
     };
-    if (hours.always) return openAt(null);
     const special = Array.isArray(hours.special) ? hours.special : [];
+    // A date Google flags as special (a holiday, an event) is judged by the
+    // dated hours alone, and every answer says so (`special: true`): no dated
+    // period opening that date is a CONFIRMED closure, while a flagged date
+    // with no dated hours at all is unknown - never the weekly pattern, and
+    // never closed.
+    if (Array.isArray(hours.exceptional) && hours.exceptional.includes(dateIso)) {
+      const flagged = specialCovering(special, dateIso, t);
+      if (flagged) return { ...openAt(flagged.closesMin), special: true };
+      if (!special.length) return { status: 'unknown', closesMin: null, special: true };
+      if (!special.some(p => p.open.date === dateIso)) return { status: 'closed', closesMin: null, special: true };
+      return { ...shutVerdict(hours, dateIso, t), special: true };
+    }
+    if (hours.always) return openAt(null);
     const hit = specialCovering(special, dateIso, t);
     if (hit) return openAt(hit.closesMin);
     if (special.some(p => p.open.date === dateIso)) return shutVerdict(hours, dateIso, t);
@@ -5904,9 +6085,20 @@ const TripLogic = (() => {
   // all day (say that).
   function hoursIntervalsForDate(hours, dateIso) {
     if (!hours || typeof hours !== 'object' || !isIsoDate(dateIso)) return { known: false, always: false, intervals: [] };
-    if (hours.always) return { known: true, always: true, intervals: [] };
     const special = Array.isArray(hours.special) ? hours.special : [];
     const periods = Array.isArray(hours.periods) ? hours.periods : [];
+    // a flagged date reads its dated hours only, exactly as hoursVerdict does
+    const flagged = Array.isArray(hours.exceptional) && hours.exceptional.includes(dateIso);
+    if (flagged) {
+      if (!special.length) return { known: false, always: false, intervals: [], special: true };
+      const intervals = special.filter(p => p.open.date === dateIso).map(p => ({
+        startMin: p.open.min,
+        endMin: p.close ? p.close.min : 1440,
+        nextDay: !!(p.close && p.close.date > p.open.date),
+      })).sort((a, b) => a.startMin - b.startMin);
+      return { known: true, always: false, intervals, special: true };
+    }
+    if (hours.always) return { known: true, always: true, intervals: [] };
     let intervals;
     if (special.some(p => p.open.date === dateIso)) {
       intervals = special.filter(p => p.open.date === dateIso).map(p => ({
@@ -5937,6 +6129,42 @@ const TripLogic = (() => {
     if (!day.intervals.length) return 'Closed';
     const f = m => fmtTime(`${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
     return day.intervals.map(iv => `${f(iv.startMin)}–${f(iv.endMin)}`).join(', ');
+  }
+
+  // ---------- which changes the opening hours may judge ----------
+  // Hours answer one question: can this venue be visited on this date at this
+  // time? So only a change to one of its inputs (the venue, its kind and
+  // therefore its visit window, the date, the start) asks it again. A change
+  // to the notes, the price or the end time leaves the answer where it was:
+  // refusing it would hold the traveller's edit hostage to a warning it did
+  // not cause, and the warning itself stays on the Days view regardless.
+  const HOURS_SCHEDULING_FIELDS = ['type', 'meal', 'title', 'mapsQuery', 'location', 'startDate', 'startTime'];
+  const hoursField = v => (v == null ? '' : String(v).trim());
+  function hoursSchedulingChanged(before, after) {
+    const a = before || {}, b = after || {};
+    return HOURS_SCHEDULING_FIELDS.some(k => hoursField(a[k]) !== hoursField(b[k]));
+  }
+
+  // The traveller's "Keep this time": an exception to the listed hours they
+  // accepted for ONE visit, stored on the item as { date, time, venue }.
+  // `venue` is a short fingerprint of the venue's text (title, Maps search,
+  // place), so moving the visit, or changing the venue, asks again. It never
+  // hides the hours line; it only stops the same question being asked twice.
+  function hoursVenueSig(it) {
+    const text = ['title', 'mapsQuery', 'location'].map(k => hoursField(it && it[k]).toLowerCase()).join('\n');
+    let h = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(16).padStart(8, '0');
+  }
+  function normalizeHoursOverride(v) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    if (!isIsoDate(v.date) || !/^\d{2}:\d{2}$/.test(String(v.time || '')) || !/^[0-9a-f]{8}$/.test(String(v.venue || ''))) return null;
+    return { date: v.date, time: v.time, venue: v.venue };
+  }
+  const hoursOverrideFor = it => ({ date: it.startDate, time: it.startTime, venue: hoursVenueSig(it) });
+  function hoursOverrideMatches(it) {
+    const o = normalizeHoursOverride(it && it.hoursOverride);
+    return !!o && o.date === it.startDate && o.time === it.startTime && o.venue === hoursVenueSig(it);
   }
 
   // ---------- SCHEDULE VALIDITY: a real place is not automatically a usable one
@@ -6177,6 +6405,8 @@ const TripLogic = (() => {
     const maxAttempts = o.maxAttempts || PLACES_MAX_ATTEMPTS;
 
     const cache = new Map();      // key -> { status:'ok', ... } | { status:'no_match' }
+    // when this session last heard the hours, so get() can tell they aged out
+    const stampHours = e => (e && e.hours ? { ...e, hoursAt: now() } : e);
     const entries = new Map();    // key -> { key, query, area, priority, gen, attempts }
     const inFlight = new Set();
     const deferred = new Map();   // key -> earliest retry timestamp
@@ -6305,7 +6535,7 @@ const TripLogic = (() => {
       if (res.ok) {
         for (const e of batch) { inFlight.delete(e.key); inFlightRated.delete(e.key); }
         const results = Array.isArray(res.results) ? res.results : [];
-        for (const u of placesCacheUpdates(results)) cache.set(u.key, u.entry);
+        for (const u of placesCacheUpdates(results)) cache.set(u.key, stampHours(u.entry));
         // the rating asked for while this batch was on the wire
         for (const e of batch) {
           if (!ratingAfter.has(e.key)) continue;
@@ -6382,7 +6612,14 @@ const TripLogic = (() => {
         if (moved) pump();
         return moved;
       },
-      get: key => cache.get(key),
+      // Hours older than HOURS_FRESH_MS read as unknown: the line and the
+      // closed-venue gate then treat the venue as unverified, never as checked.
+      get: key => {
+        const e = cache.get(key);
+        if (!e || !e.hours || !(now() - e.hoursAt >= HOURS_FRESH_MS)) return e;
+        const { hours, ...rest } = e;
+        return { ...rest, hoursStale: true };
+      },
       // FILE AN ALREADY-RESOLVED PLACE under the key a card will ask for.
       // Discovery replacements arrive fully resolved from the provider (the
       // search WAS the resolution), so re-asking for them by name would be a
@@ -6392,7 +6629,7 @@ const TripLogic = (() => {
       seed(key, entry) {
         if (!key || !entry || typeof entry !== 'object') return false;
         if (cache.has(key)) return false;
-        cache.set(key, entry);
+        cache.set(key, stampHours(entry));
         return true;
       },
       has: key => cache.has(key),
@@ -6624,7 +6861,7 @@ const TripLogic = (() => {
   // A leg nobody can actually measure. A CITY point is a centroid - Nominatim
   // answers "Phuket" with the province - and a centroid cannot resolve
   // distances INSIDE its own city: the 450 m walk from Kata On Fire to the
-  // Sugar Marina printed as "~14 km by taxi" because the destination fell back
+  // Coral Lagoon printed as "~14 km by taxi" because the destination fell back
   // to that centroid (owner report, 2026-09-05).
   //
   // Only the DESTINATION is judged here, and the asymmetry is deliberate.
@@ -8059,7 +8296,7 @@ const TripLogic = (() => {
   const isTravelLeg = item => !!(item && TRAVEL_TYPES[item.type]);
 
   // IS THIS ITEM A STOP ON A ROUTE (owner report, 2026-12-08: a day footer
-  // said "Gym: Railay Bay Resort & Spa not located" about a NOTE listing gyms).
+  // said "Gym: Railay Tidewater Resort & Spa not located" about a NOTE listing gyms).
   // The one rule every route surface asks: the Days-view chain (chips, the
   // day's total, its "not located" list, the Google Maps day route and the Day
   // route map), the trip Map view and its GPX export, the assistant's "where
@@ -8071,8 +8308,74 @@ const TripLogic = (() => {
   // positively, so a type added later is not a stop until someone decides it
   // is. A note's Location still labels its row and the day; it just never
   // places it on a route.
+  // An off-plan activity (planStateOf, below) is not a stop until it is
+  // activated or chosen: an optional bar or the boat trip not picked is not
+  // somewhere the traveller is going.
   const ROUTE_STOP_TYPES = { stay: 1, activity: 1, flight: 1, transport: 1, local: 1 };
-  const isRouteStop = item => !!(item && ROUTE_STOP_TYPES[item.type] && item.status !== 'cancelled');
+  const isRouteStop = item => !!(item && ROUTE_STOP_TYPES[item.type] && item.status !== 'cancelled' && isPlanOn(item));
+
+  // ---------- planning state (2026-12-09) ----------
+  // Whether a thing is going to HAPPEN is not whether it is BOOKED. `status`
+  // answers the second; `plan` the first: absent means planned (every item
+  // saved before the field existed), or one of PLAN_STATES. An optional or
+  // conditional item is off the plan until `planActive: true`; an alternative
+  // is off until chosen (`planActive: true`), and only one alternative per
+  // group is ever chosen (normalizePlanFields). A group is `planGroup`, or,
+  // left blank, the alternatives of the same day. Read on activities only (the
+  // form offers it there alone); a stay, a leg or a note is always planned.
+  const PLAN_STATES = ['optional', 'conditional', 'alternative'];
+  const PLAN_LABELS = { optional: 'Optional', conditional: 'Conditional', alternative: 'Alternative' };
+  const PLAN_GROUP_MAX = 40;
+  function planStateOf(it) {
+    return (it && it.type === 'activity' && PLAN_STATES.includes(it.plan)) ? it.plan : '';
+  }
+  function isPlanOn(it) {
+    return !planStateOf(it) || it.planActive === true;
+  }
+  function planGroupKey(it) {
+    const g = typeof it.planGroup === 'string' ? it.planGroup.trim().toLowerCase() : '';
+    return g ? 'g:' + g : 'd:' + (it.startDate || '');
+  }
+  // Money already handed over is spent whatever the plan says: a booked
+  // optional item counts in every total, an unbooked off-plan one in none.
+  function countsTowardPlan(it) {
+    return !!it && it.status !== 'cancelled' && (isPlanOn(it) || it.status === 'booked');
+  }
+  // "On the plan" / "Not on the plan" in words, for an exported line or a
+  // tag; '' for a planned item.
+  function planLabel(it) {
+    const s = planStateOf(it);
+    if (!s) return '';
+    if (s === 'alternative') return isPlanOn(it) ? 'Alternative, chosen' : 'Alternative, not chosen';
+    return `${PLAN_LABELS[s]}, ${isPlanOn(it) ? 'on the plan' : 'not on the plan'}`;
+  }
+  // The persistence boundary for the three fields (repair, import): junk goes,
+  // and an alternative group keeps ONE chosen item, `keepId` if it names one,
+  // else the first in list order. Returns how many items changed.
+  function normalizePlanFields(items, keepId) {
+    const list = Array.isArray(items) ? items.filter(it => it && typeof it === 'object') : [];
+    let changed = 0;
+    for (const it of list) {
+      let touched = false;
+      if (it.plan !== undefined && !PLAN_STATES.includes(it.plan)) { delete it.plan; touched = true; }
+      if (it.planGroup !== undefined) {
+        if (typeof it.planGroup !== 'string' || !it.planGroup.trim()) { delete it.planGroup; touched = true; }
+        else if (it.planGroup.length > PLAN_GROUP_MAX) { it.planGroup = it.planGroup.slice(0, PLAN_GROUP_MAX); touched = true; }
+      }
+      if (it.planActive !== undefined && it.planActive !== true) { delete it.planActive; touched = true; }
+      if (touched) changed++;
+    }
+    const chosen = new Map();
+    const keep = keepId != null ? list.find(it => it.id === keepId) : null;
+    if (keep && planStateOf(keep) === 'alternative' && keep.planActive === true) chosen.set(planGroupKey(keep), keep);
+    for (const it of list) {
+      if (planStateOf(it) !== 'alternative' || it.planActive !== true) continue;
+      const key = planGroupKey(it);
+      if (!chosen.has(key)) chosen.set(key, it);
+      else if (chosen.get(key) !== it) { delete it.planActive; changed++; }
+    }
+    return changed;
+  }
 
   // THE ONE CANONICAL LOCATION OF A "RETURN TO HOTEL" (owner report with the
   // Day Route map, 2026-09-05).
@@ -11592,7 +11895,8 @@ const TripLogic = (() => {
     if (now == null) return null;
     let onNow = null, soonest = null;
     for (const it of (items || [])) {
-      if (!it || it.status === 'cancelled' || isStay(it)) continue;
+      // an optional bar or the boat trip not chosen is not what is "up next"
+      if (!it || it.status === 'cancelled' || !isPlanOn(it) || isStay(it)) continue;
       const dep = clockStamp(it.startDate, it.startTime);
       if (dep == null) continue;
       // Only a leg with an arrival time the traveller actually typed has a span
@@ -12443,7 +12747,7 @@ const TripLogic = (() => {
   //   Depart              Arrive
   //   Tue, Dec 29         Tue, Dec 29
   //   6:00 AM             8:50 AM
-  //   Shreveport (SHV)    Atlanta, GA (ATL)
+  //   Omaha (OMA)    Atlanta, GA (ATL)
   //
   // readFlight above reads ONE route per document, which on a six-leg
   // itinerary silently dropped five flights (and worse: the one it kept came
@@ -12531,7 +12835,7 @@ const TripLogic = (() => {
   // reads as flight A3 330), so they are skipped wholesale.
   const AIRCRAFT_LINE = /\b(airbus|boeing|embraer|bombardier|canadair|dreamliner|winglets|md-\d)\b/i;
   // Like FLIGHT_NO but tolerant of text glued straight onto the digits, which
-  // is how copied web pages print "DL7937Operated byKorean Air".
+  // is how copied web pages print "DL7311Operated byKorean Air".
   const LEG_FLIGHT_NO = /\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{2,4})(?!\d)/;
   // A seat only counts on a line of its own: "13B" inside prose is a postcode
   // fragment or a paragraph label as often as it is a seat.
@@ -13068,14 +13372,14 @@ const TripLogic = (() => {
     // type icon, untimed rows as a bulleted block, the stay set apart last.
     const row = ev => {
       const it = ev.item;
-      const time = ev.time ? fmtTime(ev.time) + ' ' : '';
+      const time = ev.time ? fmtTime(ev.time) + ' ' : (ev.daypart ? DAYPART_LABELS[ev.daypart] + ': ' : '');
       const mk = itemMealKind(it);
       const icon = (mk && MEAL_TEXT_ICONS[mk]) || TYPE_ICONS[it.type] || '';
       const where = String(it.location == null ? '' : it.location).trim();
       // The "Cancelled" badge the card puts beside the title, in words:
       // displayTitle strips the "Cancelled:" prefix, so without this the row
       // reads in a message as a plan that is still on.
-      const off = it.status === 'cancelled' ? ' (Cancelled)' : '';
+      const off = it.status === 'cancelled' ? ' (Cancelled)' : (planLabel(it) ? ` (${planLabel(it)})` : '');
       const line = `${time}${icon ? icon + ' ' : ''}${displayTitle(it)}${where ? ', ' + where : ''}${off}`;
       // Same rule the .ics export follows: the confirmation code travels with
       // the item, because a pasted day is read at a counter or a gate.
@@ -13245,8 +13549,9 @@ const TripLogic = (() => {
     bytesToBase64url, base64urlToBytes,
     transportGaps, connectionWarnings, legArrival, sameTimeCollisions, TIGHT_CONNECTION_MIN, tripPhase, isPastRow,
     bookingDeadlines, openBookingDeadline, BOOKING_LEAD_DAYS,
+    PLAN_STATES, PLAN_LABELS, PLAN_GROUP_MAX, planStateOf, isPlanOn, planGroupKey, countsTowardPlan, planLabel, normalizePlanFields, statusLabel,
     paceAdvisory, PACE_MIN_STAYS, PACE_FAST_AVG_NIGHTS,
-    dayCards, dayHostStay, dayMorningStay, dayItemsInOrder, emptyDayNote, stripPlaceCode, parseTravelOrigin, dayMorningCity,
+    dayCards, itemDaypart, stayArriveTime, stayLeaveTime, DAYPARTS, DAYPART_LABELS, DAYPART_WINDOWS, dayHostStay, dayMorningStay, dayItemsInOrder, emptyDayNote, stripPlaceCode, parseTravelOrigin, dayMorningCity,
     departureOrigin, suggestedPassport, passportAssumptionParts,
     coveringStay, timelineGroups,
     defaultPlanDay, planDayGroups, weatherKey, summarizeClimate, weatherLine, weatherRange, pickMonthSamples, docGuard,
@@ -13283,7 +13588,8 @@ const TripLogic = (() => {
     PLACE_AREA_MAX_KM, PLACE_RECORD_TTL_MS, cleanAssistTitle, stripTitlePrefixes,
     createPlacesQueue, placesRetryDelay, placesPauseReason,
     sanitizeHours, normalizeGoogleHours, hoursVerdict, nextOpeningMin, hoursIntervalsForDate, hoursLineText,
-    HOURS_CLOSING_SOON_MIN, RECOMMEND_HOURS_WINDOWS, recommendWindowMin,
+    HOURS_CLOSING_SOON_MIN, HOURS_FRESH_MS, RECOMMEND_HOURS_WINDOWS, recommendWindowMin,
+    HOURS_SCHEDULING_FIELDS, hoursSchedulingChanged, hoursVenueSig, normalizeHoursOverride, hoursOverrideFor, hoursOverrideMatches,
     scheduleEligibility, candidateScheduleTier, SCHEDULE_REASONS, SCHEDULE_TIER_ORDER,
     PLACES_BATCH_MAX, PLACES_CONCURRENCY, PLACES_DEFER_MS, PLACES_MAX_ATTEMPTS,
     VENUE_TTL_MS, VENUE_CACHE_MAX, venueFresh, normalizeVenueCache, rememberVenue,

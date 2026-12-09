@@ -81,7 +81,7 @@ export function standardTrip(base = 30, over = {}) {
   return trip({
     name: 'Japan E2E',
     items: [
-      item({ type: 'flight', title: 'Shreveport (SHV) to Tokyo (HND)', startDate: iso(base), startTime: '08:00', endDate: iso(base + 1), endTime: '14:25', status: 'booked', cost: 900, costCurrency: 'USD', confirmation: 'XJ7K2Q' }),
+      item({ type: 'flight', title: 'Omaha (OMA) to Tokyo (HND)', startDate: iso(base), startTime: '08:00', endDate: iso(base + 1), endTime: '14:25', status: 'booked', cost: 900, costCurrency: 'USD', confirmation: 'XJ7K2Q' }),
       item({ type: 'stay', title: 'Tokyo Grand Hotel', location: 'Tokyo', startDate: iso(base + 1), endDate: iso(base + 4), status: 'booked', cost: 450, costCurrency: 'USD' }),
       item({ type: 'local', title: 'Airport Limousine Bus', location: 'Tokyo', startDate: iso(base + 1), startTime: '16:30', status: 'to-book' }),
       item({ type: 'activity', title: 'Sushi making class', location: 'Tokyo', startDate: iso(base + 2), startTime: '11:00', status: 'to-book', cost: 60, costCurrency: 'USD' }),

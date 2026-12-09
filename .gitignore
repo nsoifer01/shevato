@@ -136,3 +136,11 @@ dist/
 # Merge and patch leftovers.
 *.orig
 *.rej
+
+# Trip Planner exports and private trip data. A real export carries a real
+# itinerary (hotels, dates, bookings), so it never belongs in this public repo.
+# Exports are named trip-planner-<trip>-<timestamp>.json by
+# assets/js/json-file.js exportFilename(); keep real trip files in a .private/
+# folder. tests/static/private-data-guard.test.mjs fails if one is tracked.
+trip-planner-*.json
+.private/

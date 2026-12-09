@@ -4,6 +4,94 @@ Living document. State the best current understanding; rewrite rather than
 append. Read together with `README.md` (what the app is) - this file is the
 why, the traps, and the invariants.
 
+## Planning state is not booking status (2026-12-09)
+
+**Report.** An optional bar, the boat trip not chosen and a beach club that
+depends on the weather were ordinary To book stops: on the route, in every
+distance, the Google Maps day route and the Full plan total, and clashing with
+each other at the same hour. Travellers worked around it in the TITLE
+("(optional)", "Option B", "(conditional)"). Separately, every walk-in
+activity had to be To book, so once its date passed it raised "is in the past
+but still marked To book" (audit TP-10 and TP-39).
+
+**Decision: a separate field, not more statuses.** `status` answers "is it
+booked"; `plan` answers "is it going to happen". Absent `plan` is Planned, so
+every existing record keeps its meaning with no migration write (a boot over
+old data writes nothing; pinned). `plan` is `optional | conditional |
+alternative`, `planActive: true` means activated (optional, conditional) or
+chosen (alternative), and `planGroup` names an alternative group; blank groups
+by day, which is how the alternatives travellers actually wrote sit. One
+choice per group is an invariant held at the persistence boundary
+(`normalizePlanFields` in `repairTrips`, which every load, sync delivery and
+undo snapshot passes, and in every import), and by the two writers that can
+choose (the toggle and the form, both with `keepId` so the new choice wins).
+The predicate stays per item (`isPlanOn`), which is what let `isRouteStop`
+and a dozen filters take it without a list in hand. Read on activities only:
+an optional stay or leg would reach the stay-anchor, coverage, connection and
+leg-endpoint logic, a much larger change than any real case asked for, and
+the real trip's titled cases are all activities. No dependency engine: a
+conditional plan's condition is free text in its details.
+
+**"No booking needed" is a field too, for the same reason `meal` is.**
+Every deployed copy coerces a status it does not know to To book in
+`repairTrips` and writes it back, so a fifth status would be destroyed by one
+stale tab and then synced. It is stored as `status: 'to-book'` plus
+`noBooking: true`; the UI shows it as a fifth choice (`STATUS_CHOICES`,
+`statusKeyOf`, `applyStatusKey`). An older copy reads it as To book, which is
+exactly the old behaviour. Measured with the previous production build
+(`legacySources`, build 88): it boots on the new fields without a write and
+keeps them through a Timeline status change, but its ITEM FORM rebuilds the
+item from its own fields and drops `plan`, `planGroup`, `planActive` and
+`noBooking` on save (the item goes back to Planned / To book). Only updating
+that copy fixes it; nothing on this side can.
+
+**Money.** Paid is paid: Confirmed counts every booked item whatever its plan.
+Full plan, the per-traveller shares and Cash needed count `countsTowardPlan`
+(not cancelled, and on the plan OR booked), so a booked optional bar is in
+both totals and an unbooked one in neither, and two alternatives can never be
+summed together. The booked-only blocks (Cost by type, Spend over time,
+settle-up, a day's spend) needed no change. No separate "optional extras"
+figure was added: summing every alternative of a group is a number nobody
+will spend.
+
+**Every surface, and what asks the rule.** Route: `isRouteStop` (Days row
+stamps, so chips, totals, "not located", the Google Maps day route and the Day
+route map; `mapStops` for the Map view and GPX; the assistant's cards and
+origins; the agenda distance check). Warnings: `sameTimeCollisions` and
+`arrivalConflicts` skip off-plan items (an inactive alternative never clashes),
+`openBookingDeadline` skips them and no-booking items (so does the ICS Book-by
+event), `computeIssues` drops the past-date To book line for both, and
+`nextUpEvent` skips them. ICS: `STATUS:TENTATIVE` (RFC 5545 3.8.1.11) plus a
+summary prefix, because most calendars draw TENTATIVE no differently. CSV: an
+appended `plan` column. Copy day / trip: a suffix. Share link, JSON, sync:
+the fields ride along like any other (`slimTripForShare`, `sanitizeItem`,
+canonical order `... order, meal, plan, planGroup, planActive, status,
+noBooking, bookBy ...`). Assistant: sent the fields (privacy.html says so),
+never writes them (an added suggestion is planned because adding it is the
+traveller's choice; an update copies only its own keys). Agenda import: an
+AI may say `plan`/`planGroup`; `planActive` and `noBooking` are dropped with a
+note in AI mode, kept in a trusted paste. The copy-and-paste prompt was left
+alone: it deliberately asks for ONE agenda with alternatives in prose, and
+its text is pinned by the acceptance prompt fixture.
+
+**Not built, on purpose.** No automatic or suggested conversion of titles
+like "(optional)" or "Option B": on the owner's trip (counts only) 1 title
+says optional, 1 conditional and 3 say Option B on 2 days, and on one of
+those days the only other activity is the other "Option B", so which items
+form a group is not readable from titles; the form converts each in a few
+clicks. No plan filter in the toolbar, and no plan state for stays, legs or
+notes (above).
+
+**Evidence.** `tests/plan-states.test.mjs` (26 tests; 25 fail on the
+pre-change code, the 26th is the build-88 compatibility guard, which holds
+either way) and `tests/canonical-json.test.mjs` with the fields in its fixture
+and its order list (3 of 19 fail on the pre-change code). `e2e/plan-states.mjs` (60 checks at
+1280 and 390; 45 fail before, the rest are page-error and unchanged-behaviour
+guards). The toggle's colour is checked against main.css's `#555`, and the
+form's checkbox by `elementFromPoint`: main.css hides native checkboxes, and
+the first build of the form drew a "Chosen" label with no box (caught by the
+390 screenshot, fixed with the app's own drawn box).
+
 ## Bulk approval of assistant proposals (2026-12-09)
 
 The owner's report: a planning agent's reply held 128 `update` actions, each
@@ -224,28 +312,184 @@ item dialog's Save button: a scripted Save right after two exports did not
 register until the toasts were removed (block J removes them first). Not
 hit-tested further.
 
+## Cross-device sync, tested against the emulators (2026-12-09)
+
+Five "Trip Planner:" scenarios in `tests/sync-emulator/run.mjs`: two devices
+signed in to one emulator account (two origins, so separate storage), the
+real app, engine and SDK, a synthetic 52-item trip, edits made through the
+real assistant cards (Copy & paste tier, "Review one by one", "Apply change"
+or the bulk bar's "Apply all"). Server state is read with the emulator's
+admin bypass. Measured behaviour:
+
+- **A conflict is whole-value for this app, never a per-item merge.** The
+  engine merges the top-level keys of `{version, activeTripId, trips}`
+  (`mergeValues`), so when both devices changed `trips` they conflict, whether
+  they edited different items or the same field. The device that reconnects
+  second writes nothing to the server; `resolveConflict` keeps the cloud's
+  value live (`preferRemote`) and saves this device's WHOLE planner value as
+  one recovery copy (`shevato:sync-conflict:*`, reason `record-conflict`,
+  recordIds `["trips"]`). That device shows the conflict banner ("This was
+  edited in another session too...") with **Download the saved copy**, and
+  the app's "Updated from another device" toast. Nothing is silently lost, but
+  the second device's edit is live nowhere until the traveller restores it
+  from the copy.
+- **A 50-item "Apply all" is one save, one server commit (`writeRev` + 1) and
+  one delivery.** The other device shows all 50, toasts once, writes nothing
+  back, and its Undo history is reset by the delivery handler (Sync model).
+  The sending device's own echo leaves its batch Undo live.
+- **Canonical bytes survive sync**: after a sync both devices' stored
+  `trip-planner:v1` are byte-identical, in the canonical order. That holds
+  because the emulator and SDK return map keys in the order written and the
+  engine stores `JSON.stringify` of the delivered value; production
+  Firestore's key order was not measured. A delivery that differs only in key
+  order, with the honest hash (`hashValue` sorts keys), is deduped by the
+  engine and the page sees nothing. Under a hash that does not match (no
+  current writer produces one) the engine stores the delivered bytes, and the
+  app's canonical comparison suppresses the toast, writes nothing and keeps
+  the selection and the Undo history (the handler returns before resetting
+  them when the whole planner value is canonically unchanged); the
+  non-canonical bytes stay until the next real save, because no write is made
+  only to reorder.
+- **`plan` and unknown item keys travel intact** through boot repair, the
+  server, the other device and a card edit of another field there
+  (`applyProposalTo` edits a copy of the whole item). The item form still
+  drops unknown keys (Canonical JSON order); not covered by these scenarios.
+- A write the page makes synchronously inside the delivery handler never
+  reaches the server (the echo lock, Sync model "Known remaining edge"):
+  seen while checking that the bulk scenario fails on a write-back.
+
+Each scenario was run against a broken copy and fails there: the pre-#697
+engine and rules (A's edit overwritten, no copy, no notice), a disabled
+`preserveConflictCopy`, a write-back on receipt, the pre-canonical notice
+comparison, a non-canonical `serializeDb`, an engine that stores indented
+JSON, a repair that drops `plan`, and an edit path that keeps only known keys.
+
+## Untimed stops and hotel visits (2026-12-09)
+
+Owner spec, round 3, sections 4 and 5. Pinned by
+`tests/untimed-hotel-visits.test.mjs`, `e2e/route-stops.mjs` blocks H and K,
+and `e2e/views.mjs` block O5; every new check was run against a pristine copy
+of the app and failed there (11 unit tests, 14 route-stops checks, 9 views
+checks), then passed.
+
+**What was wrong.**
+- A stop with no time was measured after the last timed row on any day
+  without a flight. On a hotel-change day with two untimed sights in the old
+  town and a timed dinner in the new one, the synthetic block K1 drew
+  `📏 38 mi`: dinner, back to the old town for the sights, then the new hotel,
+  and the Google Maps link carried that as the day. On the real trip, Jan 15
+  had three untimed activities after its last timed row, one measured as a
+  27 mi leg.
+- A check-in with no time was LISTED at an assumed 15:00 and REACHED at the
+  end of the day, so its row carried "End of the day on the route" to undo
+  its own position (Jan 8, Jan 10, Jan 26 of the real trip). On flight days it
+  could also sit above the leg that brings the traveller to the hotel (Jan 16:
+  the afternoon airport-to-hotel ride was listed below the check-in).
+
+**The model.**
+- A stop with no time is NOT on the route, on any day: no chip, no leg, not in
+  the total, not in the Google Maps link, and named on the strip
+  (`No time set: X not on the route`). The link's tooltip counts what it
+  leaves out. Its row stays under "No time set". This is the flight-day rule
+  (2026-12-08) applied to every day. A transfer with no time keeps its own
+  rule (every leg of the day a distance, no Maps link); on a day with no
+  flight it stays in the chain, unchanged.
+- `daypart` (morning, afternoon, evening) is an optional time of day for an
+  item with no clock time, not a stay and not a flight. It sorts just after
+  the last timed minute of its window (`DAYPART_SORT`: "11:59~", "16:59~",
+  "23:59~"; '~' sorts after every digit) and is never printed as a clock:
+  the Days row shows it as a tag, the Timeline in words, Copy day as
+  "Afternoon: ". The end of the window was chosen over its start because a
+  timed meal usually opens a window ("morning: temple" after an 08:00
+  breakfast, "afternoon: museum" after a 12:30 lunch). Order against a timed
+  row inside the same window is a guess either way; order against another
+  CITY is not, so a time of day whose window a live flight or transport
+  leaves or lands in (`dayCards` sets `unordered`) is off the route and named
+  (`Time of day only: X not on the route`): which side of the train it is on
+  is unknown. It is in the tie key, so two items with the same time of day
+  can be dragged past each other and nothing else can.
+- `arriveTime` / `leaveTime` on a stay are the traveller's planned arrival
+  (check-in day) and departure (check-out day), optional, in the stay's form.
+  New fields rather than `startTime` / `endTime`: an AI agenda can already
+  leave a stay's `endTime` (its validation drops only `startTime`), most
+  likely an official check-out hour, and reading that as the traveller's plan
+  would change existing data. A planned arrival lists the check-in at that
+  time and makes it an ordinary timed stop (not a check-in for `dayRoute` to
+  place against flights); a planned departure lists the check-out at that
+  time and makes it a stop too, so breakfast out and back for the bags is
+  measured. Official hours are still not recorded anywhere.
+- WHERE A CHECK-IN WITH NO PLANNED ARRIVAL IS LISTED is decided once, in
+  `dayCards` (`ev.visit`), and the chain reads it (`data-dist-visit`):
+  - `leg`: right after the first timed ground leg that arrives at the stay
+    (`legDestinationStay`: "Arrives at stay", the title, the Maps query), on
+    any day, flight days included; the leg already lands there, so the
+    check-in is no second stop. Its Directions start where that leg starts.
+  - `leg` too, for tonight's bed on a day with no flight: right after a timed
+    ground leg that lands nowhere of its own (no stay, no Maps query, no
+    airport code) when that leg is the last route row before 15:00 and comes
+    after the day's check-out. That is the old `landsHere` rule, which read
+    the row before a 15:00 check-in in the DOM, restated on the data; the
+    check-out condition is new (an errand at 09:00 before an 11:00 check-out
+    is not the way to the new hotel; `checkout-row-order.test.js` caught it).
+  - `end`: tonight's bed on a day with no flight otherwise: listed after
+    every timed and time-of-day row, no time printed, reached by the way back.
+    The tag's tooltip says how to place an earlier visit.
+  - `''`: a flight day, or a second check-in the same day (a day-use room):
+    the assumed 15:00, and `dayRoute` places it against the flights as before.
+- Bag drop and collection stay expressed by legs (`toStay` / `fromStay`), and
+  a bag-drop morning now lists the check-in right after the drop. When the
+  room is only taken in the evening, a planned arrival says so.
+
+**Rejected, with the evidence.**
+- Listing a flight day's check-in after the day's last flight, so the list
+  always matches the usual route: `dayRoute` never moves a check-in EARLIER
+  than it is listed, so a bed the flights contradict (a Kyoto stay still
+  covering the night of a KIX to BKK flight) would become a ground leg from
+  the arrival airport. Measured with `dayRoute`: listed before the flight it
+  is `Kyoto Inn -> Kyoto Hotel B 1 km`, `-> KIX 80 km` and `returnBlocked`;
+  moved after it, `BKK -> Kyoto Hotel B 4,231 km`. The list cannot know the
+  airports' coordinates, so flight days keep the assumed position unless a
+  leg or a planned arrival places the row.
+- A separate "places without a time" Google Maps link: any multi-stop link
+  claims an order, which is the very thing those places lack, and each row
+  already has its own Google Maps link.
+- Printing the time of day in the time column: the rail is 54 to 86 px wide
+  and "Afternoon" does not fit at 24-hour widths; it is a tag instead.
+
+**Surfaces.** Days rows and strip, Directions origins, the Google Maps link,
+the Day route map (it draws the chain), the Timeline (time of day, and a
+stay's `arrive 5:30 PM · leave 10:30 AM`), the stay and item forms, Copy day,
+JSON export and import (`CANONICAL_ITEM_FIELDS`), share links (and so the
+assistant's trip), the agenda import (validated: a time of day on a timed
+item, a stay or a flight is dropped with a note; planned times only on a
+stay), load repair (an invalid value is deleted). The .ics export is
+unchanged: an item with only a time of day stays an all-day event, so no
+time is invented.
+
 ## Hotels are beds; a day's route is the order of its stops (2026-12-09)
 
-Owner audit against the real 178-item Japan and Thailand trip (Dec 29 to
-Feb 6). Everything below was measured on a disposable copy of that export,
+Owner audit against a real 178-item trip export. Hotels, codes and dates in
+these notes are given on the synthetic fixture's calendar (Oct 5 to Nov 13),
+not the real trip's. Everything below was measured on a disposable copy of that export,
 with every external host blocked, and is pinned with synthetic fixtures
 (`tests/route-hotel-legs.test.mjs`, `e2e/route-stops.mjs` block H).
 
-**Jan 8 (bags dropped at the new hotel at 09:00).** The untimed check-in
+**Oct 15 (bags dropped at the new hotel at 09:00).** The untimed check-in
 sorted at the assumed 15:00 and became a mid-day stop: legs of +3.6 and
 6.6 mi to and from it, a Google Maps waypoint in the middle of the day. The
 09:00 leg "<old hotel> to <new hotel>" (no Location, no
 Maps query) did not land anywhere, so the 10:00 aquarium was measured from the
-OLD hotel (1.8 mi instead of 0.3). Jan 10 was the same shape the other way:
+OLD hotel (1.8 mi instead of 0.3). Oct 17 was the same shape the other way:
 the 15:00 check-in sorted before the 16:40 train, so the strip read
 "🚕 228 mi" and Google Maps was handed a Tokyo to Kyoto DRIVING route.
 
-**The hotel model, and why no new field.** A check-in has no time, and asking
-for one would put a field on every stay for a question most days do not
-raise. What a traveller actually writes is the leg: "X to <hotel>". So:
-- tonight's check-in, on a day with no flight, is reached at the END of the
-  day (`dayCardChain` defers it into the way back), unless the row before it
-  is a destination-less leg (the transfer lands at the hotel);
+**The hotel model.** What a traveller usually writes is the leg: "X to
+<hotel>"; a stay's planned arrival and departure are optional and most stays
+have neither (see "Untimed stops and hotel visits (2026-12-09)"). So:
+- tonight's check-in, on a day with no flight and no planned arrival, is
+  reached and LISTED at the END of the day (`dayCards` gives it
+  `visit: 'end'`, `dayCardChain` defers it into the way back), unless a leg
+  lands at it (then it is listed right after that leg);
 - a ground leg's title halves are matched to stays (`legTitleStay`): the half
   must contain the stay title's first distinctive word (generic words such as
   "hotel" and "the" skipped) and every word of the half must be in the title,
@@ -272,9 +516,9 @@ record from before this field still reads. Ids are local to a trip, so every
 path that issues fresh ids moves them (`remapLegStayRefs`: JSON import, share
 link, trusted agenda restore, duplicate trip, template); an AI agenda cannot
 set them (listed as changed, like `place`), and the assistant is not sent
-them, because the share projection it is built on renumbers ids. Stays still
-need no time field: the leg's own time is when the traveller reaches the
-hotel.
+them, because the share projection it is built on renumbers ids. A stay
+needs no time: the leg's own time is when the traveller reaches the hotel,
+and a planned arrival is optional.
 
 **Google Maps day route and Directions follow `seq`.** `dayRoute` now also
 returns `seq`: every stop in order with its query, place ID, whether it was
@@ -282,7 +526,7 @@ located, whether its point is only a city centre, and `rseg`, the Google Maps
 route it belongs to (a new one after a flight, at a transfer, and when the way
 back crosses one). Before, the links were built from measured LEGS, so a stop
 with no position, or one on a city-centre stand-in, silently vanished: on the
-warm cache Jan 9's link carried 3 of 8 stops with no "not located" note.
+warm cache Oct 16's link carried 3 of 8 stops with no "not located" note.
 Directions used the previous LEG's origin, which for a stop after an
 unlocated one was two stops back, and with no leg at all fell back to the
 phone's position under the same "Directions" label. Now each Directions link
@@ -332,7 +576,7 @@ loading are counted as "still being looked up", not "already checked".
   `placeRecordFrom` writes it and the comment says it rides along. Nothing
   reads it on items today; it is kept now.
 - The import's overlap check called a stop during a GROUND transfer a clash.
-  A viewpoint on the drive is often the plan (Jan 22), so for `transport` it
+  A viewpoint on the drive is often the plan (Oct 29), so for `transport` it
   now asks ("fine if it is a stop on the way"); in the air it stays a clash.
   The issues panel itself raises no overlap warning for it.
 
@@ -422,7 +666,7 @@ the rewritten all-digit case in `tests/booking-extract.test.js`, and blocks
   unmoved start keeps the end byte for byte. A visible end field was not
   added: `validateItem` deliberately accepts an "earlier" same-day end (time
   zones), so refusing one for these types would be a new rule for imports too.
-- Days never showed an overnight leg's landing (Feb 6 read "No plans yet").
+- Days never showed an overnight leg's landing (Nov 13 read "No plans yet").
   `dayCards` now returns `arrivals` per day, kept out of `events`, so the
   landing is no stop for `dayCardChain` (the row has no `data-dist-*`), no
   cost in the day's spend, nothing "clear day" deletes; cancelled legs and
@@ -468,13 +712,10 @@ trip's items. Guarded by `tests/trip-logic-hardening.test.js`,
   from that hotel. `dayCards` moves it to a minute before the first timed leg
   before 11:00 that leaves: a flight, a transport, or a leg whose origin stay
   is that hotel. Check-out rows are never route stops, so no route changed.
-- An untimed check-in is still LISTED at 15:00, because the chain reads row
-  order (a check-in right after a leg that lands nowhere is where that leg
-  arrives). Its row now says "End of the day on the route" (`.dc-defer`)
-  instead of contradicting the route. A stay has no time field, so the old
-  tooltip's "with no check-in time set" pointed at nothing; it now says a
-  stay has no check-in time and that a leg arriving at the hotel is how an
-  earlier visit is said.
+- An untimed check-in was LISTED at 15:00 with an "End of the day on the
+  route" note undoing its own position. Superseded the same day: the row is
+  now listed where the route reaches the hotel and the note is gone (see
+  "Untimed stops and hotel visits (2026-12-09)").
 - The strip tooltip said unlocated stops are left out of the distances, while
   a stop known only by its city is counted from the city's centre; it now says
   both. A day with only a transfer no longer reads "0.0 mi ... 0.0 mi".
@@ -539,12 +780,12 @@ the pre-fix code.
   week. A route that relied on them then needs "Check rating" (or the new day
   action) again, about one billed lookup per place per 29 days. That is the terms, not a bug,
   but it means a route checked weeks ahead degrades mid-trip.
-- Dec 29's "🚕 7.1 mi" from the home city's centroid to its airport is the documented
+- Oct 5's "🚕 7.1 mi" from the home city's centroid to its airport is the documented
   centroid fallback for a first day with no bed (2026-12-08 section).
 
 ## What is a stop on a route: `isRouteStop` (2026-12-08)
 
-**Report.** The Jan 23 day footer read "Gym: Railay Bay Resort & Spa not
+**Report.** The Oct 30 day footer read "Gym: Railay Tidewater Resort & Spa not
 located". That item is a `note` listing gyms with Maps and directions links. It
 is not a visit.
 
@@ -605,7 +846,7 @@ located", cold cache) stayed.
 
 ## A day's route starts and ends at a bed (2026-12-08)
 
-**Report.** Jan 5 read "Ebisuholic Hotel -> Usagi Ramen (1.9 km)" and
+**Report.** Oct 12 read "Ebisuvista Hotel -> Usagi Ramen (1.9 km)" and
 stopped: the way back was never counted.
 
 **Before.** The chain had a start (`dayAnchor`) and no end. Only an
@@ -620,7 +861,7 @@ or the airport did not exist either.
   night before (the first day, a night flight or train) opens at its arrival.
   So a hotel-change day by train, car or ferry starts at the old hotel.
 - **Transfers (review, 2026-12-09).** A `transport` item has no mode field;
-  a boat is only words in its title or details. The owner's Jan 26 ferry
+  a boat is only words in its title or details. The owner's Nov 2 ferry
   ("Railay Beach to Ko Phi Phi", no Location) was passed over, so the Railay
   hotel to the Phi Phi hotel became one Google Maps DRIVING route and
   "🚕 19 mi". Now every transport is a transfer (`data-dist-transfer`), even
@@ -632,7 +873,7 @@ or the airport did not exist either.
   inside a Google Maps route, which splits there. Reading "ferry" or "boat"
   out of the text was not done: it would be a guess, and a train or a private
   car of unknown kind is just as unknown. A transfer with NO time (the
-  owner's Jan 23 longtail) could sit between any two stops, so on its day
+  owner's Oct 30 longtail) could sit between any two stops, so on its day
   every leg is a transfer and there is no Google Maps route at all. A way
   back to a bed last reached BEFORE a transfer crosses it, so it is a
   transfer too (a ferry out to an island and the way home; a train out after
@@ -666,7 +907,7 @@ or the airport did not exist either.
   names it ("Includes the way back to ..."). Nothing is written to the trip.
 
 **Flights split the route (owner, 2026-12-08).** The first attempt applied
-the bed rule to flight days too and turned Jan 16 into a single "🚕 2,636 mi"
+the bed rule to flight days too and turned Oct 23 into a single "🚕 2,636 mi"
 leg with a Google Maps DRIVING route from Kyoto to Bangkok: a flight row had
 no point, so the chain measured hotel to hotel straight across it. Excluding
 flight days (opening them at the arrival airport) hid the morning's ground
@@ -675,7 +916,7 @@ trip instead, and the owner rejected that. The model now:
   Bangkok (BKK)"). `flightEnds` splits it at the first and last " to " and
   reads a three-letter code from each half. Only the bundled airports table
   places a code (`airportPointByIata`): never a geocoder, never the city's
-  centroid. "(KIX T1)" is not a code, which is why the owner's Jan 16 transfer
+  centroid. "(KIX T1)" is not a code, which is why the owner's Oct 23 transfer
   row "Kyoto to Kansai Airport (KIX T1)" has no point; the hotel-to-KIX leg
   crosses it, so it is that transfer's leg (on its row), not a drive.
 - `dayRoute(anchor, stops)` returns the ground `legs` (each with its segment
@@ -685,8 +926,9 @@ trip instead, and the owner rejected that. The model now:
   then breaks: the next segment starts at the arrival airport, or nowhere
   when that airport is unknown or the flight lands on a later date. Nothing
   ever measures between two airports a flight connects.
-- A check-in sorts at an ASSUMED 15:00 (`ASSUMED_CHECKIN_TIME`; a stay has no
-  time field, so this is never explicit, and timed rows are never moved), so before
+- A check-in with no planned arrival and no leg arriving at it sorts at an
+  ASSUMED 15:00 on a flight day (`ASSUMED_CHECKIN_TIME`; never printed, and
+  timed rows are never moved), so before
   any flight departing later than that (e2e block F: a 16:00 flight into
   Bangkok lists the Bangkok check-in above it), and can fall between two
   flights. `dayRoute` places each check-in after the same-day flight whose
@@ -752,9 +994,10 @@ trip instead, and the owner rejected that. The model now:
   and runs through stops timed at or after the landing; stops before it are
   named ("Before the flight lands: X not on the route"), flights before it
   are isolated, and a check-in (no explicit time) is placed by the rule
-  above. On a day with a timed flight, an untimed stop is left off the
-  route and named ("No time set: X not on the route"). The review found an
-  untimed flight drawing "Kyoto hotel -> Bangkok dinner 4,245 km".
+  above. An untimed stop is left off the route and named ("No time set: X
+  not on the route"), on a flight day as on any other since 2026-12-09. The
+  review found an untimed flight drawing "Kyoto hotel -> Bangkok dinner
+  4,245 km".
 - Two flights that overlap in time (the later leaves before the earlier
   lands: alternatives both left live, e.g. KIX->BKK and ITM->BKK) cannot
   both be flown, so no ground leg joins them; the review found a
@@ -772,8 +1015,8 @@ trip instead, and the owner rejected that. The model now:
   located" once the table has loaded (a code-less title as "the airports of
   <title>").
 - A day with no hotel and no arrival opens at its morning city, as before. On
-  the owner's Dec 29 that is "Shreveport": a chip "to SHV" appears only when
-  the traveller's own geocode cache holds Shreveport's city centre, measured
+  the owner's Oct 5 that is "Omaha": a chip "to OMA" appears only when
+  the traveller's own geocode cache holds Omaha's city centre, measured
   from that centre under the documented city-anchor fallback (see
   `unmeasurableLeg`) and labelled with the city. The "~7.1 mi" figure seen in
   review came from a simulated centroid in a throwaway probe, not from any
@@ -878,7 +1121,7 @@ competing name (query side only, so `Starbucks - Patong` still contradicts
 `Starbucks Kata`). And a name with a spaced separator (` - `, ` – `, ` — `,
 ` | `, ` · `, `: `) is matched on its head when the query names ALL of the
 head's distinctive words; the competing check still runs on the whole name
-first. A hyphen inside a name (`-POP-`) is not a separator. The j2 bump
+first. A hyphen inside a name (`-SUN-`) is not a separator. The j2 bump
 retires the stored j1 refusal for this query on deploy; the client's answers
 are in memory only, so a reload re-asks. Pinned by
 `netlify/functions/tests/tp-places-descriptor-name.test.mjs` (the exact case,
@@ -912,7 +1155,7 @@ stored with its judge version):
 - `Growth Club Ao Nang Krabi` with the row's city `Ao Nang` (low_confidence);
 - `Gold's Gym Hamamatsucho Tokyo` and `Gold's Gym Hamamatsucho` (a real row,
   low_confidence under j2);
-- `InterContinental Tokyo Shinagawa`, refused on 2026-12-01 under j1.
+- `Baycrest Tokyo Shinagawa`, refused on 2026-12-01 under j1.
 
 **Google's own data, not the Maps page.** A temporary draft deploy of master's
 function, with one line returning the Details fields it already reads, showed
@@ -927,9 +1170,9 @@ function, with one line returning the Details fields it already reads, showed
 - Gold's Gym's Google name is `Gold's Gym Hamamatsu-cho, Tokyo` (same place
   ID as the refused rows); the row says `Hamamatsucho`. One word split by a
   hyphen became two tokens that matched nothing.
-- The InterContinental's current name is `InterContinental Tokyo Shinagawa by
+- The Baycrest's current name is `Baycrest Tokyo Shinagawa by
   IHG` and it resolves (ok, verified) with no change. Its cache keys include
-  `... ex the strings` and older `the strings by intercontinental tokyo` rows
+  `... ex the harbour` and older `the harbour by baycrest tokyo` rows
   with the same place ID, so the hotel was renamed. The Dec 1 refusal is
   consistent with Google still showing the former name; that name on Dec 1 is
   inferred, not observed. Under the former name the gate scored 2/4 because
@@ -940,7 +1183,7 @@ function, with one line returning the Details fields it already reads, showed
   concatenation is a token on the other side are merged into it, and whole
   names are also compared with spaces removed. Only spellings that exist on
   the other side merge, so `Hamamatsucho` vs `Harajuku` still refuses.
-- `by` joins the connector words (`Courtyard by Marriott`, `... by IHG`).
+- `by` joins the connector words (`Courtyard by Marriott`, `... by BCH`).
 - **Area hierarchy.** The client's Nominatim geocode (English,
   `addressdetails=1`) now keeps `admin` (district, province and so on; for
   `Ao Nang`: `Mueang Krabi District`, `Krabi Province`). `placeLookupFor`
@@ -1185,8 +1428,8 @@ and the new build on the same storage), `tests/acceptance-files.test.mjs` (the
 owner's acceptance files and the copied prompt), `e2e/agenda-import.mjs` (the
 real paste in Chrome at 390, 768, 1280 and 1440). `tests/app-harness.mjs` can
 boot build 88 (`legacySources()`) and records clipboard writes. Fixtures: `tests/fixtures/japan-thailand-2027.json`
-(sanitized real export), `tests/fixtures/acceptance/kyoto-2027-01-14-15-reply.txt` (10
-items on Jan 14, 9 on Jan 15) and `tests/fixtures/ai-replies/` (hand-written
+(a synthetic trip), `tests/fixtures/acceptance/kyoto-2027-10-21-22-reply.txt` (10
+items on Oct 21, 9 on Oct 22) and `tests/fixtures/ai-replies/` (hand-written
 Claude-, ChatGPT- and Gemini-style replies and a fabricated-booking reply; not
 captured from live services, see its README), plus `tests/fixtures/acceptance/`
 (the owner's acceptance files, see its README) and `tests/fixtures/legacy/`
@@ -2713,7 +2956,7 @@ city anchor - and Nominatim answers **"Phuket" with the PROVINCE**, centroid
 
 | stop                | point                | identity                          | source                       |
 | ------------------- | -------------------- | --------------------------------- | ---------------------------- |
-| 1 Sugar Marina      | 7.8203, 98.2988      | `c:sugar marina hotel -fashion...`| hotel-picker rung            |
+| 1 Coral Lagoon      | 7.8203, 98.2988      | `c:coral lagoon hotel -seaside...`| hotel-picker rung            |
 | 2 Kata On Fire      | 7.8180, 98.2980      | `v:kata on fire...@phuket`        | Google Place Details         |
 | 3 Return to hotel   | **7.9366, 98.3529**  | **`c:phuket`**                    | **city anchor (province)**   |
 
@@ -2774,14 +3017,14 @@ continue.
 Verifying the round against the live site turned up a fourth defect of the same
 family. Asked for the hotel from the owner's own screenshots:
 
-    query   "Sugar Marina Hotel -FASHION- Kata Beach"
-    got     "Sugar Marina Hotel -POP- Kata Beach"     score 0.80, accepted
+    query   "Coral Lagoon Hotel -SEASIDE- Kata Beach"
+    got     "Coral Lagoon Hotel -SUN- Kata Beach"     score 0.80, accepted
 
 A DIFFERENT hotel, of the same chain, 350 m up the same beach. Four of the
 place's five distinctive words really are in the query, so the name gate was
 not being unreasonable - and geography cannot help at all here, because the two
-buildings are neighbours. Chains name properties exactly like this: `-POP-`,
-`-FASHION-`, `-SURF-`, `-ART-`, one word apart, and that word is the whole
+buildings are neighbours. Chains name properties exactly like this: `-SUN-`,
+`-SEASIDE-`, `-SURF-`, `-ART-`, one word apart, and that word is the whole
 identity.
 
 **The signal is MUTUAL disagreement.** When the place carries a distinctive word
@@ -2796,7 +3039,7 @@ protects the ordinary cases:
 | `Nabezo Shinjuku` | `Nabezo Shinjuku Sanchome` | pass - only the PLACE adds |
 | `Ichiran (Shibuya branch)` | `Ichiran Shibuya` | pass - only the QUERY adds |
 | `Hilton Tokyo` | `Hilton Tokyo Bay` | pass - one-sided |
-| `Sugar Marina ... -FASHION- ...` | `Sugar Marina ... -POP- ...` | **refused** - mutual |
+| `Coral Lagoon ... -SEASIDE- ...` | `Coral Lagoon ... -SUN- ...` | **refused** - mutual |
 
 **The area is excluded before judging, and that is load-bearing.** A mapsQuery
 legitimately carries the city as a search HINT ("Anna's Restaurant Ao Nang"),
@@ -3123,9 +3366,9 @@ from the prose.
 
 **The report.** The owner pasted a one-day-per-stop agenda (43 items, Tokyo to
 Phuket) into "Add the AI's reply". The summary said every new stop on the
-Khao Lak day was "about 216 km from that night's stay, X10 Khaolak Resort"
+Khao Lak day was "about 216 km from that night's stay, Z42 Khaolak Resort"
 (the resort's own pool included), every Phi Phi stop "about 607 km" from
-Chaokoh Phi Phi Hotel And Resort, raised two impossible-travel lines on the
+Talayon Phi Phi Hotel And Resort, raised two impossible-travel lines on the
 same numbers, left 41 timed places "not checked", and held one item back.
 
 **Root cause 1: a new path that bypassed the centroid rules.** Reproduced from
@@ -3230,7 +3473,7 @@ consent: a card's check made the itinerary row read "No rating yet" unasked.
 `rowRatingState` and `paintRatingSlot` now treat it as a rating answer.
 
 **Short text fields never lose their overflow (fixed after #703).** The owner's
-real export carried a 103-character `costNote` ("...to cancel the FU2OJS Jan 18
+real export carried a 103-character `costNote` ("...to cancel the KP4WZR Oct 25
 leg only"). `repairItemFields` (2026-08-22) capped `costNote` at 80 on EVERY
 load and wrote the repair back, so one boot stored "...to cancel the" with no
 notice, and the JSON file import and share links (`sanitizeItem`) sliced the
@@ -3252,7 +3495,7 @@ is already running and cannot be changed.
 
 ## The 2026-09-06 round: identity without position is still a guess
 
-**The report.** Jan 27 2027, Ko Phi Phi. ChaoKoh Hotel Phi Phi Island -> The
+**The report.** Nov 3 2027, Ko Phi Phi. TalaYon Hotel Phi Phi Island -> The
 Mango Garden is a 258 m walk; Google's own directions say 210 m and three
 minutes. The row printed `~344 km`, the day footer printed `🚕 344 km`, and the
 Day route map plotted the two pins on opposite sides of the Gulf of Thailand -
@@ -3263,7 +3506,7 @@ exactly (344.4 km) from live provider captures:
 
 | endpoint | what the app used | where it came from | error |
 | --- | --- | --- | --- |
-| ChaoKoh Hotel (origin) | 11.823752, 102.446346 | `cityPoint('Ko Phi Phi')` - Nominatim's first answer is เกาะผี, an islet in **Trat Province** | 606 km |
+| TalaYon Hotel (origin) | 11.823752, 102.446346 | `cityPoint('Ko Phi Phi')` - Nominatim's first answer is เกาะผี, an islet in **Trat Province** | 606 km |
 | The Mango Garden (destination) | 10.0941684, 99.8293127 | Photon's first answer for `The Mango Garden Ko Phi Phi` - a cafe named **exactly** that on **Ko Tao** | 286 km |
 
 **Why the links were right and the map was wrong.** They read different things.
@@ -3383,7 +3626,7 @@ never a measurement.
 
 Read off the owner's own synced trip on 2026-09-06, which is the only reason it
 was found: every activity on the Ko Phi Phi day carried a canonical record, and
-`ChaoKoh Hotel Phi Phi Island` - the stay they had typed, and the ANCHOR of the
+`TalaYon Hotel Phi Phi Island` - the stay they had typed, and the ANCHOR of the
 whole day - carried `place: NONE`.
 
 `attachResolvedPlace` runs on the assistant's accept path and nowhere else, so
@@ -3445,7 +3688,7 @@ asserted directly.
 
 ## A hop too short to offer modes is still a walk (2026-09-06)
 
-Owner report, from their own Jan 27 on Ko Phi Phi: dinner at Acqua Restaurant is
+Owner report, from their own Nov 3 on Ko Phi Phi: dinner at Acqua Restaurant is
 **93 m** from their hotel, and that walk home was totalled in the day's **taxi**
 column.
 
@@ -3480,7 +3723,7 @@ falls into whatever the `else` branch happens to be.
 ## An unlocated stay has to say so, where the stay is (2026-09-06)
 
 **The report.** The owner's hotel could not be identified for a whole session -
-their stay was titled `ChaoKoh Hotel Phi Phi Island`, a name no business has
+their stay was titled `TalaYon Hotel Phi Phi Island`, a name no business has
 (Photon's top hits for it are hotels in Bali and the Philippines; the real one
 is `Chao Koh Phi Phi Hotel & Resort`). The lookup honestly refused it, which is
 **correct**: after the 2026-09-06 coordinate round the app declines rather than
@@ -3591,7 +3834,7 @@ is restated beside the rule that broke it.
 - **`\s` inside a template literal is `s`.** The e2e read `textContent.replace(/\s+/g,' ')`
   inside a backtick string passed to `evaluate`; JS drops the unknown escape, so
   the regex became `/s+/g` and every "s" was replaced with a space. The assertion
-  failed on `ChaoKoh Hotel Phi Phi I land` and looked exactly like an app bug
+  failed on `TalaYon Hotel Phi Phi I land` and looked exactly like an app bug
   mangling the name. Escapes bound for an evaluated string need doubling.
 
 ## Places billing: the free allowance is the real ceiling (2026-08-18)
@@ -4058,6 +4301,111 @@ Traps this round minted:
   the unit tests were right. When they diverge, print the actual POST bodies
   before changing the implementation.
 
+## Opening hours only judge scheduling changes (2026-12-09)
+
+The owner's report, made generic: a restaurant visit starts at 10:20, the
+place opens at 11:00, its notes say 10:20 is the queue, and an assistant
+update that changed ONLY the notes was refused as "Not open yet". Root cause:
+`closedHoursFor` judged every update by the item's merged date and time,
+whether or not the update touched them, so a warning the item already
+carried blocked any edit to it, on the card and in a batch alike.
+
+**The rule.** Hours answer "can this venue be visited on this date at this
+time". An update is judged only when it changes one of those inputs:
+`hoursSchedulingChanged(before, after)` over type, Food & Drink kind, title,
+Maps search, place text (venue identity), start date and start time. The end
+time is not an input: the gate reads the start and the category window, never
+the end. "After" is the write path's own result (`applyProposalUpdate` on a
+copy), so the gate, the card's hours line and the write cannot disagree. A
+notes, price, cost-note or end-time change is never refused or held for hours,
+by the card or by a batch. The warning itself is not touched: the Days view
+paints it exactly as before.
+
+**Intentional early arrival vs an impossible visit.** Decided as an explicit
+traveller choice on the item, not a reading of the notes: parsing "queue" or
+"arrive early" out of free text would be guessing, would differ by language,
+and would let a model's own wording switch the gate off. The verdict already
+tells "not open yet" (beforeOpen, with the opening time) from "closed"; the
+refusal now offers, for an UPDATE, **Keep this time**, which applies the
+change and records `hoursOverride: { date, time, venue }` on the item
+(`venue` is an 8-hex FNV-1a fingerprint of title, Maps search and place
+text). A later scheduling update matching all three is not asked again; moving
+the visit or changing the venue asks again. The override never hides
+anything: the Days line keeps its red/amber state and ends "· kept by you".
+It is validated at every boundary (`normalizeHoursOverride` in `sanitizeItem`
+on import and `repairItemFields` on boot; junk is dropped), sits after `place`
+in the canonical order, rides an item-form edit that kept the same venue,
+date and start, and is not carried by a share link (a read-only copy has no
+gate to answer). The dialog's second button is a new optional `alt` on
+`confirmDialog` (`#confirmAlt`), used here for **Edit the item**.
+
+**Adds stay refused.** An assistant ADD at closed hours still has no "keep"
+or "add anyway": nothing on the plan stands behind a new recommendation, and
+accepting it unchanged is exactly the claim the 2026-08-21 gate exists to
+stop. The item form ("Edit time & add myself") remains the way to schedule
+against a listing on purpose.
+
+**Holiday, event and regular hours.** `normalizeGoogleHours` now keeps
+`currentOpeningHours.specialDays` as `hours.exceptional` (sanitized ISO dates,
+at most 14). The documented meaning is only "days that could impact the
+business hours" (developers.google.com Places API `OpeningHours.specialDays`,
+read 2026-12-09); the model built on it is OUR reading: a flagged date is
+judged by the dated table alone. No dated opening on it = closed all day
+(`special: true`, "Closed that day (holiday or event)"); a dated opening
+outside the regular hours (an evening event) is open; a flagged date when
+Google returned no dated hours at all is UNKNOWN ("Holiday hours unknown ·
+verify before going"), never closed and never the weekly pattern. Refusals and
+batch notes say "special hours for a holiday or event" or "its regular hours".
+Whether Google returns a period for a flagged date whose holiday hours the
+business never confirmed is not documented and not verified live.
+
+**Stale hours.** The queue stamps `hoursAt` when hours land and `get()` drops
+hours older than `HOURS_FRESH_MS` (24 h), returning `hoursStale: true`; every
+surface then treats the venue as unverified ("Hours unverified · last checked
+over a day ago"), and the gate refuses nothing. 24 h because the dated table
+is "today plus six days" as of the fetch and Google's terms allow no caching
+of hours at all; the session cache only exists so one sitting does not pay
+twice. A stale entry is not re-fetched within the page (the queue still holds
+the key); a reload is.
+
+**Two write-path bugs the echo case exposed.** A planning agent echoes the
+whole item. `applyProposalUpdate` treated any present title, location or Maps
+search as a move and re-resolved the place (losing a saved place ID whenever
+the session cache did not hold it), and deleted `meal` whenever a title was
+present, including the `meal` the same update had just set from "Dinner:"
+(sanitizeActionFields lifts the prefix into `meal`). Both now act only on a
+value that differs from the item's own, and a named kind is kept.
+
+**A mixed batch, exactly.** `bulkSort` asks each card what its own button
+asks, in this order, and every card lands in one place:
+- invalid at render (no matching item, bad fields): an `invalid` card, never
+  part of the batch, counted "cannot apply";
+- stale (its item changed in the fields it writes, or is gone): skipped, the
+  card says "could not be applied";
+- needs attention: duplicate, held add, a scheduling change the hours refuse
+  (note: "Google Maps lists it as closed at 11:30 PM (its regular hours)"),
+  an update that would change nothing ("it changes nothing on the item"), a
+  protected item, a conflict: left as a card with the reason;
+- everything else: written together in ONE save.
+"Applied N changes" (status line, toast, summary) is `sorted.apply.length`,
+and because no-op updates are now held, N equals the items that changed in
+storage. A refused save writes nothing anywhere and says "none of the N
+changes was applied". Pinned in `e2e/bulk-proposals.mjs` blocks I and J by
+diffing storage before and after against the number the bar printed, at 1280
+and 390, with storage full, and with Places failing (unverified: the move
+applies, no override written).
+
+**Tests.** `tests/hours-scheduling.test.mjs` (17: the hours model in
+trip-logic, the queue's freshness, the scheduling diff and the override, and
+the single card through app-harness with a mocked `tp-places`, which the
+harness reaches through the card's own Check rating because it parses no
+markup) and `e2e/bulk-proposals.mjs` blocks I-J (mocked Places via the net
+handler). Against the pre-change copy 14 of the 17 unit tests fail; three
+pass on both by design: "ordinary weekly hours" (the regular verdict did not
+change), "failed provider request" (unknown never blocked) and "an assistant
+ADD ... is still refused" (the protection kept). The live Google response
+for `specialDays` and holiday periods was not exercised.
+
 ## Opening hours: the closed-venue gate (2026-08-21)
 
 The reported failure: the assistant scheduled `Drinks: Above The Grid` at
@@ -4167,9 +4515,10 @@ them on the SAME lookup and validates deterministically. The invariant:
   boundary is deliberate and sharp: the item form never gates on hours in
   any state - a person scheduling against a listing is a deliberate act the
   app only flags (Days-view line), never blocks - so traveller-created
-  items are entirely unaffected by the restriction. Updates are gated like
-  adds (a refused update hands off to editing the target item); existing
-  traveller items are never auto-moved. The PROMPT also tells the model to
+  items are entirely unaffected by the restriction. Updates are gated only
+  when they change what the hours judge, and a refused one can be kept on
+  purpose (see "Opening hours only judge scheduling changes", 2026-12-09);
+  existing traveller items are never auto-moved. The PROMPT also tells the model to
   respect hours (`ASSIST_HOURS`), but that is defence-in-depth only - model
   knowledge of hours is not evidence.
 - **~~Why no automatic replacement of a closed candidate.~~ REVERSED
@@ -4192,10 +4541,11 @@ them on the SAME lookup and validates deterministically. The invariant:
   what visually groups them with the rest of the Google-sourced content.
 - **What this still cannot guarantee.** Provider hours can themselves be
   stale or incomplete. Beyond that: holiday/special closures outside
-  Google's ~7-day dated window; a full-day special closure INSIDE that
-  window (a closed date simply has no dated period, which is
-  indistinguishable from "not covered", so the weekly pattern is trusted
-  instead - conservative in the direction of never wrongly demoting);
+  Google's ~7-day dated window; a full-day closure inside that window on a
+  date Google does NOT flag in `specialDays` (no dated period is still read
+  as "not covered", and the weekly pattern is trusted - conservative in the
+  direction of never wrongly demoting; a flagged date is read as closed,
+  see the 2026-12-09 section);
   last-entry times, kitchen-closing times, reservation-only seatings and
   other venue-specific restrictions that no hours field represents (a
   museum whose doors close at 17:00 may refuse entry from 16:15, and the
@@ -4372,7 +4722,7 @@ hours period is minutes past midnight in the venue's own local time. They are
 therefore directly comparable and nothing converts anything. The one place a
 machine's clock could have leaked in is the weekday, and `hoursDow` parses the
 ISO date at UTC midnight (`new Date(date + 'T00:00:00Z').getUTCDay()`), so
-"2027-01-27" is a Wednesday in Louisiana, in Bangkok and on a Frankfurt build
+"2027-11-03" is a Wednesday in Chicago, in Bangkok and on a Frankfurt build
 server alike. Pinned by a test that runs the same fixture under five values of
 `process.env.TZ` either side of the date line. **"Open now" is never asked and
 would be the wrong question**: these itineraries are for future dates, and the
@@ -4756,7 +5106,7 @@ airports-table probe (the same injection style `dayMorningCity` and
   destination. The sample library has always stored them this way and the
   prefill follows it rather than inventing a second convention.
 - **A bare IATA code is never offered as a city.** `stripPlaceCode` only removes
-  a PARENTHESISED code, so an imported or hand-typed "SHV to HND" leaves "HND"
+  a PARENTHESISED code, so an imported or hand-typed "OMA to HND" leaves "HND"
   sitting in the arrival-city slot. `BARE_IATA_RE` catches it and either
   translates it through the airports table or skips the rung. Found while
   smoke-testing the rung, not in review: it looked completely correct against

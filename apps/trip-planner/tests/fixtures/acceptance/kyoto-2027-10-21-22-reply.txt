@@ -1,7 +1,8 @@
-Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at Cross Hotel Kyoto near Kawaramachi. Day one covers the southern and eastern temples, day two heads west to Arashiyama and finishes at Nishiki Market.
+Here is a two-day plan for Kyoto on October 21 and 22, built around your stay at Tsuki Hotel Kyoto near Kawaramachi. Day one covers the southern and eastern temples, day two heads west to Arashiyama and finishes at Nishiki Market.
 
 ```json
 {
+  "fixture": "synthetic: invented trip data for tests, not a real itinerary",
   "tripActions": [
     {
       "op": "add",
@@ -10,7 +11,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "meal": "breakfast",
         "title": "Breakfast: Smart Coffee",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "08:00",
         "endTime": "08:45",
         "mapsQuery": "Smart Coffee Teramachi Kyoto",
@@ -25,7 +26,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "local",
         "title": "Keihan line to Fushimi-Inari",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "08:55",
         "endTime": "09:15",
         "estCost": 280,
@@ -38,7 +39,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Fushimi Inari Taisha",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "09:15",
         "endTime": "11:30",
         "mapsQuery": "Fushimi Inari Taisha Kyoto",
@@ -54,7 +55,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "meal": "lunch",
         "title": "Lunch: Vermillion Cafe",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "11:45",
         "endTime": "12:45",
         "mapsQuery": "Vermillion Espresso Bar Fushimi Kyoto",
@@ -68,7 +69,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Kiyomizu-dera",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "13:45",
         "endTime": "15:30",
         "mapsQuery": "Kiyomizu-dera Higashiyama Kyoto",
@@ -82,7 +83,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Sannenzaka and Ninenzaka walk",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "15:30",
         "endTime": "16:30",
         "mapsQuery": "Sannenzaka Higashiyama Kyoto"
@@ -94,7 +95,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Yasaka Shrine",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "16:45",
         "endTime": "17:30",
         "mapsQuery": "Yasaka Shrine Gion Kyoto",
@@ -109,7 +110,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "meal": "dinner",
         "title": "Dinner: Gion Duck Noodles",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "18:30",
         "endTime": "19:30",
         "mapsQuery": "Gion Duck Noodles Kyoto",
@@ -123,7 +124,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Evening walk through Gion and Shirakawa",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "19:45",
         "endTime": "20:45",
         "mapsQuery": "Shirakawa Minami-dori Gion Kyoto"
@@ -135,10 +136,10 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "local",
         "title": "Return to hotel",
         "location": "Kyoto",
-        "startDate": "2027-01-14",
+        "startDate": "2027-10-21",
         "startTime": "21:00",
         "endTime": "21:20",
-        "mapsQuery": "Cross Hotel Kyoto",
+        "mapsQuery": "Tsuki Hotel Kyoto",
         "details": "About a 15 minute walk back along Shijo-dori."
       }
     },
@@ -149,7 +150,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "meal": "breakfast",
         "title": "Breakfast: % Arabica Arashiyama",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "08:30",
         "endTime": "09:00",
         "mapsQuery": "% Arabica Kyoto Arashiyama",
@@ -163,7 +164,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Arashiyama Bamboo Grove",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "09:00",
         "endTime": "09:45",
         "mapsQuery": "Arashiyama Bamboo Grove Kyoto"
@@ -175,7 +176,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Tenryu-ji",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "09:45",
         "endTime": "11:00",
         "mapsQuery": "Tenryu-ji Arashiyama Kyoto",
@@ -190,7 +191,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "meal": "lunch",
         "title": "Lunch: Shoraian",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "12:00",
         "endTime": "13:15",
         "mapsQuery": "Shoraian Arashiyama Kyoto",
@@ -205,7 +206,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Kinkaku-ji",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "14:15",
         "endTime": "15:15",
         "mapsQuery": "Kinkaku-ji Kyoto",
@@ -219,7 +220,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "activity",
         "title": "Nishiki Market",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "16:15",
         "endTime": "17:30",
         "mapsQuery": "Nishiki Market Kyoto"
@@ -232,7 +233,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "meal": "dinner",
         "title": "Dinner: Pontocho Robin",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "19:00",
         "endTime": "20:30",
         "mapsQuery": "Pontocho Robin Kyoto",
@@ -247,7 +248,7 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "meal": "drinks",
         "title": "Drinks: Bar Rocking Chair",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "21:00",
         "endTime": "22:30",
         "mapsQuery": "Bar Rocking Chair Kyoto",
@@ -261,10 +262,10 @@ Here is a two-day plan for Kyoto on January 14 and 15, built around your stay at
         "type": "local",
         "title": "Return to hotel",
         "location": "Kyoto",
-        "startDate": "2027-01-15",
+        "startDate": "2027-10-22",
         "startTime": "22:45",
         "endTime": "23:00",
-        "mapsQuery": "Cross Hotel Kyoto"
+        "mapsQuery": "Tsuki Hotel Kyoto"
       }
     }
   ]

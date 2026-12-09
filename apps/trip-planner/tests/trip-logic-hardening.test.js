@@ -52,10 +52,10 @@ test('directionsUrl: no destination means no link at all', () => {
 });
 
 test('directionsUrl: an omitted origin produces a destination-only link (Maps asks for the start)', () => {
-  const url = L.directionsUrl('', 'Sotetsu Grand Fresa Bangkok', 'walking');
+  const url = L.directionsUrl('', 'Kaiyoka Grand Lumio Bangkok', 'walking');
   assert.ok(url.startsWith('https://www.google.com/maps/dir/?api=1'));
   assert.ok(!url.includes('origin='));
-  assert.ok(url.includes('destination=Sotetsu%20Grand%20Fresa%20Bangkok'));
+  assert.ok(url.includes('destination=Kaiyoka%20Grand%20Lumio%20Bangkok'));
   assert.ok(url.includes('travelmode=walking'));
 });
 
@@ -124,7 +124,7 @@ test('isPlaceType / isTravelLeg refuse junk without throwing', () => {
 test('the split asks the TYPE, never whether a mapsQuery happens to exist', () => {
   // A return leg carries the hotel's real name on purpose (so the distance
   // chip has something to measure to); that must never make it a place.
-  const leg = { type: 'local', title: 'Return to hotel', mapsQuery: 'Sotetsu Grand Fresa Bangkok' };
+  const leg = { type: 'local', title: 'Return to hotel', mapsQuery: 'Kaiyoka Grand Lumio Bangkok' };
   assert.equal(L.isPlaceType(leg), false);
   assert.equal(L.isTravelLeg(leg), true);
 });

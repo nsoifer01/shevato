@@ -1,6 +1,6 @@
 // Trip Planner E2E: WHAT IS A STOP ON A ROUTE (owner report, 2026-12-08).
 //
-// Jan 23 2027, Railay. The day footer read "Gym: Railay Bay Resort & Spa not
+// Jan 23 2027, Railay. The day footer read "Gym: Railay Tidewater Resort & Spa not
 // located". That item is a NOTE: a ranked list of gyms with Maps and
 // directions links, not a place anyone goes to. Every Days-view row except a
 // check-out row was stamped as a stop, so the note joined the day's route
@@ -731,14 +731,21 @@ export async function run({ base, cdpPort }) {
         Math.abs(aquaShown - aquaMi) <= 0.06, JSON.stringify(row('Aqua Park')), s);
       await t(`${L}: the untimed check-in is not a mid-day stop (no leg of its own)`,
         !row('Bayview Grand Hotel').chip, JSON.stringify(row('Bayview Grand Hotel')), s);
-      // real-trip audit: the check-in row says where the route reaches it, and
-      // the check-out row sits above the 09:00 leg that leaves that hotel
+      // the check-in row is LISTED where the route reaches the hotel (2026-12-09):
+      // right after the 09:00 leg that arrives there, with no note undoing its
+      // position, and no time printed; the check-out row sits above that leg
       const rowExtra = await evaluate(s, `(() => { const rs = [...document.querySelectorAll('${sel} .dc-event')];
         const titleOf = r => { const el = r.querySelector('.dc-title'); return el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : ''; };
-        const ci = rs.find(r => titleOf(r) === 'Bayview Grand Hotel'); const n = ci && ci.querySelector('.dc-defer');
-        return { note: n ? n.textContent.trim() : '', order: rs.map(titleOf) }; })()`);
-      await t(`${L}: the untimed check-in row says the route reaches it at the end of the day`,
-        rowExtra.note === 'End of the day on the route', JSON.stringify(rowExtra), s);
+        const ci = rs.filter(r => titleOf(r) === 'Bayview Grand Hotel').find(r => /Check in/.test(r.textContent));
+        return { note: ci && ci.querySelector('.dc-defer') ? 'dc-defer' : '', when: ci && ci.querySelector('.dc-when') ? ci.querySelector('.dc-when').textContent : '',
+          order: rs.map(titleOf), at: rs.indexOf(ci) }; })()`);
+      await t(`${L}: the check-in row is listed right after the leg that arrives at the hotel, with no time and no correcting note`,
+        rowExtra.at > 0 && rowExtra.order[rowExtra.at - 1] === 'Sakura Lodge to Bayview Grand Hotel' && !rowExtra.note && !rowExtra.when,
+        JSON.stringify(rowExtra), s);
+      const ciDir = await evaluate(s, `(() => { const r = [...document.querySelectorAll('${sel} .dc-event')].find(r => /Check in/.test(r.textContent));
+        const a = r && r.querySelector('.tp-dir-link'); return a ? a.getAttribute('href') : '' })()`);
+      await t(`${L}: its Directions start where the arriving leg starts (the old hotel), not at the end of the day`,
+        /Sakura Lodge/.test(new URL(ciDir || 'https://x.invalid/').searchParams.get('origin') || ''), ciDir, s);
       await t(`${L}: the check-out row sits above the morning leg that leaves that hotel`,
         rowExtra.order.indexOf('Sakura Lodge') >= 0 && rowExtra.order.indexOf('Sakura Lodge') < rowExtra.order.indexOf('Sakura Lodge to Bayview Grand Hotel'),
         JSON.stringify(rowExtra.order), s);
@@ -957,6 +964,142 @@ export async function run({ base, cdpPort }) {
       const hidden = await evaluate(s, `!document.getElementById('fLegStays').offsetParent && getComputedStyle(document.getElementById('fLegStays')).display === 'none'`);
       await t(`${L}: an activity's form has no stay selects`, hidden === true, String(hidden), s);
       await escape(s);
+    });
+  }
+
+  /* =====================================================================
+     K. Untimed stops and hotel visits (owner spec, 2026-12-09, sections 4
+     and 5). K1: a hotel change with daytime sights in the old town that have
+     no time and a timed dinner in the new one; the sights are listed under
+     "No time set", are NOT on the route (no leg back to the old town after
+     dinner) and are named on the strip; the check-in is listed last, where
+     the route reaches it. K2: a time of day places a sight in its window;
+     one whose window a transfer leaves in is named, not routed. K3: a
+     planned departure and a planned arrival are timed stops, printed at
+     their times. K4: on a flight day a leg that arrives at the hotel by id
+     is followed by its check-in. Distances are haversines from the fixture.
+     ===================================================================== */
+  {
+    const L = 'tp-route K (untimed stops, hotel visits)';
+    const P = {
+      W: { lat: 35.0000, lon: 139.0000 }, CASTLE: { lat: 35.0050, lon: 139.0040 }, MILL: { lat: 35.0080, lon: 138.9960 },
+      E: { lat: 35.0000, lon: 139.3300 }, DINNER: { lat: 35.0030, lon: 139.3340 },
+      TEMPLE: { lat: 35.0040, lon: 139.3260 }, GALLERY: { lat: 35.0060, lon: 139.3380 },
+      N: { lat: 35.2300, lon: 139.3300 }, NDIN: { lat: 35.2320, lon: 139.3350 }, BAR: { lat: 35.2340, lon: 139.3310 },
+      CAFE: { lat: 35.2360, lon: 139.3400 }, S: { lat: 35.0500, lon: 139.3300 }, MARKET: { lat: 35.0520, lon: 139.3350 },
+      RIVER: { lat: 13.7300, lon: 100.5150 },
+    };
+    const K0 = iso(140), K1 = iso(141), K2 = iso(142), K3 = iso(143), K4 = iso(144), K5 = iso(146);
+    freshIds();
+    const W = item({ type: 'stay', title: 'Westbury Lodge', location: 'Westbury', startDate: K0, endDate: K1, place: place('PID_KW', P.W, 'Westbury') });
+    const E = item({ type: 'stay', title: 'Eastport Inn', location: 'Eastport', startDate: K1, endDate: K2, place: place('PID_KE', P.E, 'Eastport') });
+    const N = item({ type: 'stay', title: 'Northgate Rooms', location: 'Northgate', startDate: K2, endDate: K3, leaveTime: '10:30', place: place('PID_KN', P.N, 'Northgate') });
+    const S = item({ type: 'stay', title: 'Southmoor House', location: 'Southmoor', startDate: K3, endDate: K4, arriveTime: '16:00', place: place('PID_KS', P.S, 'Southmoor') });
+    const R = item({ type: 'stay', title: 'Riverside Bangkok', location: 'Bangkok', startDate: K4, endDate: K5, place: place('PID_KR', P.RIVER, 'Bangkok') });
+    const act = (title, city, date, p, extra = {}) => item({ type: 'activity', title, location: city, startDate: date, mapsQuery: `${title} ${city}`, status: 'to-book', place: place('PID_' + title.replace(/\W/g, ''), p, city), ...extra });
+    const fx = trip({ name: 'Untimed', items: [W, E, N, S, R,
+      // K1: no time on the two sights, a timed dinner in the new town
+      act('Castle Walk', 'Westbury', K1, P.CASTLE),
+      act('Old Mill', 'Westbury', K1, P.MILL),
+      item({ type: 'transport', title: 'Westbury to Eastport', location: '', startDate: K1, startTime: '16:00', endTime: '17:00', status: 'booked' }),
+      act('Harbour Dinner', 'Eastport', K1, P.DINNER, { startTime: '19:30' }),
+      // K2: a morning sight, an afternoon one a 14:00 train leaves inside, an evening bar
+      act('Hill Temple', 'Eastport', K2, P.TEMPLE, { daypart: 'morning' }),
+      act('Glass Gallery', 'Eastport', K2, P.GALLERY, { daypart: 'afternoon' }),
+      item({ type: 'transport', title: 'Eastport to Northgate', location: '', startDate: K2, startTime: '14:00', endTime: '15:00', status: 'booked' }),
+      act('Northgate Grill', 'Northgate', K2, P.NDIN, { startTime: '19:00' }),
+      act('Lantern Bar', 'Northgate', K2, P.BAR, { daypart: 'evening' }),
+      // K3: breakfast out, back to the hotel for the planned 10:30 departure,
+      // a transfer, the planned 16:00 arrival, then a market
+      act('Corner Cafe', 'Northgate', K3, P.CAFE, { startTime: '08:00' }),
+      item({ type: 'transport', title: 'Northgate to Southmoor', location: '', startDate: K3, startTime: '11:00', endTime: '12:30', status: 'booked' }),
+      act('Night Market', 'Southmoor', K3, P.MARKET, { startTime: '18:00' }),
+      // K4: a flight, then a cab that arrives at the hotel by id
+      // (after the assumed 15:00 a check-in used to be listed at)
+      item({ type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: K4, startTime: '12:00', endTime: '16:00', status: 'booked' }),
+      item({ type: 'local', title: 'Airport cab', location: '', startDate: K4, startTime: '16:45', status: 'to-book', toStay: R.id }),
+    ] });
+    await withPage(L, { db: dbOf([fx]) }, async (s) => {
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="${K3}"] .dc-route')`, { timeout: 8000 }).catch(() => false);
+      const look = date => evaluate(s, `(() => {
+        const card = document.querySelector('#daysList .day-card[data-date="${date}"]');
+        const own = r => { const el = r.querySelector('.dc-title'); return el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : ''; };
+        const rows = [...card.querySelectorAll('.dc-event')].map(r => ({ title: own(r), tag: [...r.querySelectorAll('.dc-tag')].map(x => x.textContent).join(','),
+          when: (r.querySelector('.dc-when') || {}).textContent || '', chip: (r.querySelector('.dc-dist') || {}).textContent || '',
+          untimed: !!r.closest('.dc-untimed') }));
+        const tot = card.querySelector('.dc-route-tot');
+        return { rows, tot: tot ? tot.textContent.replace(/\\s+/g, ' ').trim() : '', gm: [...card.querySelectorAll('.dc-route-gm')].map(a => ({ href: a.getAttribute('href'), title: a.title })),
+          label: (card.querySelector('.dc-untimed-label') || {}).textContent || '' };
+      })()`);
+      const sumMi = legs => legs.reduce((a, [p, q]) => a + km(p, q), 0) / MI;
+      const near = (got, want) => Math.abs(got - want) <= Math.max(0.06, want * 0.03);
+      // the strip's two figures apart: "📏 2.0 mi" and "⇄ 12 mi transfer" (whole miles from 10)
+      const groundMi = tot => Number((String(tot).match(/📏 ([\d.]+) mi/) || [])[1] || 0);
+      const transferMi = tot => Number((String(tot).match(/⇄ ([\d.]+) mi transfer/) || [])[1] || 0);
+      const nearRounded = (got, want) => Math.abs(got - want) <= (want >= 10 ? 0.5 : 0.06);
+
+      // ---- K1 ----
+      const d1 = await look(K1);
+      await t(`${L}: K1 the sights with no time stay visible under "No time set"`,
+        d1.label === 'No time set' && d1.rows.filter(r => r.untimed).map(r => r.title).join('|') === 'Castle Walk|Old Mill', JSON.stringify(d1.rows), s);
+      await t(`${L}: K1 they carry no leg, and the strip names them as not on the route`,
+        d1.rows.filter(r => r.untimed).every(r => !r.chip) && /No time set: Castle Walk and Old Mill not on the route/.test(d1.tot), d1.tot, s);
+      // the route: the old hotel, across the 16:00 transfer to dinner, then
+      // tonight's bed (no leg arrives at it, so it is reached last)
+      const k1Legs = [[P.W, P.DINNER], [P.DINNER, P.E]];
+      await t(`${L}: K1 nothing goes back to the old town after dinner (${sumMi(k1Legs).toFixed(1)} mi in all)`,
+        near(groundMi(d1.tot), sumMi([k1Legs[1]])) && nearRounded(transferMi(d1.tot), sumMi([k1Legs[0]])), d1.tot, s);
+      const k1Stops = d1.gm.map(g => routeStops(g.href));
+      await t(`${L}: K1 Google Maps is handed dinner and the new hotel only, and says what is left out`,
+        k1Stops.length === 1 && k1Stops[0].length === 2 && /Harbour Dinner/.test(k1Stops[0][0]) && /Eastport Inn/.test(k1Stops[0][1])
+          && /2 stops are not in this route/.test(d1.gm[0].title),
+        JSON.stringify(d1.gm), s);
+      await t(`${L}: K1 the check-in is listed last, where the route reaches the hotel, with no time printed`,
+        d1.rows.filter(r => !r.untimed).map(r => r.title).pop() === 'Eastport Inn' && d1.rows.find(r => /Check in/.test(r.tag)).when === '',
+        JSON.stringify(d1.rows.map(r => r.title)), s);
+
+      // ---- K2 ----
+      const d2 = await look(K2);
+      const tagOf = n => (d2.rows.find(r => r.title === n) || {}).tag || '';
+      await t(`${L}: K2 a time of day is printed in words, never as a clock`,
+        /Morning/.test(tagOf('Hill Temple')) && /Afternoon/.test(tagOf('Glass Gallery')) && /Evening/.test(tagOf('Lantern Bar'))
+          && d2.rows.filter(r => /Morning|Afternoon|Evening/.test(r.tag)).every(r => !r.when && !r.untimed), JSON.stringify(d2.rows), s);
+      await t(`${L}: K2 rows in window order: morning sight, train, check-in after the train, dinner, evening bar`,
+        d2.rows.map(r => r.title).join('|') === 'Eastport Inn|Hill Temple|Eastport to Northgate|Northgate Rooms|Glass Gallery|Northgate Grill|Lantern Bar',
+        JSON.stringify(d2.rows.map(r => r.title)), s);
+      await t(`${L}: K2 the afternoon sight the 14:00 train leaves inside is named, not routed`,
+        /Time of day only: Glass Gallery not on the route/.test(d2.tot) && !(d2.rows.find(r => r.title === 'Glass Gallery') || {}).chip, d2.tot, s);
+      // E hotel -> temple -> (train, a transfer) -> N hotel -> grill -> bar -> N hotel
+      const k2Ground = [[P.E, P.TEMPLE], [P.N, P.NDIN], [P.NDIN, P.BAR], [P.BAR, P.N]];
+      const k2Transfer = [[P.TEMPLE, P.N]];
+      await t(`${L}: K2 the morning and evening sights are on the route (${sumMi(k2Ground).toFixed(2)} mi + ${sumMi(k2Transfer).toFixed(1)} mi transfer)`,
+        near(groundMi(d2.tot), sumMi(k2Ground)) && nearRounded(transferMi(d2.tot), sumMi(k2Transfer)), d2.tot, s);
+
+      // ---- K3 ----
+      const d3 = await look(K3);
+      const r3 = n => d3.rows.filter(r => r.title === n);
+      await t(`${L}: K3 the planned departure and arrival are printed at their times`,
+        /10:30/.test((r3('Northgate Rooms')[0] || {}).when) && /4:00/.test((r3('Southmoor House')[0] || {}).when),
+        JSON.stringify(d3.rows), s);
+      await t(`${L}: K3 the rows are in time order: cafe, departure, transfer, arrival, market`,
+        d3.rows.map(r => r.title).join('|') === 'Corner Cafe|Northgate Rooms|Northgate to Southmoor|Southmoor House|Night Market', JSON.stringify(d3.rows.map(r => r.title)), s);
+      // N -> cafe -> N (back for the 10:30 departure) -> (transfer) S -> market -> S
+      const k3Ground = [[P.N, P.CAFE], [P.CAFE, P.N], [P.S, P.MARKET], [P.MARKET, P.S]];
+      const k3Transfer = [[P.N, P.S]];
+      await t(`${L}: K3 the route goes back to the hotel for the departure and reaches the new one at the planned arrival`,
+        near(groundMi(d3.tot), sumMi(k3Ground)) && nearRounded(transferMi(d3.tot), sumMi(k3Transfer)) && !!(r3('Northgate Rooms')[0] || {}).chip && !!(r3('Night Market')[0] || {}).chip,
+        `${d3.tot} ${JSON.stringify(d3.rows)}`, s);
+
+      // ---- K4 ----
+      const d4 = await look(K4);
+      const ord4 = d4.rows.map(r => r.title);
+      await t(`${L}: K4 on a flight day the check-in follows the cab that arrives at the hotel by id, and has no leg of its own`,
+        ord4.indexOf('Riverside Bangkok') === ord4.indexOf('Airport cab') + 1 && !(d4.rows.find(r => /Check in/.test(r.tag)) || {}).chip,
+        JSON.stringify(d4.rows), s);
+      const stored = (await readDb(s)).trips[0].items;
+      await t(`${L}: nothing was written`, JSON.stringify(stored.map(x => x.id)) === JSON.stringify(fx.items.map(x => x.id))
+        && stored.find(x => x.id === S.id).arriveTime === '16:00', '', s);
     });
   }
 

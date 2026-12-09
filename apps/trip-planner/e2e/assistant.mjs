@@ -36,7 +36,7 @@ const REPLY = (date) => `Two rooftop options for your first evening.
 \`\`\`json
 {"tripActions":[
  {"op":"add","item":{"type":"activity","title":"Drinks: Above Eleven","location":"Bangkok","startDate":"${date}","startTime":"20:00","cost":30,"costCurrency":"USD","mapsQuery":"Above Eleven Bangkok","details":"Rooftop bar in Sukhumvit."}},
- {"op":"add","item":{"type":"local","title":"Return to hotel","location":"Bangkok","startDate":"${date}","startTime":"21:30","cost":10,"costCurrency":"USD","mapsQuery":"Sotetsu Grand Fresa Bangkok"}}
+ {"op":"add","item":{"type":"local","title":"Return to hotel","location":"Bangkok","startDate":"${date}","startTime":"21:30","cost":10,"costCurrency":"USD","mapsQuery":"Kaiyoka Grand Lumio Bangkok"}}
 ]}
 \`\`\``;
 
@@ -65,7 +65,7 @@ const SET_REPLY = (date) => `Pick a dinner.
 ]}
 \`\`\``;
 
-const HOTEL = 'Sotetsu Grand Fresa Bangkok';
+const HOTEL = 'Kaiyoka Grand Lumio Bangkok';
 
 // A realistic airline confirmation (same shape the booking-extract node tests
 // pin) for the import-dialog scoping block: it must read as ONE flight card.
@@ -278,7 +278,7 @@ export async function run({ base, cdpPort }) {
       !!legCard && legCard.ratingSlots === 0 && legCard.ratingShown === 0, JSON.stringify(legCard), s);
     await t('tp-assist: a travel leg offers directions, not a place listing',
       !!legCard && /Directions/.test(legCard.action) && legCard.href.includes('/maps/dir/')
-        && legCard.href.includes('destination=Sotetsu'),
+        && legCard.href.includes('destination=Kaiyoka'),
       JSON.stringify(legCard && { a: legCard.action, h: legCard.href }), s);
     // ...and it routes FROM where the leg actually starts, in the mode the chip
     // just named, so the card cannot promise a walk and hand over driving

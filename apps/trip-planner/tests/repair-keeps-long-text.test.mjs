@@ -1,7 +1,7 @@
 // REPAIR NEVER THROWS TEXT AWAY (owner's trip, 2026-11-30). repairItemFields
 // caps title/location/costNote/confirmation on EVERY load and writes the
-// repaired db back, so a stored costNote of 103 characters - "Fly TG623 first,
-// then call Thai +66 2 356 1111 by Jan 17 11:30 ICT to cancel the FU2OJS Jan 18
+// repaired db back, so a stored costNote of 103 characters - "Fly TG681 first,
+// then call Thai +66 2 356 1111 by Oct 24 11:30 ICT to cancel the KP4WZR Oct 25
 // leg only" - was stored as "...to cancel the" after one boot, with no notice.
 //
 // Now an over-long field keeps a shortened copy ending in an ellipsis, and the
@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bootApp, makeStorage, target, LS_KEY } from './app-harness.mjs';
 
-const NOTE = 'Fly TG623 first, then call Thai +66 2 356 1111 by Jan 17 11:30 ICT to cancel the FU2OJS Jan 18 leg only';
+const NOTE = 'Fly TG681 first, then call Thai +66 2 356 1111 by Oct 24 11:30 ICT to cancel the KP4WZR Oct 25 leg only';
 
 function bootWith(items) {
   const storage = makeStorage({ [LS_KEY]: { version: 1, activeTripId: 'T', trips: [{ id: 'T', name: 'Trip', currency: 'USD', items }] } });
@@ -20,7 +20,7 @@ function bootWith(items) {
   return storage;
 }
 const stored = (storage, id) => storage.json(LS_KEY).trips[0].items.find(i => i.id === id);
-const base = (over) => ({ id: 'f', type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: '2027-01-16', status: 'booked', details: 'TG623, seat 33D, 1 bag 23 kg', ...over });
+const base = (over) => ({ id: 'f', type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: '2027-10-23', status: 'booked', details: 'TG681, seat 33D, 1 bag 23 kg', ...over });
 
 test('the owner\'s 103-character costNote survives a load: shortened in place, whole in details', () => {
   assert.equal(NOTE.length, 103);
@@ -29,7 +29,7 @@ test('the owner\'s 103-character costNote survives a load: shortened in place, w
   assert.ok(it.costNote.length <= 80, `costNote is ${it.costNote.length}`);
   assert.ok(it.costNote.endsWith('…'), 'the shortened copy says it is shortened');
   assert.ok(NOTE.startsWith(it.costNote.slice(0, -1)), 'the shortened copy is the start of the original');
-  assert.ok(it.details.startsWith('TG623, seat 33D, 1 bag 23 kg'), 'existing details are kept first');
+  assert.ok(it.details.startsWith('TG681, seat 33D, 1 bag 23 kg'), 'existing details are kept first');
   assert.ok(it.details.includes(NOTE), 'every character of the original survives');
 });
 
@@ -44,7 +44,7 @@ test('at the cap nothing moves; one over the cap moves', () => {
   const at = 'x'.repeat(80), over = 'y'.repeat(81);
   const storage = bootWith([base({ id: 'a', costNote: at }), base({ id: 'b', costNote: over })]);
   assert.equal(stored(storage, 'a').costNote, at);
-  assert.equal(stored(storage, 'a').details, 'TG623, seat 33D, 1 bag 23 kg');
+  assert.equal(stored(storage, 'a').details, 'TG681, seat 33D, 1 bag 23 kg');
   assert.ok(stored(storage, 'b').details.includes(over));
 });
 
@@ -86,7 +86,7 @@ test('a pasted agenda keeps a long cost note whole, with a note and no approval 
     'trip-planner:assist:tier': 'copy',
   });
   const app = bootApp({ storage });
-  app.$('#assistPasteBox').value = JSON.stringify([{ type: 'activity', title: 'Call Thai Airways', startDate: '2027-01-16', costNote: NOTE }]);
+  app.$('#assistPasteBox').value = JSON.stringify([{ type: 'activity', title: 'Call Thai Airways', startDate: '2027-10-23', costNote: NOTE }]);
   await Promise.all(app.$('#assistTierBody').dispatch('click', { target: target({ matches: ['#assistPasteParse'] }) }));
   const it = storage.json(LS_KEY).trips[0].items.find(i => i.title === 'Call Thai Airways');
   assert.ok(it, 'imported in one press, no approval asked');

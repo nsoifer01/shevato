@@ -123,9 +123,9 @@ test('readCandidate survives an empty or malformed candidate', () => {
 // These tests fail the moment the two drift apart again.
 
 const ctx = () => ({
-  trip: { name: 'Tokyo', currency: 'JPY', items: [{ id: 'a', type: 'stay', title: 'Park Hotel', location: 'Tokyo', startDate: '2026-12-29', endDate: '2027-01-03' }] },
+  trip: { name: 'Tokyo', currency: 'JPY', items: [{ id: 'a', type: 'stay', title: 'Park Hotel', location: 'Tokyo', startDate: '2027-10-05', endDate: '2027-10-10' }] },
   today: '2026-07-19',
-  focusDate: '2026-12-31',
+  focusDate: '2027-10-07',
 });
 
 test('buildSystemInstruction is byte-identical to the client contract builder', () => {
@@ -196,7 +196,7 @@ test('buildSystemInstruction includes the trip, today and focus day', () => {
   const sys = buildSystemInstruction(ctx());
   assert.match(sys, /Park Hotel/);
   assert.match(sys, /Today is 2026-07-19/);
-  assert.match(sys, /focused on this day: 2026-12-31/);
+  assert.match(sys, /focused on this day: 2027-10-07/);
 });
 
 test('buildSystemInstruction tolerates a payload with no trip, today or focus', () => {

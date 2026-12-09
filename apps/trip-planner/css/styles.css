@@ -2189,6 +2189,9 @@
   /* Cancelled says itself, in the status colour it already owns on the rail,
      so the strikethrough is no longer the only carrier of the news. */
   .dc-tag.is-cancelled { background: var(--gray-soft); color: var(--text-dim); }
+  /* a time of day stands where a clock would and is not one: neutral, so it
+     never reads as the row's type */
+  .dc-tag.is-daypart { background: var(--gray-soft); color: var(--text-dim); }
   /* the three text levels of a row, strongest first: title, then location one
      step down in size and colour, then the description one step below THAT.
      The description tone is mixed rather than dropped to --text-faint, which is
@@ -2228,12 +2231,6 @@
   .dc-dist {
     display: inline-flex; align-items: center;
     font-size: 11px; font-weight: 600; white-space: nowrap;
-    color: var(--text-dim);
-  }
-  /* an untimed check-in the route reaches at the end of the day (paintDayDistances) */
-  .dc-defer {
-    display: inline-flex; align-items: center;
-    font-size: 11px; font-weight: 600;
     color: var(--text-dim);
   }
   /* The combined Google Maps + rating element is required attribution wearing
@@ -4471,4 +4468,56 @@ body.tp-page #dayRouteCanvas .leaflet-tile {
   /* the strip stacks its two halves rather than squeezing them into one row */
   .dc-route { padding: 8px 10px 10px; }
   #dayRouteCanvas { height: min(260px, 40vh); }
+}
+
+/* ---------- planning state (2026-12-09) ----------
+   An item off the plan (optional or conditional not yet added, an
+   alternative not chosen) stays on its day, visibly provisional: a dashed
+   outline, a softer card, and a tag that says what it is, beside the one
+   button that changes it. "No booking needed" gets the neutral status
+   colour, since it asks nothing of the traveller. */
+.trip-planner-app .plan-ctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 6px 2px 0; vertical-align: middle; }
+.trip-planner-app .plan-tag {
+  display: inline-block; padding: 1px 7px; border-radius: 5px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  background: var(--gray-soft); color: var(--text-dim);
+}
+.trip-planner-app .plan-tag.is-on { background: var(--accent-soft); color: var(--accent); }
+.trip-planner-app .plan-toggle {
+  font: inherit; font-size: 11.5px; font-weight: 700; line-height: 1.2;
+  padding: 3px 9px; min-height: 24px; border-radius: 6px; cursor: pointer;
+  background: transparent; border: 1px solid var(--border);
+  color: var(--accent) !important;
+}
+.trip-planner-app .plan-toggle:hover { color: var(--text) !important; border-color: var(--accent); background: var(--accent-soft); }
+.trip-planner-app .plan-toggle:active { color: var(--text) !important; }
+.trip-planner-app .tp-row.is-offplan,
+.trip-planner-app .dc-event.is-offplan .dc-item { outline: 1px dashed var(--border); outline-offset: -1px; }
+.trip-planner-app .tp-row.is-offplan .c-title,
+.trip-planner-app .tp-row.is-offplan .c-cost,
+.trip-planner-app .dc-event.is-offplan .dc-title,
+.trip-planner-app .dc-event.is-offplan .dc-facts { opacity: 0.72; }
+.trip-planner-app .dc-event.is-offplan { --dc-dot: var(--text-faint); }
+.trip-planner-app select.st-none { background-color: var(--gray-soft); color: var(--text-dim); }
+.trip-planner-app .dc-event.st-none { --dc-dot: var(--text-dim); }
+.trip-planner-app .status-pill.st-none { color: var(--text-dim); }
+.trip-planner-app #fPlanActive .plan-active { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+/* main.css hides native checkboxes; this is the app's own box, as .bulk-all draws it */
+.trip-planner-app #fPlanActive .plan-active input[type="checkbox"] {
+  -webkit-appearance: none; appearance: none;
+  display: inline-block; float: none; opacity: 1; z-index: auto; position: static;
+  box-sizing: border-box; padding: 0; margin: 0; cursor: pointer;
+  width: 20px; height: 20px; flex: none; min-height: 0;
+  border: 2px solid var(--text-faint); border-radius: 5px;
+  background: var(--bg-card); box-shadow: none;
+}
+.trip-planner-app #fPlanActive .plan-active:hover input[type="checkbox"] { border-color: var(--text-dim); }
+.trip-planner-app #fPlanActive .plan-active input[type="checkbox"]:checked {
+  border-color: var(--accent-fill); background-color: var(--accent-fill);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.4 8.4l3 3 6.2-6.6' stroke='%23ffffff' stroke-width='2.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: center; background-size: 14px 14px;
+}
+.trip-planner-app #fPlanActive .plan-active input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 560px) {
+  .trip-planner-app .plan-toggle { min-height: 32px; padding: 6px 11px; }
 }

@@ -13,9 +13,9 @@ import { clampBody } from '../tp-places.mjs';
 //   - "Growth Club Ao Nang Krabi" on a row filed under "Ao Nang": Google
 //     returns the district and province in Thai script even with
 //     languageCode=en, so "Krabi" was read as a second business name.
-//   - "InterContinental Tokyo Shinagawa": refused on 2026-12-01 under j1, when
+//   - "Baycrest Tokyo Shinagawa": refused on 2026-12-01 under j1, when
 //     the hotel still carried its former name (the trip's own cache keys say
-//     "ex the strings"). Its address names "Shinagawa East One Tower".
+//     "ex the harbour"). Its address names "Shinagawa Konan Bay Tower".
 
 const near = (lat, lon) => ({ lat, lon });
 
@@ -40,7 +40,7 @@ test('joining words never invents a match: a different branch is still refused',
   const m = matchConfidence("Gold's Gym Hamamatsucho Tokyo", "Gold's Gym Harajuku Tokyo", area,
     '6-31-17 Jingumae, Shibuya, Tokyo 150-0001, Japan');
   assert.equal(m.confident, false, JSON.stringify(m));
-  const s = matchConfidence('Sugar Marina Hotel -FASHION- Kata Beach', 'Sugar Marina Hotel -POP- Kata Beach',
+  const s = matchConfidence('Coral Lagoon Hotel -SEASIDE- Kata Beach', 'Coral Lagoon Hotel -SUN- Kata Beach',
     normalizeArea({ city: 'Phuket', country: 'Thailand' }), 'Kata, Karon, Mueang Phuket District, Phuket 83100, Thailand');
   assert.equal(s.confident, false, JSON.stringify(s));
 });
@@ -69,9 +69,9 @@ test('hierarchy names do not let a different branch through', () => {
 
 test('a renamed hotel: the former name with the locality in its address still matches', () => {
   const area = normalizeArea({ city: 'Tokyo', country: 'Japan' });
-  const addr = 'Shinagawa East One Tower 26F, 32F, 2-chōme-16-1 Kōnan, Minato City, Tokyo 108-8282, Japan';
-  for (const name of ['The Strings by InterContinental Tokyo', 'InterContinental Tokyo Shinagawa by IHG']) {
-    const m = matchConfidence('InterContinental Tokyo Shinagawa', name, area, addr);
+  const addr = 'Shinagawa Konan Bay Tower 26F, 32F, 2-chōme-16-1 Kōnan, Minato City, Tokyo 108-8282, Japan';
+  for (const name of ['The Harbour by Baycrest Tokyo', 'Baycrest Tokyo Shinagawa by BCH']) {
+    const m = matchConfidence('Baycrest Tokyo Shinagawa', name, area, addr);
     assert.equal(m.confident, true, `${name}: ${JSON.stringify(m)}`);
   }
 });

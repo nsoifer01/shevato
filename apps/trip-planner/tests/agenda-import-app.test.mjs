@@ -1,7 +1,7 @@
 // The pasted-agenda import through the REAL app.js (app-harness): one press of
-// "Add the AI's reply" on the copy/paste tier, against the sanitized 60-item
-// Japan + Thailand export, read back from storage. The expected numbers are
-// counted from the fixtures by hand (10 Kyoto items on Jan 14, 9 on Jan 15),
+// "Add the AI's reply" on the copy/paste tier, against the synthetic 60-item
+// Japan + Thailand trip, read back from storage. The expected numbers are
+// counted from the fixtures by hand (10 Kyoto items on Oct 21, 9 on Oct 22),
 // and "protected items unchanged" is a byte comparison of the stored items
 // before and after, never the planner's own report.
 import { test } from 'node:test';
@@ -15,7 +15,7 @@ const TL = createRequire(import.meta.url)('../js/trip-logic.js');
 
 const fixture = (name) => readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), 'utf8');
 const EXPORT = JSON.parse(fixture('japan-thailand-2027.json'));
-const KYOTO = fixture('acceptance/kyoto-2027-01-14-15-reply.txt');
+const KYOTO = fixture('acceptance/kyoto-2027-10-21-22-reply.txt');
 const KYOTO_COUNT = 19;
 
 function seeded(extraItems = []) {
@@ -44,12 +44,12 @@ async function setMode(app, value) {
   await Promise.all(app.$('#assistTierBody').dispatch('change', { target: radio }));
 }
 
-test('one press adds the whole Kyoto Jan 14-15 agenda and leaves all 60 existing items byte-identical', async () => {
+test('one press adds the whole Kyoto Oct 21-22 agenda and leaves all 60 existing items byte-identical', async () => {
   const storage = seeded();
   const app = bootApp({ storage });
   const before = stored(storage).items;
   // opened from a DIFFERENT day's card: the JSON dates still decide placement
-  await app.dayAct('ask-day', '2027-01-02');
+  await app.dayAct('ask-day', '2027-10-09');
   await pasteAndAdd(app, KYOTO);
 
   const after = stored(storage).items;
@@ -57,9 +57,9 @@ test('one press adds the whole Kyoto Jan 14-15 agenda and leaves all 60 existing
   const was = byId(before);
   for (const [id, json] of was) assert.equal(JSON.stringify(after.find((it) => it.id === id)), json, `item ${id} unchanged`);
   const added = after.filter((it) => !was.has(it.id));
-  assert.equal(added.filter((it) => it.startDate === '2027-01-14').length, 10);
-  assert.equal(added.filter((it) => it.startDate === '2027-01-15').length, 9);
-  assert.equal(added.filter((it) => it.startDate === '2027-01-02').length, 0);
+  assert.equal(added.filter((it) => it.startDate === '2027-10-21').length, 10);
+  assert.equal(added.filter((it) => it.startDate === '2027-10-22').length, 9);
+  assert.equal(added.filter((it) => it.startDate === '2027-10-09').length, 0);
   // the trip's own settings are untouched
   const t = stored(storage);
   assert.equal(t.name, EXPORT.trip.name);
@@ -120,7 +120,7 @@ test('invalid JSON and a partly invalid agenda change nothing at all', async () 
   const before = storage.get(LS_KEY);
   await pasteAndAdd(app, '```json\n{"tripActions":[{"op":"add","item":{"type":"activity",}}]}\n```');
   assert.equal(storage.get(LS_KEY), before);
-  const broken = KYOTO.replace(/("title": "Kinkaku-ji",\s*"location": "Kyoto",\s*"startDate": )"2027-01-15"/, '$1"2027-15-01"');
+  const broken = KYOTO.replace(/("title": "Kinkaku-ji",\s*"location": "Kyoto",\s*"startDate": )"2027-10-22"/, '$1"2027-15-01"');
   assert.notEqual(broken, KYOTO);
   await pasteAndAdd(app, broken);
   assert.equal(storage.get(LS_KEY), before, 'not one of the 18 valid items was added');
@@ -131,10 +131,10 @@ test('invalid JSON and a partly invalid agenda change nothing at all', async () 
 
 test('Replace unbooked agenda removes only the unbooked plans on the covered dates', async () => {
   const plans = [
-    { id: 'old-1', type: 'activity', title: 'Old idea', location: 'Kyoto', startDate: '2027-01-14', startTime: '10:00', status: 'to-book' },
-    { id: 'old-2', type: 'note', title: 'Maybe', startDate: '2027-01-15', status: 'decide' },
-    { id: 'ticket', type: 'activity', title: 'Booked show', startDate: '2027-01-14', startTime: '20:00', status: 'booked', confirmation: 'X1' },
-    { id: 'elsewhere', type: 'activity', title: 'Other day', startDate: '2027-01-13', status: 'to-book' },
+    { id: 'old-1', type: 'activity', title: 'Old idea', location: 'Kyoto', startDate: '2027-10-21', startTime: '10:00', status: 'to-book' },
+    { id: 'old-2', type: 'note', title: 'Maybe', startDate: '2027-10-22', status: 'decide' },
+    { id: 'ticket', type: 'activity', title: 'Booked show', startDate: '2027-10-21', startTime: '20:00', status: 'booked', confirmation: 'X1' },
+    { id: 'elsewhere', type: 'activity', title: 'Other day', startDate: '2027-10-20', status: 'to-book' },
   ];
   const storage = seeded(plans);
   const app = bootApp({ storage });
@@ -163,7 +163,7 @@ test('a JSON export of the trip after the import carries every imported field', 
   const kinkaku = t.items.find((it) => it.title === 'Kinkaku-ji');
   assert.deepEqual(
     { location: kinkaku.location, startDate: kinkaku.startDate, startTime: kinkaku.startTime, endTime: kinkaku.endTime, mapsQuery: kinkaku.mapsQuery, estCost: kinkaku.estCost, estCostCurrency: kinkaku.estCostCurrency },
-    { location: 'Kyoto', startDate: '2027-01-15', startTime: '14:15', endTime: '15:15', mapsQuery: 'Kinkaku-ji Kyoto', estCost: 500, estCostCurrency: 'JPY' },
+    { location: 'Kyoto', startDate: '2027-10-22', startTime: '14:15', endTime: '15:15', mapsQuery: 'Kinkaku-ji Kyoto', estCost: 500, estCostCurrency: 'JPY' },
   );
 });
 
@@ -186,8 +186,8 @@ async function tick(app, id, checked = true) {
   await Promise.all(app.$('#assistTierBody').dispatch('change', { target: box }));
 }
 const MIXED = JSON.stringify([
-  { type: 'activity', title: 'Philosopher\'s Path', location: 'Kyoto', startDate: '2027-01-14', startTime: '10:00' },
-  { type: 'stay', title: 'Second Kyoto hotel', location: 'Kyoto', startDate: '2027-01-14', endDate: '2027-01-15' },
+  { type: 'activity', title: 'Philosopher\'s Path', location: 'Kyoto', startDate: '2027-10-21', startTime: '10:00' },
+  { type: 'stay', title: 'Second Kyoto hotel', location: 'Kyoto', startDate: '2027-10-21', endDate: '2027-10-22' },
   { type: 'activity', title: 'Far later', startDate: '2027-03-01' },
 ]);
 
@@ -245,7 +245,7 @@ test('an AI agenda claiming a booking lands as To book with its price as an esti
 
   const data = structuredClone(EXPORT);
   const hotel = data.trip.items.find(i => i.confirmation);
-  data.trip.items = [{ ...hotel, title: 'Restored booking', startDate: '2027-02-01', endDate: '2027-02-02' }];
+  data.trip.items = [{ ...hotel, title: 'Restored booking', startDate: '2027-11-08', endDate: '2027-11-09' }];
   const text = JSON.stringify(data);
   const storage2 = makeStorage({ [LS_KEY]: { version: 1, activeTripId: 'e', trips: [{ id: 'e', name: 'Empty', currency: 'USD', items: [] }] }, 'trip-planner:assist:tier': 'copy' });
   const app2 = bootApp({ storage: storage2 });
@@ -261,7 +261,7 @@ test('an AI agenda claiming a booking lands as To book with its price as an esti
 test('the summary lists the warnings the import would add and says plainly what was not checked', async () => {
   const storage = seeded();
   const app = bootApp({ storage });
-  const text = JSON.stringify([{ type: 'activity', title: 'Lunch near Kansai airport', location: 'Osaka', startDate: '2027-01-16', startTime: '12:00', endTime: '13:00' }]);
+  const text = JSON.stringify([{ type: 'activity', title: 'Lunch near Kansai airport', location: 'Osaka', startDate: '2027-10-23', startTime: '12:00', endTime: '13:00' }]);
   app.$('#assistPasteBox').value = text;
   await tick(app, 'agendaTrusted', false);
   const html = String(app.$('#assistPasteSummary').innerHTML);
@@ -275,7 +275,7 @@ test('details far past the old 500 limit survive the import, a reload and the st
   assert.ok(long.length > 3000 && long.length < 5000);
   const storage = seeded();
   const app = bootApp({ storage });
-  await pasteAndAdd(app, JSON.stringify([{ type: 'activity', title: 'Long notes', location: 'Kyoto', startDate: '2027-01-14', details: long }]));
+  await pasteAndAdd(app, JSON.stringify([{ type: 'activity', title: 'Long notes', location: 'Kyoto', startDate: '2027-10-21', details: long }]));
   // stored split for older copies (first 500 on the item, the rest on the trip)
   const raw = stored(storage).items.find(i => i.title === 'Long notes');
   assert.equal(raw.details, long.slice(0, 500));
@@ -289,7 +289,7 @@ test('details far past the old 500 limit survive the import, a reload and the st
 test('with locations this device already knows, the summary flags an unreachable hop and a stop far from that night\'s stay; nothing is looked up', async () => {
   const storage = makeStorage({
     [LS_KEY]: { version: 1, activeTripId: 'T', trips: [{ id: 'T', name: 'Kyoto', currency: 'USD', items: [
-      { id: 'stay', type: 'stay', title: 'Cross Hotel Kyoto', location: 'Kyoto', startDate: '2027-01-10', endDate: '2027-01-16', status: 'booked' },
+      { id: 'stay', type: 'stay', title: 'Tsuki Hotel Kyoto', location: 'Kyoto', startDate: '2027-10-17', endDate: '2027-10-23', status: 'booked' },
     ] }] },
     'trip-planner:assist:tier': 'copy',
     'trip-planner:geo:v3': { kyoto: { lat: 35.0116, lon: 135.7681, conf: 'confident' }, tokyo: { lat: 35.6762, lon: 139.6503, conf: 'confident' } },
@@ -300,13 +300,13 @@ test('with locations this device already knows, the summary flags an unreachable
   await new Promise(r => setTimeout(r, 50));
   const fetches = app.fetches.length;
   app.$('#assistPasteBox').value = JSON.stringify([
-    { type: 'activity', title: 'Kiyomizu-dera', location: 'Kyoto', startDate: '2027-01-14', startTime: '10:00' },
-    { type: 'activity', title: 'Shibuya Sky', location: 'Tokyo', startDate: '2027-01-14', startTime: '10:30' },
+    { type: 'activity', title: 'Kiyomizu-dera', location: 'Kyoto', startDate: '2027-10-21', startTime: '10:00' },
+    { type: 'activity', title: 'Shibuya Sky', location: 'Tokyo', startDate: '2027-10-21', startTime: '10:30' },
   ]);
   await tick(app, 'agendaTrusted', false);
   const html = String(app.$('#assistPasteSummary').innerHTML);
   assert.match(html, /&quot;Shibuya Sky&quot; is about .* away but is scheduled 30 min after &quot;Kiyomizu-dera&quot;/);
-  assert.match(html, /&quot;Shibuya Sky&quot; on Jan 14, 2027 is about 3\d\d km from that night&#39;s stay, &quot;Cross Hotel Kyoto&quot;/);
+  assert.match(html, /&quot;Shibuya Sky&quot; on Oct 21, 2027 is about 3\d\d km from that night&#39;s stay, &quot;Tsuki Hotel Kyoto&quot;/);
   // Kiyomizu-dera and the hotel are both located only by the Kyoto centroid,
   // which cannot measure a distance inside Kyoto (warnablePair): said, not judged
   assert.match(html, /travel time and distance for 1 item\b/);
@@ -340,7 +340,7 @@ test('an approval given before another device changed the trip does not carry ov
   app.$('#assistPasteBox').value = MIXED;
   await tick(app, 'agendaApprove');
   const remote = storage.json(LS_KEY);
-  remote.trips[0].items.push({ id: 'remote-1', type: 'note', title: 'Added on the phone', startDate: '2027-01-12', status: 'to-book', createdAt: '2026-11-29T00:00:00.000Z' });
+  remote.trips[0].items.push({ id: 'remote-1', type: 'note', title: 'Added on the phone', startDate: '2027-10-19', status: 'to-book', createdAt: '2026-11-29T00:00:00.000Z' });
   app.deliverRemote(LS_KEY, remote);
   const after = storage.get(LS_KEY);
   await pasteAndAdd(app, MIXED);
@@ -355,7 +355,7 @@ test('an item another device added meanwhile is recognised at the press: the imp
   const app = bootApp({ storage });
   app.$('#assistPasteBox').value = KYOTO;
   const remote = storage.json(LS_KEY);
-  remote.trips[0].items.push({ id: 'remote-k', type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-01-15', startTime: '14:15', status: 'to-book', createdAt: '2026-11-29T00:00:00.000Z' });
+  remote.trips[0].items.push({ id: 'remote-k', type: 'activity', title: 'Kinkaku-ji', location: 'Kyoto', startDate: '2027-10-22', startTime: '14:15', status: 'to-book', createdAt: '2026-11-29T00:00:00.000Z' });
   app.deliverRemote(LS_KEY, remote);
   await pasteAndAdd(app, KYOTO);
   const items = stored(storage).items;
@@ -373,12 +373,12 @@ test('an item another device added meanwhile is recognised at the press: the imp
 test('an update-only reply pasted after a guided plan request renders its cards without an error', async () => {
   const storage = seeded();
   const app = bootApp({ storage });
-  await app.dayAct('ask-day', '2027-01-14');
+  await app.dayAct('ask-day', '2027-10-21');
   await Promise.all(app.$('#assistPlanner').dispatch('click', { target: target({ matches: ['[data-plan-send]'] }) }));
   assert.ok(app.clipboard.some((t) => t.includes('IMPORT FORMAT')), 'the guided request was copied first');
   const reply = 'Here are the edits, three options considered.\n```json\n' + JSON.stringify({ tripActions: [
     { op: 'update', match: { id: 'a25f226b-fecc-421a-b008-4bdce4eb8e0c' }, set: { details: 'Bag over 160 cm: book an oversized-baggage seat' } },
-    { op: 'update', match: { title: 'Cross Hotel Kyoto' }, set: { details: 'Pay at hotel' } },
+    { op: 'update', match: { title: 'Tsuki Hotel Kyoto' }, set: { details: 'Pay at hotel' } },
   ] }) + '\n```';
   const before = JSON.stringify(stored(storage).items);
   await pasteAndAdd(app, reply);

@@ -48,7 +48,7 @@ test('a proposal and the item it becomes resolve to the SAME key', () => {
   // saying "No rating match" while the other shows a rating.
   const fields = {
     type: 'activity', title: "Royce' Chocolate (Tokyo Station)", location: 'Tokyo',
-    mapsQuery: "Royce' Chocolate Tokyo Station Marunouchi Tokyo", startDate: '2026-12-31',
+    mapsQuery: "Royce' Chocolate Tokyo Station Marunouchi Tokyo", startDate: '2027-10-07',
   };
   const card = L.placeLookupFor(fields, ctx({ city: 'Tokyo' }));
   const item = L.placeLookupFor({ ...fields, id: 'i1', status: 'to-book' }, ctx({ city: 'Tokyo' }));
@@ -60,9 +60,9 @@ test('the identity survives the meal split the accept path performs', () => {
   // The card holds "Dinner: Narisawa"; the saved item holds meal:'dinner' with
   // title:'Narisawa'. Both must key identically, because they are one place.
   const card = L.placeLookupFor(
-    { type: 'activity', title: 'Dinner: Narisawa', location: 'Tokyo', startDate: '2026-12-31' }, ctx());
+    { type: 'activity', title: 'Dinner: Narisawa', location: 'Tokyo', startDate: '2027-10-07' }, ctx());
   const saved = L.placeLookupFor(
-    { type: 'activity', title: 'Narisawa', meal: 'dinner', location: 'Tokyo', startDate: '2026-12-31' }, ctx());
+    { type: 'activity', title: 'Narisawa', meal: 'dinner', location: 'Tokyo', startDate: '2027-10-07' }, ctx());
   assert.equal(card.key, saved.key);
 });
 
@@ -131,7 +131,7 @@ test("the recommendation's OWN city outranks the day's", () => {
 
 test("the day's city answers when the recommendation names none", () => {
   const lookup = L.placeLookupFor(
-    { type: 'activity', title: 'Nishiki Market', location: '', startDate: '2026-12-31' }, ctx({ city: 'Kyoto' }));
+    { type: 'activity', title: 'Nishiki Market', location: '', startDate: '2027-10-07' }, ctx({ city: 'Kyoto' }));
   assert.equal(lookup.area.city, 'Kyoto');
 });
 
@@ -317,7 +317,7 @@ test('the Maps URL is built from the ID rather than stored', () => {
 
 test('an unsupported category prefix never reaches a title', () => {
   const add = (title, extra = {}) => L.validateTripAction(
-    { op: 'add', item: { type: 'activity', title, location: 'Tokyo', startDate: '2026-12-31', ...extra } },
+    { op: 'add', item: { type: 'activity', title, location: 'Tokyo', startDate: '2027-10-07', ...extra } },
     { items: [] });
   for (const [written, shown] of [
     ["Shopping: Royce' Chocolate (Tokyo Station)", "Royce' Chocolate (Tokyo Station)"],
@@ -340,7 +340,7 @@ test('a title that merely CONTAINS a colon is left exactly as written', () => {
   // and eating half of one would be a worse bug than the one being fixed.
   for (const title of ['teamLab: Borderless', 'Tokyo: A Walking Day', 'Blue Note: Late Set', 'Bar 8: Hidden Door']) {
     const r = L.validateTripAction(
-      { op: 'add', item: { type: 'activity', title, location: 'Tokyo', startDate: '2026-12-31' } }, { items: [] });
+      { op: 'add', item: { type: 'activity', title, location: 'Tokyo', startDate: '2027-10-07' } }, { items: [] });
     assert.equal(r.proposal.fields.title, title, title);
   }
 });
@@ -357,7 +357,7 @@ test('a food-ish prefix the app HAS a category for becomes that category', () =>
     ['Dinner: Narisawa', 'dinner', 'Narisawa'],
   ]) {
     const r = L.validateTripAction(
-      { op: 'add', item: { type: 'activity', title, location: 'Tokyo', startDate: '2026-12-31' } }, { items: [] });
+      { op: 'add', item: { type: 'activity', title, location: 'Tokyo', startDate: '2027-10-07' } }, { items: [] });
     assert.equal(r.proposal.fields.meal, meal, title);
     assert.equal(r.proposal.fields.title, clean, title);
     assert.equal(L.isMealKind(meal), true, `${meal} must be a real app category`);
@@ -366,19 +366,19 @@ test('a food-ish prefix the app HAS a category for becomes that category', () =>
 
 test('a model-supplied category is accepted only if the app actually has it', () => {
   const bad = L.validateTripAction(
-    { op: 'add', item: { type: 'activity', title: 'X', meal: 'shopping', location: 'Tokyo', startDate: '2026-12-31' } }, { items: [] });
+    { op: 'add', item: { type: 'activity', title: 'X', meal: 'shopping', location: 'Tokyo', startDate: '2027-10-07' } }, { items: [] });
   assert.equal(bad.proposal.fields.meal, undefined);
   const proto = L.validateTripAction(
-    { op: 'add', item: { type: 'activity', title: 'X', meal: '__proto__', location: 'Tokyo', startDate: '2026-12-31' } }, { items: [] });
+    { op: 'add', item: { type: 'activity', title: 'X', meal: '__proto__', location: 'Tokyo', startDate: '2027-10-07' } }, { items: [] });
   assert.equal(proto.proposal.fields.meal, undefined, 'the vocabulary is data, and __proto__ is not in it');
   const good = L.validateTripAction(
-    { op: 'add', item: { type: 'activity', title: 'X', meal: 'snack', location: 'Tokyo', startDate: '2026-12-31' } }, { items: [] });
+    { op: 'add', item: { type: 'activity', title: 'X', meal: 'snack', location: 'Tokyo', startDate: '2027-10-07' } }, { items: [] });
   assert.equal(good.proposal.fields.meal, 'snack');
 });
 
 test('a title that is nothing BUT an invented prefix still keeps a name', () => {
   const r = L.validateTripAction(
-    { op: 'add', item: { type: 'activity', title: 'Shopping:', location: 'Tokyo', startDate: '2026-12-31' } }, { items: [] });
+    { op: 'add', item: { type: 'activity', title: 'Shopping:', location: 'Tokyo', startDate: '2027-10-07' } }, { items: [] });
   assert.equal(r.ok, true);
   assert.equal(r.proposal.fields.title, 'Shopping:', 'blanking it would leave a nameless card');
 });
@@ -455,7 +455,7 @@ test('the resolved place travels in a SHARE link', () => {
   const trip = {
     name: 'T', currency: 'USD',
     items: [{
-      id: 'a', type: 'activity', title: 'Narisawa', location: 'Tokyo', startDate: '2026-12-31',
+      id: 'a', type: 'activity', title: 'Narisawa', location: 'Tokyo', startDate: '2027-10-07',
       mapsQuery: 'Narisawa Tokyo',
       place: { id: 'ChIJnarisawa', lat: 35.66, lon: 139.72, at: Date.now(), city: 'Tokyo' },
     }],
@@ -477,7 +477,7 @@ test('the resolved place is held BACK from the assistant', () => {
   const trip = {
     name: 'T', currency: 'USD',
     items: [{
-      id: 'a', type: 'activity', title: 'Narisawa', location: 'Tokyo', startDate: '2026-12-31',
+      id: 'a', type: 'activity', title: 'Narisawa', location: 'Tokyo', startDate: '2027-10-07',
       mapsQuery: 'Narisawa Tokyo', confirmation: 'ABC123',
       place: { id: 'ChIJnarisawa', lat: 35.66, lon: 139.72, at: Date.now(), city: 'Tokyo' },
     }],
@@ -491,9 +491,9 @@ test('the resolved place is held BACK from the assistant', () => {
 
 test('a malformed place record cannot travel in a share link', () => {
   const trip = { name: 'T', currency: 'USD', items: [
-    { id: 'a', type: 'activity', title: 'X', startDate: '2026-12-31', place: { lat: 1, lon: 2 } },
-    { id: 'b', type: 'activity', title: 'Y', startDate: '2026-12-31', place: 'nonsense' },
-    { id: 'c', type: 'activity', title: 'Z', startDate: '2026-12-31', place: { id: 'ok', at: 1, lat: 999, lon: 0 } },
+    { id: 'a', type: 'activity', title: 'X', startDate: '2027-10-07', place: { lat: 1, lon: 2 } },
+    { id: 'b', type: 'activity', title: 'Y', startDate: '2027-10-07', place: 'nonsense' },
+    { id: 'c', type: 'activity', title: 'Z', startDate: '2027-10-07', place: { id: 'ok', at: 1, lat: 999, lon: 0 } },
   ] };
   const shared = L.slimTripForShare(trip);
   assert.equal(shared.items[0].place, undefined, 'no ID is no place');

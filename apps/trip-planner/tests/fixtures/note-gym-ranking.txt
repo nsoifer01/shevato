@@ -1,5 +1,5 @@
-THE STRINGS BY INTERCONTINENTAL (Shinagawa East One Tower, Konan side of Shinagawa Stn): TOP 3 GYMS
-Gym days here: Sat Jan 9, Sun Jan 10
+THE HARBOUR BY BAYCREST (Shinagawa Konan Bay Tower, Konan side of Shinagawa Stn): TOP 3 GYMS
+Gym days here: Sat Oct 16, Sun Oct 17
 
 #1 GOLD'S GYM HAMAMATSUCHO TOKYO (Shiodome Shibarikyu Bldg 2F, 1-2-3 Kaigan, Minato)
 - Distance: 4.4 km (59 min walk), or JR Shinagawa > Hamamatsucho 3 stops + 2 min walk
@@ -7,7 +7,7 @@ Gym days here: Sat Jan 9, Sun Jan 10
 - Quality: the most equipment I could confirm near this hotel: about 100 weight
   machines, dumbbells 1-90 kg, 2 power racks + 2 half racks, plate-loaded hip thrust,
   shoulder press, front pulldown and low row. Leg and cable machines are not named
-- Cost: $0 on the 10-Day Travelers Passport (bought Jan 3). Single visit $25
+- Cost: $0 on the 10-Day Travelers Passport (bought Oct 10). Single visit $25
 - Hours: Mon-Sat 7:00-23:30, Sun 7:00-20:00, holidays 7:00-22:30, closed 3rd Monday
 - Sauna: YES, dry sauna
 - Why #1: the only gym here with confirmed racks, heavy dumbbells and plate-loaded
@@ -44,11 +44,11 @@ NOT IN THE TOP 3
   $16 visitor, opens 8:30 (Sun until 18:00), sauna, bath, pool and a power rack, but no
   leg machines listed, closed Fridays, and the info is only from a third-party site
   (FitMap) that may be stale. Further than #2 for less confirmed equipment
-- The Strings' own gym: no rack and no leg machines
+- The Harbour' own gym: no rack and no leg machines
 - No other Gold's near Shinagawa: none in Takanawa, Tamachi, Mita, Gotanda or Osaki
   (Gold's branch list)
 
 Directions:
-- #1 Hamamatsucho: https://www.google.com/maps/dir/?api=1&origin=The+Strings+by+InterContinental+Tokyo%2C+Shinagawa+East+One+Tower%2C+Minato%2C+Tokyo&destination=Gold%27s+Gym+Hamamatsucho+Tokyo%2C+1-2-3+Kaigan%2C+Minato%2C+Tokyo&travelmode=transit
-- #2 South Tokyo: https://www.google.com/maps/dir/?api=1&origin=The+Strings+by+InterContinental+Tokyo%2C+Shinagawa+East+One+Tower%2C+Minato%2C+Tokyo&destination=Gold%27s+Gym+South+Tokyo%2C+5-2-1+Higashioi%2C+Shinagawa%2C+Tokyo&travelmode=transit
-- #3 JEXER Takanawa: https://www.google.com/maps/dir/?api=1&origin=The+Strings+by+InterContinental+Tokyo%2C+Shinagawa+East+One+Tower%2C+Minato%2C+Tokyo&destination=THE+JEXER+TAKANAWA%2C+THE+LINKPILLAR+2%2C+2-22-1+Takanawa%2C+Minato%2C+Tokyo&travelmode=transit
+- #1 Hamamatsucho: https://www.google.com/maps/dir/?api=1&origin=The+Strings+by+Baycrest+Tokyo%2C+Shinagawa+East+One+Tower%2C+Minato%2C+Tokyo&destination=Gold%27s+Gym+Hamamatsucho+Tokyo%2C+1-2-3+Kaigan%2C+Minato%2C+Tokyo&travelmode=transit
+- #2 South Tokyo: https://www.google.com/maps/dir/?api=1&origin=The+Strings+by+Baycrest+Tokyo%2C+Shinagawa+East+One+Tower%2C+Minato%2C+Tokyo&destination=Gold%27s+Gym+South+Tokyo%2C+5-2-1+Higashioi%2C+Shinagawa%2C+Tokyo&travelmode=transit
+- #3 JEXER Takanawa: https://www.google.com/maps/dir/?api=1&origin=The+Strings+by+Baycrest+Tokyo%2C+Shinagawa+East+One+Tower%2C+Minato%2C+Tokyo&destination=THE+JEXER+TAKANAWA%2C+THE+LINKPILLAR+2%2C+2-22-1+Takanawa%2C+Minato%2C+Tokyo&travelmode=transit
