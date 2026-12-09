@@ -636,9 +636,12 @@ export async function run({ base, cdpPort }) {
     await t('tp-views S: the route lists the stops in schedule order',
       JSON.stringify(stopsList) === JSON.stringify([S_HOTEL, 'Breakfast Cafe Shibuya', 'Meiji Jingu', 'Lunch Udon Shibuya', 'Dinner Odaiba', 'Return to hotel']),
       JSON.stringify(stopsList), s);
-    const pins = await waitForExpr(s, `document.querySelectorAll('#dayRouteCanvas .stop-pin').length === 6`, { timeout: 8000 });
-    await t('tp-views S: the day map draws one numbered pin per stop',
-      pins, await evaluate(s, `document.querySelectorAll('#dayRouteCanvas .stop-pin').length`), s);
+    // One marker per PLACE (2026-12-08): "Return to hotel" lands on the hotel,
+    // so stops 1 and 6 share one marker labelled "1·6".
+    await waitForExpr(s, `document.querySelectorAll('#dayRouteCanvas .stop-pin').length === 5`, { timeout: 8000 }).catch(() => false);
+    const pinLabels = await evaluate(s, `[...document.querySelectorAll('#dayRouteCanvas .stop-pin')].map(e => e.textContent.trim()).sort()`);
+    await t('tp-views S: the day map draws one numbered marker per place, the hotel carrying 1 and 6',
+      JSON.stringify(pinLabels) === JSON.stringify(['1·6', '2', '3', '4', '5']), JSON.stringify(pinLabels), s);
     await escape(s);
   });
 
