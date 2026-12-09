@@ -4,6 +4,91 @@ Living document. State the best current understanding; rewrite rather than
 append. Read together with `README.md` (what the app is) - this file is the
 why, the traps, and the invariants.
 
+## Hotels are beds; a day's route is the order of its stops (2026-12-09)
+
+Owner audit against the real 178-item Japan and Thailand trip (Dec 29 to
+Feb 6). Everything below was measured on a disposable copy of that export,
+with every external host blocked, and is pinned with synthetic fixtures
+(`tests/route-hotel-legs.test.mjs`, `e2e/route-stops.mjs` block H).
+
+**Jan 8 (bags dropped at the new hotel at 09:00).** The untimed check-in
+sorted at the assumed 15:00 and became a mid-day stop: legs of +3.6 and
+6.6 mi to and from it, a Google Maps waypoint in the middle of the day. The
+09:00 leg "Ebisuholic to InterContinental Tokyo Shinagawa" (no Location, no
+Maps query) did not land anywhere, so the 10:00 aquarium was measured from the
+OLD hotel (1.8 mi instead of 0.3). Jan 10 was the same shape the other way:
+the 15:00 check-in sorted before the 16:40 train, so the strip read
+"🚕 228 mi" and Google Maps was handed a Tokyo to Kyoto DRIVING route.
+
+**The hotel model, and why no new field.** A check-in has no time, and asking
+for one would put a field on every stay for a question most days do not
+raise. What a traveller actually writes is the leg: "X to <hotel>". So:
+- tonight's check-in, on a day with no flight, is reached at the END of the
+  day (`dayCardChain` defers it into the way back), unless the row before it
+  is a destination-less leg (the transfer lands at the hotel);
+- a ground leg's title halves are matched to stays (`legTitleStay`): the half
+  must contain the stay title's first distinctive word (generic words such as
+  "hotel" and "the" skipped) and every word of the half must be in the title,
+  the stay must be live and cover the leg's date, and exactly one may match.
+  A half that IS some item's Location is a city, not a hotel: "Kyoto to
+  Kansai Airport" leaves the city, not "Kyoto Inn". An explicit Maps query
+  that names no stay still wins over the title;
+- a check-in a strict leg already lands at is not a second stop;
+- a ground leg ending "(HKT)" or "(KIX T1)" lands at that airport
+  (`legArrivalIata`, bundled table, no network).
+Flight days keep the 2026-12-08 placement rule below.
+
+**Google Maps day route and Directions follow `seq`.** `dayRoute` now also
+returns `seq`: every stop in order with its query, place ID, whether it was
+located, whether its point is only a city centre, and `rseg`, the Google Maps
+route it belongs to (a new one after a flight, at a transfer, and when the way
+back crosses one). Before, the links were built from measured LEGS, so a stop
+with no position, or one on a city-centre stand-in, silently vanished: on the
+warm cache Jan 9's link carried 3 of 8 stops with no "not located" note.
+Directions used the previous LEG's origin, which for a stop after an
+unlocated one was two stops back, and with no leg at all fell back to the
+phone's position under the same "Directions" label. Now each Directions link
+starts at the previous `seq` entry (by place ID or by name), and only a
+first-of-day stop with nothing before it says `From my location`.
+
+**The strip's words.** 🚕 claimed a taxi nobody booked. The split is by
+length (`WALKABLE_KM`), so the long figure is `🚆/🚕`, and the strip says the
+figures are straight-line, whether the way back or tonight's new stay is
+included, and when a leg touches a city-centre stand-in. Stand-ins are named
+as not located beside the totals, because a centroid is not a position.
+
+**Day-level "Check ratings for this day".** The tooltip told the traveller
+that "Check rating" makes a route complete (it persists the place's position
+for 29 days), but the only bulk action covered the whole view. The `⋯` menu
+now runs the same confirmed bulk load on one card: same queue, same quota
+note, no automatic lookups, and one toast when the batch settles (loaded, no
+rating, quota, failed).
+
+**Found on the way, fixed.**
+- `normalizePlaceRecord` dropped `verified` on every read, although
+  `placeRecordFrom` writes it and the comment says it rides along. Nothing
+  reads it on items today; it is kept now.
+- The import's overlap check called a stop during a GROUND transfer a clash.
+  A viewpoint on the drive is often the plan (Jan 22), so for `transport` it
+  now asks ("fine if it is a stop on the way"); in the air it stays a clash.
+  The issues panel itself raises no overlap warning for it.
+
+**Measured, not changed.**
+- Import of the real file: 178 items, a second import of the same file says
+  "That trip is already here". The JSON export of the imported copy differs
+  from the file only in ids and `createdAt` (import mints both, by design),
+  two `confirmation`/`bookBy` fields written as `""` where the file had none,
+  and the `verified` flag above.
+- Coordinates on `item.place` expire 29 days after the lookup (Google's
+  caching terms). On this trip the 19 place records were written between
+  2026-11-11 and 2026-12-09, so their positions lapse between 2026-12-10 (7
+  of them) and 2027-01-07 (the last 7): every one before the trip's middle
+  week. A route that relied on them then needs "Check rating" (or the new day
+  action) again, about one billed lookup per place per 29 days. That is the terms, not a bug,
+  but it means a route checked weeks ahead degrades mid-trip.
+- Dec 29's "🚕 7.1 mi" from the Shreveport centroid to SHV is the documented
+  centroid fallback for a first day with no bed (2026-12-08 section).
+
 ## What is a stop on a route: `isRouteStop` (2026-12-08)
 
 **Report.** The Jan 23 day footer read "Gym: Railay Bay Resort & Spa not
