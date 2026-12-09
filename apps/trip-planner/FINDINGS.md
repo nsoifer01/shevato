@@ -332,7 +332,12 @@ admin bypass. Measured behaviour:
   edited in another session too...") with **Download the saved copy**, and
   the app's "Updated from another device" toast. Nothing is silently lost, but
   the second device's edit is live nowhere until the traveller restores it
-  from the copy.
+  from the copy. Restoring is Import JSON of the downloaded copy: trips it
+  holds unchanged are skipped as already here, and the trip that differs lands
+  beside the live one as "<name> (imported copy)" (a trip whose id is still
+  here; until 2026-12-09 it kept the identical name, so the two could not be
+  told apart). Pinned by `tests/conflict-copy-recovery.test.mjs`. Merging the
+  two by hand is the traveller's job; no automatic per-item merge exists.
 - **A 50-item "Apply all" is one save, one server commit (`writeRev` + 1) and
   one delivery.** The other device shows all 50, toasts once, writes nothing
   back, and its Undo history is reset by the delivery handler (Sync model).

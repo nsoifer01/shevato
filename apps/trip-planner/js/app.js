@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 100;
+  const TP_BUILD = 101;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -6154,6 +6154,9 @@
           const nt = buildImportedTrip(t, tripDrops);
           const key = tripContentKey(nt);
           if (here.get(key) > 0) { here.set(key, here.get(key) - 1); already++; continue; }
+          // a different version of a trip that is still here (a sync conflict's
+          // saved copy, or an older export of it) lands beside it: say which is which
+          if (db.trips.some(x => x.id === t.id)) nt.name = `${nt.name.slice(0, 44)} (imported copy)`;
           drops.push(...tripDrops);
           built.push(nt);
         }

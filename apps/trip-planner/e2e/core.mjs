@@ -381,8 +381,11 @@ export async function run({ base, cdpPort }) {
     await menuAct(s, 'export-trip', 400);
     const back = await lastExport();
     const noIds = (txt) => txt.split('\n').filter(l => !/^\s*"id": /.test(l)).join('\n');
-    await t('tp-core J: an imported export exports back to the same file apart from fresh ids',
-      noIds(back) === noIds(first), `${back.length} vs ${first.length}`, s);
+    // the trip is still here, so the import is named as a copy of it (sync-conflict recovery)
+    const expected = noIds(first).replace(/("name": ")([^"]*)(")/, '$1$2 (imported copy)$3');
+    const diff = noIds(back).split('\n').filter((l, i) => l !== expected.split('\n')[i]);
+    await t('tp-core J: an imported export exports back to the same file apart from fresh ids and the copy\'s name',
+      noIds(back) === expected, `${back.length} vs ${first.length} ` + JSON.stringify(diff).slice(0, 400), s);
   });
 
   return R;

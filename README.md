@@ -335,7 +335,7 @@ exports (`trip-planner-*.json`) and any `.private/` folder, and
 acceptance fixture loses its "synthetic" marker.
 
 `scripts/hooks/private-data-guard.sh` is an optional pre-commit hook that
-refuses a commit whose staged additions match a denylist kept outside the
+refuses a commit whose staged additions or message match a denylist kept outside the
 repository (`~/.config/shevato/private-denylist.txt`, or the path in
 `SHEVATO_PRIVATE_DENYLIST`; one fixed string per line, case-insensitive). It
 does nothing when the denylist is absent. Hooks are shared by every worktree
@@ -344,6 +344,7 @@ it from the main checkout:
 
 ```bash
 ln -s "$PWD/scripts/hooks/private-data-guard.sh" "$(git rev-parse --git-path hooks)/pre-commit"
+ln -s "$PWD/scripts/hooks/private-data-guard.sh" "$(git rev-parse --git-path hooks)/commit-msg"
 ```
 
 ## Testing

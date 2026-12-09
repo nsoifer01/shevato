@@ -7,8 +7,10 @@
 # with "#" are ignored. Default path ~/.config/shevato/private-denylist.txt,
 # override with SHEVATO_PRIVATE_DENYLIST. No denylist, no check.
 #
-# Install (see the root README, "Private data"):
+# Install (see the root README, "Private data") as both pre-commit and
+# commit-msg:
 #   ln -s ../../scripts/hooks/private-data-guard.sh .git/hooks/pre-commit
+#   ln -s ../../scripts/hooks/private-data-guard.sh .git/hooks/commit-msg
 # or call it from an existing pre-commit hook. It prints file names and
 # counts, never the matched values. Bypass once with `git commit --no-verify`
 # (for example when a public dataset such as data/airports.json is rebuilt).
@@ -20,6 +22,14 @@ patterns=$(mktemp) || exit 1
 trap 'rm -f "$patterns"' EXIT
 grep -v -e '^#' -e '^[[:space:]]*$' "$list" > "$patterns"
 [ -s "$patterns" ] || exit 0
+
+# As a commit-msg hook git passes the message file: check the message instead.
+if [ -n "$1" ] && [ -f "$1" ]; then
+  n=$(grep -v '^#' "$1" | grep -c -i -F -f "$patterns")
+  [ "$n" -gt 0 ] || exit 0
+  echo "private-data-guard: the commit message has $n line(s) matching the private denylist; commit refused." >&2
+  exit 1
+fi
 
 report=$(git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r f; do
   case "$f" in
