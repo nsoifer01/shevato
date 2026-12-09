@@ -77,16 +77,12 @@ transfer LANDED (the arrival rule), so the trip from the old hotel to the pier
 or the airport did not exist either.
 
 **The rule.**
-- **Start.** A day a FLIGHT lands on opens at the airport, as before.
-  Every other day asks where the traveller slept: `dayEndStay(previous day)`.
-  A day with no bed the night before (the first day, a night train) opens at
-  its arrival. So a hotel-change day by train, car or ferry now starts at the
-  old hotel, and the transfer is a stop counted where it lands. A transfer
-  with no Location places nowhere, and the chain passes over it.
-  - Why flights are excluded: the first attempt applied the bed rule to them
-    too. On the owner's trip that turned Jan 16 into a single "🚕 2,636 mi"
-    leg with a Google Maps DRIVING route from Kyoto to Bangkok, because a
-    flight row has no point of its own. A day route is ground travel.
+- **Start.** Every day asks where the traveller slept:
+  `dayEndStay(previous day)`, flight days included. A day with no bed the
+  night before (the first day, a night flight or train) opens at its arrival.
+  So a hotel-change day by train, car or ferry starts at the old hotel, and
+  the transfer is a stop counted where it lands. A transfer with no Location
+  places nowhere, and the chain passes over it.
 - **End.** `dayEndStay(items, date)` is tonight's bed. These are the stays
   covering the night that are not cancelled and have a Location. When several
   check in today, the one the day card lists last wins (the same
@@ -114,6 +110,49 @@ or the airport did not exist either.
   The stay's own row and the anchor warning say that. The strip's tooltip
   names it ("Includes the way back to ..."). Nothing is written to the trip.
 
+**Flights split the route (owner, 2026-12-08).** The first attempt applied
+the bed rule to flight days too and turned Jan 16 into a single "🚕 2,636 mi"
+leg with a Google Maps DRIVING route from Kyoto to Bangkok: a flight row had
+no point, so the chain measured hotel to hotel straight across it. Excluding
+flight days (opening them at the arrival airport) hid the morning's ground
+trip instead, and the owner rejected that. The model now:
+- A flight stores no airports; its title is the only source ("Osaka (KIX) to
+  Bangkok (BKK)"). `flightEnds` splits it at the first and last " to " and
+  reads a three-letter code from each half. Only the bundled airports table
+  places a code (`airportPointByIata`): never a geocoder, never the city's
+  centroid. "(KIX T1)" is not a code, which is why the owner's Jan 16 transfer
+  row "Kyoto to Kansai Airport (KIX T1)" has no point and the hotel-to-KIX leg
+  sits on the flight row.
+- `dayRoute(anchor, stops)` returns the ground `legs` (each with its segment
+  `seg`) and the whole `path` (pins and flights in order).
+  `dayDistanceChain` is its `legs`, so every older caller is unchanged. A
+  flight stop measures a ground leg to its departure airport (`toAirport`),
+  then breaks: the next segment starts at the arrival airport, or nowhere
+  when that airport is unknown or the flight lands on a later date. Nothing
+  ever measures between two airports a flight connects.
+- A check-in sorts at an ASSUMED 15:00 (`ASSUMED_CHECKIN_TIME`), so before
+  any flight departing later than that (e2e block F: a 16:00 flight into
+  Bangkok lists the Bangkok check-in above it). `dayRoute` takes check-ins
+  after the day's last same-day flight, so a destination hotel is never a
+  ground leg from the departure side. On the card the check-in row still
+  sits where it sorts; its chip is the leg from the arrival airport.
+- `routeAnchor` is `dayAnchor` except for one case: with no bed last night, a
+  flight that both leaves and lands today is not the anchor (its row is on the
+  card). The assistant keeps `dayAnchor`.
+- Surfaces: the flight row's chip reads `~50 mi to KIX`; the strip sums ground
+  legs only and adds `✈ KIX → BKK`; one Google Maps link per ground segment
+  (each picks its own walking/driving mode); the Day route list shows an
+  unnumbered ✈ entry ("Flight, not ground travel", plus "lands <date>"); the
+  map draws ground lines per segment in dashed blue and the flight in dotted
+  amber (`FLIGHT_LINE_OPTS`). An airport the table cannot place is named "not
+  located" once the table has loaded (a code-less title as "the airports of
+  <title>").
+- A day with no hotel and no arrival opens at its morning city, as before. On
+  the owner's Dec 29 that is "Shreveport", so with Shreveport's centroid
+  cached the flight row reads "~7.1 mi to SHV" from the city centre. That is
+  the documented city-anchor fallback (see `unmeasurableLeg`), labelled with
+  the city, not a new guess.
+
 **Evidence.**
 - `tests/route-stops.test.mjs` covers `dayEndStay` and `dayAnchor` for:
   - a quiet day;
@@ -123,8 +162,16 @@ or the airport did not exist either.
   - a cancelled stay or train;
   - arrival days;
   - notes.
+  It covers `dayRoute` for a flight day with ground travel on both sides,
+  an unplaced departure or arrival airport, an overnight flight, connections
+  through one airport and through two, and a check-in that sorts before its
+  flight. Expected distances are haversines computed in the test.
 - `e2e/route-stops.mjs` block E checks each scenario on every surface, and
   that storage is unchanged. Blocks A and B carry the way back on D2 and D3.
+  Block F does the same for flight days (both sides of a flight, an overnight
+  flight, two connections across two airports, an unlisted code, a title with
+  no code, and the morning after an overnight flight). Against the previous
+  head it fails 37 checks, including a "🚕 2,639 mi" Kyoto to Bangkok leg.
 
 ## A `?v=` pin now has to move when its file does (2026-09-16)
 

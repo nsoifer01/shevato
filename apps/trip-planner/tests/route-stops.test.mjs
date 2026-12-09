@@ -168,14 +168,116 @@ test('dayEndStay: a reference note plays no part in where a day starts or ends',
   assert.equal(L.dayAnchor([A, B, note], '2027-03-05').item.id, 'B');
 });
 
-test('dayAnchor: a day a FLIGHT lands on still opens at the airport, even after a night in a hotel', () => {
+// ---------- flight days: a flight is a break between two ground segments ----------
+// Points are written here by hand; every expected distance is a haversine
+// computed in this file.
+const hav = (a, b) => {
+  const r = d => d * Math.PI / 180;
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lon - a.lon) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+};
+const pt = (label, lat, lon) => ({ label, lat, lon, key: 'k:' + label, query: label });
+const KYOTO_HOTEL = pt('Cross Hotel Kyoto', 35.0060, 135.7690);
+const TEMPLE = pt('Kiyomizu-dera', 34.9949, 135.7850);
+const KIX = pt('Osaka (KIX)', 34.4273, 135.2440);
+const BKK = pt('Bangkok (BKK)', 13.6811, 100.7470);
+const BKK_HOTEL = pt('Sotetsu Grand Fresa Bangkok', 13.7387, 100.5600);
+const fl = (id, dep, arr, extra = {}) => ({ id, flight: true, dep, arr, depLabel: dep ? dep.label : 'Somewhere', arrLabel: arr ? arr.label : 'Elsewhere', ...extra });
+const legPairs = r => r.legs.map(l => [l.from, l.to, l.seg]);
+const close = (a, b) => Math.abs(a - b) < 1e-6;
+
+test('dayAnchor / routeAnchor: a flight day starts at the hotel the traveller slept in', () => {
   const C = stay('C', 'Sotetsu Grand Fresa Bangkok', 'Bangkok', '2027-03-06', '2027-03-09');
   const fly = { id: 'f', type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: '2027-03-06', startTime: '11:00', endTime: '15:30', status: 'booked' };
-  const a = L.dayAnchor([A, B, C, fly], '2027-03-06');
-  assert.equal(a.source, 'arrival', 'not a Kyoto-to-Bangkok taxi leg');
-  assert.equal(a.iata, 'BKK');
+  assert.equal(L.dayAnchor([A, B, C, fly], '2027-03-06').item.id, 'B', 'woke up at Beta');
+  assert.equal(L.routeAnchor([A, B, C, fly], '2027-03-06').item.id, 'B');
   assert.equal(L.dayEndStay([A, B, C, fly], '2027-03-06').id, 'C');
-  // a ground transfer on a hotel-change day starts at the old hotel
+  // a ground transfer on a hotel-change day starts at the old hotel too
   const ferry = { id: 'x', type: 'transport', title: 'Railay Beach to Ko Phi Phi', startDate: '2027-03-04', startTime: '09:15', endTime: '11:30', status: 'to-book' };
   assert.equal(L.dayAnchor([A, B, ferry], '2027-03-04').item.id, 'A');
+});
+
+test('routeAnchor: with no bed last night, a flight that leaves AND lands today is not the route anchor', () => {
+  const fly = { id: 'f', type: 'flight', title: 'Tokyo (HND) to Bangkok (BKK)', startDate: '2027-03-06', startTime: '09:00', endTime: '13:30', status: 'booked' };
+  assert.equal(L.dayAnchor([fly], '2027-03-06').source, 'arrival', 'the assistant keeps its answer');
+  assert.equal(L.routeAnchor([fly], '2027-03-06'), null, 'the route reaches HND through the flight row instead');
+  // a night flight that landed this morning is still where the day opens
+  const night = { ...fly, startDate: '2027-03-05', startTime: '22:00', endDate: '2027-03-06', endTime: '06:00' };
+  assert.equal(L.routeAnchor([night], '2027-03-06').iata, 'BKK');
+});
+
+test('flightEnds reads the two airports from the title, and nothing from a title with no codes', () => {
+  assert.deepEqual(L.flightEnds({ title: 'Osaka (KIX) to Bangkok (BKK)' }),
+    { dep: { label: 'Osaka (KIX)', iata: 'KIX' }, arr: { label: 'Bangkok (BKK)', iata: 'BKK' } });
+  assert.deepEqual(L.flightEnds({ title: 'Flight to Lisbon' }),
+    { dep: { label: 'Flight', iata: '' }, arr: { label: 'Lisbon', iata: '' } });
+  assert.equal(L.flightEnds({ title: 'Red-eye' }), null);
+});
+
+test('dayRoute: hotel, temple, flight, hotel: ground to the airport, a break, ground from the airport', () => {
+  const r = L.dayRoute(KYOTO_HOTEL, [
+    { ...TEMPLE, id: 0 },
+    fl(1, KIX, BKK),
+    { ...BKK_HOTEL, id: 2, checkin: true },
+    { ...BKK_HOTEL, id: 'return', implied: true },
+  ]);
+  assert.deepEqual(legPairs(r), [
+    ['Cross Hotel Kyoto', 'Kiyomizu-dera', 0],
+    ['Kiyomizu-dera', 'Osaka (KIX)', 0],
+    ['Bangkok (BKK)', 'Sotetsu Grand Fresa Bangkok', 1],
+  ]);
+  assert.ok(close(r.legs[1].km, hav(TEMPLE, KIX)) && r.legs[1].toAirport === true);
+  assert.ok(close(r.legs[2].km, hav(BKK, BKK_HOTEL)));
+  assert.ok(!r.legs.some(l => (l.from === 'Osaka (KIX)' && l.to === 'Bangkok (BKK)')), 'never a ground leg between two airports a flight connects');
+  const kinds = r.path.map(e => e.kind === 'flight' ? 'FLIGHT' : e.point.label);
+  assert.deepEqual(kinds, ['Cross Hotel Kyoto', 'Kiyomizu-dera', 'Osaka (KIX)', 'FLIGHT', 'Bangkok (BKK)', 'Sotetsu Grand Fresa Bangkok', 'Sotetsu Grand Fresa Bangkok']);
+  // the way back adds nothing: the check-in already ended the day at that hotel
+  assert.equal(r.path[r.path.length - 1].leg, null);
+});
+
+test('dayRoute: an airport nobody can place ends or starts a segment, and nothing is invented', () => {
+  const noDep = L.dayRoute(KYOTO_HOTEL, [{ ...TEMPLE, id: 0 }, fl(1, null, BKK), { ...BKK_HOTEL, id: 2 }]);
+  assert.deepEqual(legPairs(noDep), [['Cross Hotel Kyoto', 'Kiyomizu-dera', 0], ['Bangkok (BKK)', 'Sotetsu Grand Fresa Bangkok', 1]]);
+  const noArr = L.dayRoute(KYOTO_HOTEL, [{ ...TEMPLE, id: 0 }, fl(1, KIX, null), { ...BKK_HOTEL, id: 2 }, { ...pt('Wat Pho', 13.7465, 100.4927), id: 3 }]);
+  assert.deepEqual(legPairs(noArr), [
+    ['Cross Hotel Kyoto', 'Kiyomizu-dera', 0], ['Kiyomizu-dera', 'Osaka (KIX)', 0],
+    ['Sotetsu Grand Fresa Bangkok', 'Wat Pho', 1],
+  ], 'the hotel after an unplaced arrival gets no leg into it');
+});
+
+test('dayRoute: an overnight flight ends the day at its departure airport, with no way back', () => {
+  const PHUKET_HOTEL = pt('Sugar Marina', 7.8200, 98.2990);
+  const HKT = pt('Phuket (HKT)', 8.1133, 98.3174);
+  const SHV = pt('Shreveport (SHV)', 32.4447, -93.8267);
+  const r = L.dayRoute(PHUKET_HOTEL, [fl(0, HKT, SHV, { lands: '2027-02-06' })]);
+  assert.deepEqual(legPairs(r), [['Sugar Marina', 'Phuket (HKT)', 0]]);
+  assert.ok(close(r.legs[0].km, hav(PHUKET_HOTEL, HKT)));
+  assert.equal(r.path.filter(e => e.kind === 'pin' && e.point.label === 'Shreveport (SHV)').length, 0, 'the arrival belongs to tomorrow');
+  assert.equal(r.path[r.path.length - 1].kind, 'flight');
+});
+
+test('dayRoute: connecting flights, through one airport or two', () => {
+  const DOH = pt('Doha (DOH)', 25.2731, 51.6081);
+  const LHR = pt('London (LHR)', 51.4700, -0.4543);
+  const LGW = pt('London (LGW)', 51.1537, -0.1821);
+  const LIS = pt('Lisbon (LIS)', 38.7742, -9.1342);
+  const same = L.dayRoute(BKK_HOTEL, [fl(0, BKK, DOH), fl(1, DOH, LHR)]);
+  assert.deepEqual(legPairs(same), [['Sotetsu Grand Fresa Bangkok', 'Bangkok (BKK)', 0]], 'a same-airport connection adds no ground leg');
+  const across = L.dayRoute(BKK_HOTEL, [fl(0, BKK, LHR), fl(1, LGW, LIS)]);
+  assert.deepEqual(legPairs(across), [['Sotetsu Grand Fresa Bangkok', 'Bangkok (BKK)', 0], ['London (LHR)', 'London (LGW)', 1]],
+    'Heathrow to Gatwick is real ground travel, counted in its own segment');
+  assert.ok(close(across.legs[1].km, hav(LHR, LGW)));
+});
+
+test('dayRoute: a check-in that sorts before the flight is taken after it', () => {
+  // 15:00 is an ASSUMED check-in time; a 16:00 flight into Bangkok must not
+  // make the Bangkok hotel a ground leg from Kyoto
+  const r = L.dayRoute(KYOTO_HOTEL, [{ ...BKK_HOTEL, id: 0, checkin: true }, fl(1, KIX, BKK), { ...BKK_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(legPairs(r), [['Cross Hotel Kyoto', 'Osaka (KIX)', 0], ['Bangkok (BKK)', 'Sotetsu Grand Fresa Bangkok', 1]]);
+});
+
+test('dayDistanceChain is still the ground legs alone, for every existing caller', () => {
+  const stops = [{ ...TEMPLE, id: 0 }, fl(1, KIX, BKK), { ...BKK_HOTEL, id: 2 }];
+  assert.deepEqual(L.dayDistanceChain(KYOTO_HOTEL, stops), L.dayRoute(KYOTO_HOTEL, stops).legs);
+  assert.deepEqual(L.dayDistanceChain(KYOTO_HOTEL, [{ ...TEMPLE, id: 0 }]).map(l => l.to), ['Kiyomizu-dera']);
 });

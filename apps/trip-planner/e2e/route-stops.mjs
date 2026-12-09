@@ -21,6 +21,11 @@
 // cards (a suggested note is not a stop either), and block D the one list that
 // is NOT a route and must keep counting a note's Location: visa destinations.
 //
+// Block E checks where a day starts and ends (the bed slept in, tonight's
+// bed), and block F flight days: a flight is a break between two ground
+// segments, never a leg, with its airports placed only from the bundled
+// airports table (data/airports.json, read here directly).
+//
 // The expected values are not read from the app: leg counts, labels and route
 // stops follow from the fixture by the rule, and distances are computed here
 // with the haversine formula from the fixture's own coordinates.
@@ -31,6 +36,7 @@ import {
 } from './helpers.mjs';
 import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 import TripLogic from '../js/trip-logic.js';
+import { readFileSync } from 'node:fs';
 
 const EARTH_KM = 6371;
 const rad = d => (d * Math.PI) / 180;
@@ -104,6 +110,71 @@ const GEO = {
   railay: C(8.0140, 98.8330, 'Railay'),
   'ko phi phi': C(7.7400, 98.7760, 'Ko Phi Phi'),
   'phi phi': C(7.7440, 98.7790, 'Phi Phi'),
+};
+
+// ---------- F: flight days ----------
+const AIRPORT_ROWS = JSON.parse(readFileSync(new URL('../data/airports.json', import.meta.url), 'utf8')).rows;
+const AP = code => { const r = AIRPORT_ROWS.find(x => x[0] === code); return { lat: r[4], lon: r[5], q: `${r[1]} Airport (${code})` }; };
+const F = { INN: { lat: 35.0060, lon: 135.7690 }, TEMPLE: { lat: 34.9949, lon: 135.7850 }, RIVER: { lat: 13.7300, lon: 100.5150 },
+  ROOF: { lat: 13.7240, lon: 100.5170 }, MARKET: { lat: 13.7450, lon: 100.5340 }, SHIBUYA: { lat: 35.6580, lon: 139.7016 },
+  TAIPEI: { lat: 25.0330, lon: 121.5654 }, HARBOUR: { lat: 25.1000, lon: 121.4500 }, FLAT: { lat: 38.7110, lon: -9.1390 } };
+const F1 = iso(80), F2 = iso(81), F3 = iso(82), F4 = iso(83), F5 = iso(84), F6 = iso(85), F7 = iso(86);
+function flightsFixture() {
+  freshIds();
+  return trip({
+    name: 'Flight days',
+    items: [
+      item({ type: 'stay', title: 'Kyoto Inn', location: 'Kyoto', startDate: iso(79), endDate: F1, status: 'booked', place: place('PID_INN', F.INN, 'Kyoto') }),
+      // F1: hotel, temple, a code-less transfer, the flight, the new hotel, a bar, and back
+      item({ type: 'activity', title: 'Old Temple', location: 'Kyoto', startDate: F1, startTime: '07:00', mapsQuery: 'Old Temple Kyoto', place: place('PID_TMP', F.TEMPLE, 'Kyoto') }),
+      item({ type: 'transport', title: 'Kyoto to Kansai Airport', location: '', startDate: F1, startTime: '08:00', endTime: '09:30', status: 'to-book' }),
+      item({ type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: F1, startTime: '16:00', endTime: '20:00', status: 'booked' }),
+      item({ type: 'stay', title: 'River Hotel', location: 'Bangkok', startDate: F1, endDate: F3, status: 'booked', place: place('PID_RIV', F.RIVER, 'Bangkok') }),
+      item({ type: 'activity', title: 'Rooftop Bar', location: 'Bangkok', startDate: F1, startTime: '21:30', mapsQuery: 'Rooftop Bar Bangkok', place: place('PID_ROOF', F.ROOF, 'Bangkok') }),
+      item({ type: 'note', title: 'Gym: River Hotel', location: 'Bangkok', startDate: F1, startTime: '22:00', status: 'to-book', details: 'Hotel gym.' }),
+      // F3: check out, a market, then a flight that lands tomorrow
+      item({ type: 'activity', title: 'Night Market', location: 'Bangkok', startDate: F3, startTime: '18:00', mapsQuery: 'Night Market Bangkok', place: place('PID_MKT2', F.MARKET, 'Bangkok') }),
+      item({ type: 'flight', title: 'Bangkok (BKK) to Tokyo (HND)', startDate: F3, startTime: '23:00', endDate: F4, endTime: '07:00', status: 'booked' }),
+      item({ type: 'stay', title: 'Shibuya Hotel', location: 'Tokyo', startDate: F4, endDate: F5, status: 'booked', place: place('PID_SHB', F.SHIBUYA, 'Tokyo') }),
+      // F5: two flights connecting across two Seoul airports
+      item({ type: 'flight', title: 'Tokyo (HND) to Seoul (GMP)', startDate: F5, startTime: '08:00', endTime: '10:30', status: 'booked' }),
+      item({ type: 'flight', title: 'Seoul (ICN) to Taipei (TPE)', startDate: F5, startTime: '14:00', endTime: '16:00', status: 'booked' }),
+      item({ type: 'stay', title: 'Taipei Hotel', location: 'Taipei', startDate: F5, endDate: F6, status: 'booked', place: place('PID_TPH', F.TAIPEI, 'Taipei') }),
+      // F6: no bed tonight, and the flight lands at a code the table does not list
+      item({ type: 'flight', title: 'Taipei (TPE) to Atlantis (ZZQ)', startDate: F6, startTime: '10:00', endTime: '13:00', status: 'booked' }),
+      item({ type: 'activity', title: 'Harbour Walk', location: 'Atlantis', startDate: F6, startTime: '16:00', mapsQuery: 'Harbour Walk Atlantis', place: place('PID_HBW', F.HARBOUR, 'Atlantis') }),
+      // F7: no bed last night, and a flight whose title names no airport at all
+      item({ type: 'flight', title: 'Flight to Lisbon', startDate: F7, startTime: '09:00', endTime: '12:00', status: 'booked' }),
+      item({ type: 'stay', title: 'Lisbon Flat', location: 'Lisbon', startDate: F7, endDate: iso(88), status: 'booked', place: place('PID_FLAT', F.FLAT, 'Lisbon') }),
+    ],
+  });
+}
+const KIX = AP('KIX'), BKK = AP('BKK'), HND = AP('HND'), GMP = AP('GMP'), ICN = AP('ICN'), TPE = AP('TPE');
+const FLIGHTS = {
+  [F1]: { why: 'hotel, temple, flight, new hotel, a bar and back',
+    legs: [[F.INN, F.TEMPLE], [F.TEMPLE, KIX], [BKK, F.RIVER], [F.RIVER, F.ROOF], [F.ROOF, F.RIVER]],
+    // card order: the check-in sorts at an assumed 15:00, before the 16:00 flight
+    chips: ['Old Temple', 'River Hotel', 'Osaka (KIX) to Bangkok (BKK)', 'Rooftop Bar'],
+    airportChip: 'to KIX', flightsShown: ['✈ KIX → BKK'],
+    gm: [['Kyoto Inn', 'Old Temple Kyoto', KIX.q], [BKK.q, 'River Hotel Bangkok', 'Rooftop Bar Bangkok', 'River Hotel Bangkok']],
+    list: ['Kyoto Inn', 'Old Temple', 'Osaka (KIX)', '✈', 'Bangkok (BKK)', 'River Hotel', 'Rooftop Bar', 'River Hotel'],
+    marks: ['1', '2', '3', '4', '5·7', '6'], flightLines: 1, unlocated: '' },
+  [F3]: { why: 'an overnight flight: ground route to the airport, no way back',
+    legs: [[F.RIVER, F.MARKET], [F.MARKET, BKK]], chips: ['Night Market', 'Bangkok (BKK) to Tokyo (HND)'],
+    airportChip: 'to BKK', flightsShown: ['✈ BKK → HND'],
+    gm: [['River Hotel Bangkok', 'Night Market Bangkok', BKK.q]],
+    list: ['River Hotel', 'Night Market', 'Bangkok (BKK)', '✈'], marks: ['1', '2', '3'], flightLines: 0, unlocated: '' },
+  [F5]: { why: 'connecting flights across two Seoul airports',
+    legs: [[F.SHIBUYA, HND], [GMP, ICN], [TPE, F.TAIPEI]], chips: ['Tokyo (HND) to Seoul (GMP)', 'Seoul (ICN) to Taipei (TPE)', 'Taipei Hotel'],
+    airportChip: 'to HND', flightsShown: ['✈ HND → GMP', '✈ ICN → TPE'],
+    gm: [['Shibuya Hotel Tokyo', HND.q], [GMP.q, ICN.q], [TPE.q, 'Taipei Hotel']],
+    list: ['Shibuya Hotel', 'Tokyo (HND)', '✈', 'Seoul (GMP)', 'Seoul (ICN)', '✈', 'Taipei (TPE)', 'Taipei Hotel'],
+    marks: ['1', '2', '3', '4', '5', '6'], flightLines: 2, unlocated: '' },
+  [F6]: { why: 'an arrival airport the table does not list, and no bed tonight',
+    legs: [[F.TAIPEI, TPE]], chips: ['Taipei (TPE) to Atlantis (ZZQ)'],
+    airportChip: 'to TPE', flightsShown: ['✈ TPE → ZZQ'],
+    gm: [['Taipei Hotel', TPE.q]],
+    list: ['Taipei Hotel', 'Taipei (TPE)', '✈', 'Harbour Walk'], marks: ['1', '2', '3'], flightLines: 0, unlocated: 'Atlantis (ZZQ) not located' },
 };
 
 const D0 = iso(40), D1 = iso(41), D2 = iso(42), D3 = iso(43), D5 = iso(45);
@@ -395,6 +466,70 @@ export async function run({ base, cdpPort }) {
       const items = JSON.parse(stored).trips[0].items;
       await t(`${L}: no item was added or changed to draw the way back`,
         items.length === JSON.parse(before).trips[0].items.length && !items.some(i => /return/i.test(i.title)), String(items.length), s);
+    });
+  }
+
+  /* =====================================================================
+     F. Flight days: a flight splits the day's ground route in two.
+     ===================================================================== */
+  {
+    const L = 'tp-route F (flight days)';
+    const db = dbOf([flightsFixture()]);
+    const before = JSON.stringify(db);
+    await withPage(L, { db }, async (s) => {
+      await switchView(s, 'days');
+      // the airports table loads lazily and repaints the chain when it lands
+      await waitForExpr(s, `/KIX/.test((document.querySelector('#daysList .day-card[data-date="${F1}"] .dc-route-tot') || {}).textContent || '')
+        && document.querySelectorAll('#daysList .day-card[data-date="${F1}"] .dc-route-gm').length === 2`, { timeout: 10000 }).catch(() => false);
+      for (const [date, exp] of Object.entries(FLIGHTS)) {
+        const day = await readDay(s, date);
+        const tag = `${L} ${exp.why}`;
+        await t(`${tag}: chips`, day && JSON.stringify(day.chips) === JSON.stringify(exp.chips), JSON.stringify(day && day.chips), s);
+        const airportChip = await evaluate(s, `(() => { const r = [...document.querySelectorAll('#daysList .day-card[data-date="${date}"] .dc-event[data-flight]')].find(r => r.querySelector('.dc-dist'));
+          return r ? r.querySelector('.dc-dist').textContent.trim() : ''; })()`);
+        await t(`${tag}: the flight row's chip is the ground trip to its airport`,
+          new RegExp(`^~[\\d.,]+ mi ${exp.airportChip}$`).test(airportChip), airportChip, s);
+        await t(`${tag}: ${exp.legs.length} ground leg(s) in the total`,
+          day && new RegExp(`over today's ${exp.legs.length} leg${exp.legs.length === 1 ? '' : 's'}\\b`).test(day.legTitle), day && day.legTitle, s);
+        const wantMi = exp.legs.reduce((a, [p, q]) => a + km(p, q), 0) / MI;
+        await t(`${tag}: the total is ground travel only, both sides of the flight (${wantMi.toFixed(2)} mi)`,
+          day && Math.abs(footerMiles(day.tot.replace(/✈.*$/, '')) - wantMi) <= Math.max(0.06, wantMi * 0.05), `footer "${day && day.tot}"`, s);
+        await t(`${tag}: the strip names the flight(s) apart from ground travel`,
+          day && exp.flightsShown.every(f => day.tot.includes(f)), day && day.tot, s);
+        await t(`${tag}: not-located wording`,
+          day && (exp.unlocated ? day.tot.includes(exp.unlocated) : !/not located/.test(day.tot)), day && day.tot, s);
+        await t(`${tag}: one Google Maps route per ground segment`,
+          day && JSON.stringify(day.gm.map(routeStops)) === JSON.stringify(exp.gm), JSON.stringify(day && day.gm.map(routeStops)), s);
+        await clickSel(s, `#daysList .day-card[data-date="${date}"] [data-act="day-route"]`, { settle: 900 });
+        const list = await evaluate(s, `[...document.querySelectorAll('#dayRouteStops li')].map(li => li.classList.contains('drs-flight') ? '✈' : li.querySelector('.drs-label').textContent.trim())`);
+        await t(`${tag}: Day route stop list, flights in their place`, JSON.stringify(list) === JSON.stringify(exp.list), JSON.stringify(list), s);
+        await waitForExpr(s, `document.querySelectorAll('#dayRouteCanvas .stop-pin').length > 0`, { timeout: 8000 }).catch(() => false);
+        const marks = await evaluate(s, `[...document.querySelectorAll('#dayRouteCanvas .stop-pin')].map(e => e.textContent.trim()).sort()`);
+        await t(`${tag}: map markers`, JSON.stringify(marks) === JSON.stringify(exp.marks), JSON.stringify(marks), s);
+        const lines = await evaluate(s, `[...document.querySelectorAll('#dayRouteCanvas path.leaflet-interactive')].map(p => p.getAttribute('stroke'))`);
+        await t(`${tag}: ${exp.flightLines} flight line(s), drawn apart from the ground lines`,
+          lines.filter(c => c === '#f5a524').length === exp.flightLines, JSON.stringify(lines), s);
+        await escape(s);
+      }
+      // F7: no bed last night and a flight naming no airport: nothing is
+      // measured, the flight is still shown, and its airports are said unknown
+      const f7 = await readDay(s, F7);
+      await t(`${L} a flight naming no airport: no leg, and it says so`,
+        f7 && f7.chips.length === 0 && f7.gm.length === 0 && /✈ Flight to Lisbon/.test(f7.tot) && /the airports of Flight to Lisbon not located/.test(f7.tot),
+        JSON.stringify(f7), s);
+      // F4: the morning after an overnight flight still opens at the airport it landed at
+      const f4 = await readDay(s, F4);
+      await t(`${L} the day an overnight flight lands opens at its arrival airport`,
+        f4 && f4.gm.length === 1 && JSON.stringify(routeStops(f4.gm[0])) === JSON.stringify([HND.q, 'Shibuya Hotel Tokyo']), JSON.stringify(f4), s);
+      const stored = await evaluate(s, `localStorage.getItem('trip-planner:v1')`);
+      const was = JSON.parse(before).trips[0].items;
+      const now = JSON.parse(stored).trips[0].items;
+      const changed = now.length !== was.length ? ['count'] : was.flatMap(w => { const n = now.find(x => x.id === w.id) || {};
+        // a place record is normalised on load (its own fields); its point is what must not move
+        const same = k => k === 'place' ? !!n.place && n.place.lat === w.place.lat && n.place.lon === w.place.lon && n.place.id === w.place.id
+          : JSON.stringify(w[k]) === JSON.stringify(n[k]);
+        return Object.keys(w).filter(k => !same(k)).map(k => `${w.title}.${k}`); });
+      await t(`${L}: the trip data is untouched`, changed.length === 0, changed.slice(0, 6).join(', '), s);
     });
   }
 

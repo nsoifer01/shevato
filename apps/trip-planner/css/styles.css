@@ -4342,6 +4342,8 @@ body.tp-page #dayRouteCanvas .leaflet-tile {
   display: flex; align-items: center; justify-content: center;
   background: var(--accent-fill); color: #fff; font-weight: 800; font-size: 12px;
 }
+/* a flight in the stop list: unnumbered, amber like its line on the map */
+.drs-n.drs-fly { background: #f5a524; color: #1a1f29; font-size: 12px; }
 .drs-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .drs-label { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .drs-leg { font-size: 12px; color: var(--text-dim); }

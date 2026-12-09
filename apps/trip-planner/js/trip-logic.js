@@ -6563,29 +6563,22 @@ const TripLogic = (() => {
   // The caller resolves it against its caches, which is why this stays pure.
   function dayAnchor(items, date, isResolved) {
     const stayAnchor = s => ({ source: 'stay', item: s, label: displayTitle(s), city: String(s.location || '').trim() });
-    // A day that opens with an arrival measures from where you LAND, so the
-    // first chip answers "how far from the airport (or station) to the first
-    // stop". An "(KEF)"-style code is placed exactly by the bundled airports
-    // table (the caller resolves `iata`); a code-less arrival falls back to
-    // its city.
-    const arr = dayArrival(items, date);
-    const arrival = arr && { source: 'arrival', item: arr.item, label: arr.label, city: arr.city, iata: arr.iata };
-    // A FLIGHT that lands today always opens the day there: a day route is
-    // ground travel, and starting at the hotel left that morning would draw
-    // the flight as one "🚕 2,636 mi" leg and a Google Maps DRIVING route from
-    // Kyoto to Bangkok (measured on the owner's trip, 2026-12-08).
-    if (arrival && arr.item.type === 'flight') return arrival;
-    // Otherwise WHERE THE TRAVELLER WOKE UP comes first (owner report,
-    // 2026-12-08: a hotel-change day starts at the previous accommodation).
-    // That is the bed the previous day's route ended at (dayEndStay), so two
-    // days meet at one hotel even when two check-ins overlapped. A train or
-    // ferry later that morning is a stop like any leg, counted where it lands.
+    // WHERE THE TRAVELLER WOKE UP comes first (owner report, 2026-12-08: a
+    // hotel-change day starts at the previous accommodation, flight days
+    // included). That is the bed the previous day's route ended at
+    // (dayEndStay), so two days meet at one hotel even when two check-ins
+    // overlapped. A flight later that day is a break in the route (dayRoute),
+    // a train or ferry a stop counted where it lands.
     if (isIsoDate(date)) {
       const slept = dayEndStay(items, addDays(date, -1));
       if (slept) return stayAnchor(slept);
     }
-    // No bed last night (the first day, a night train): open at the arrival.
-    if (arrival) return arrival;
+    // No bed last night (the first day, a night flight or train): the day
+    // opens at the arrival and measures from where you LAND. An "(KEF)"-style
+    // code is placed exactly by the bundled airports table (the caller
+    // resolves `iata`); a code-less arrival falls back to its city.
+    const arr = dayArrival(items, date);
+    if (arr) return { source: 'arrival', item: arr.item, label: arr.label, city: arr.city, iata: arr.iata };
     // The MORNING bed, not the night's: on a day that checks out of one city
     // and into another, the chain starts where the traveller wakes up and hands
     // over at the leg between them (the leg is a stop on the chain, so
@@ -6597,16 +6590,17 @@ const TripLogic = (() => {
     return m.city ? { source: 'city', item: null, label: m.city, city: m.city } : null;
   }
 
-  // The day's chain of leg distances: the first located stop measures from the
-  // anchor, every later one from the stop before it. Rules, in order:
-  //   - a `skip` stop (a check-OUT row, which repeats a booking that started
-  //     earlier, exactly as the cost and Maps cells are suppressed there) is
-  //     not a leg and does not become the next origin;
-  //   - a stop with no coordinates is passed over, so the chain measures from
-  //     the last stop that DID resolve rather than breaking;
-  //   - a leg between two identical points (both ends fell back to the same
-  //     city centroid, or to the same cached venue) is dropped, because
-  //     "0.0 km" is a fake fact, not a distance.
+  // Where the Days view's ROUTE starts: dayAnchor, except an arrival at the
+  // far end of a flight that also departs today. That flight's own row is on
+  // the card and dayRoute reaches it from its departure airport, so an anchor
+  // at its arrival would draw a ground leg back across it. Such a day starts
+  // at its first located stop. (The assistant keeps dayAnchor's answer.)
+  function routeAnchor(items, date, isResolved) {
+    const a = dayAnchor(items, date, isResolved);
+    if (a && a.source === 'arrival' && a.item && a.item.type === 'flight' && a.item.startDate === date) return null;
+    return a;
+  }
+
   // Both ends claim the same city and the coordinates say otherwise, by more
   // than the radius the whole codebase already uses for "this cannot be the
   // same place" (PLACE_AREA_MAX_KM, the same 150 km the server's area gate and
@@ -6619,37 +6613,121 @@ const TripLogic = (() => {
     return distKm(a, b) > PLACE_AREA_MAX_KM ? 'same-city-far' : '';
   }
 
-  function dayDistanceChain(anchor, stops) {
+  // THE DAY'S ROUTE, flights included (owner report, 2026-12-08). Ground legs
+  // are measured stop to stop as always; a FLIGHT is a break between two
+  // ground segments, never a leg (a "🚕 2,636 mi" Kyoto-to-Bangkok taxi ride is
+  // what measuring across one produced). A flight stop carries its two
+  // airports as points (`dep`, `arr`, from the bundled airports table, or
+  // null when the title names no code the table knows: nothing is invented).
+  // The ground route runs to the departure airport, stops, and resumes at the
+  // arrival airport; a flight that lands on a later date (`lands`) ends the
+  // day's ground route at the departure airport.
+  //
+  // The first located stop measures from the anchor, every later one from the
+  // stop before it. Returns `legs` (ground only, each tagged with its segment
+  // `seg`) and `path`, the whole journey in order:
+  // { kind: 'pin', point, leg, seg } and
+  // { kind: 'flight', id, from, to, dep, arr, lands, seg }. Other rules:
+  //   - a `skip` stop (a check-OUT row, which repeats a booking that started
+  //     earlier, exactly as the cost and Maps cells are suppressed there) is
+  //     not a leg and does not become the next origin;
+  //   - a stop with no coordinates is passed over, so the chain measures from
+  //     the last stop that DID resolve rather than breaking;
+  //   - a leg between two identical points (both ends fell back to the same
+  //     city centroid, or to the same cached venue) is dropped, because
+  //     "0.0 km" is a fake fact, not a distance;
+  //   - a check-in sorts at an ASSUMED 15:00, so on a day with a flight it can
+  //     land before a flight it really follows; check-ins are taken after the
+  //     day's last same-day flight, so a hotel at the destination is never a
+  //     ground leg from the departure side.
+  function dayRoute(anchor, stops) {
+    const list = Array.isArray(stops) ? stops.filter(Boolean) : [];
+    let lastFlight = -1;
+    list.forEach((st, i) => { if (st.flight && !st.lands) lastFlight = i; });
+    const ordered = lastFlight < 0 ? list : [
+      ...list.slice(0, lastFlight).filter(st => !st.checkin),
+      list[lastFlight],
+      ...list.slice(0, lastFlight).filter(st => st.checkin),
+      ...list.slice(lastFlight + 1),
+    ];
     const legs = [];
+    const path = [];
+    let seg = 0;
     let prev = distancePoint(anchor);
-    for (const stop of Array.isArray(stops) ? stops : []) {
-      if (!stop || stop.skip) continue;
+    if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, anchor: true });
+    const measure = (here, id, extra) => {
+      if (!prev || sameSpot(prev, here) || unmeasurableLeg(prev, here)) return null;
+      const leg = {
+        id, km: distKm(prev, here), seg,
+        // THE APP CONTRADICTING ITSELF, named rather than hidden (owner
+        // report, 2026-09-06). Nothing here changes what is drawn - a
+        // suppressed number teaches a traveller nothing and hides the fault
+        // from the next session - but a leg whose two ends the app itself
+        // places in ONE city, and whose coordinates it then puts 344 km
+        // apart, is not a long journey. It is two location models disagreeing,
+        // and it is the shape every coordinate failure this app has had takes.
+        suspect: contradictoryPair(prev, here),
+        from: prev.label || '', to: here.label || '',
+        // where the leg STARTS, as a place a map can search for: the label is
+        // an item title ("Return to hotel") and routes nowhere
+        fromQuery: prev.query || '', toQuery: here.query || '',
+        // and the canonical form of the same two places, when they resolved.
+        // A place ID cannot be reinterpreted; a query can, which is how a
+        // route that MEASURED a doorstep still OPENED on a province centroid.
+        fromPlaceId: prev.placeId || '', toPlaceId: here.placeId || '',
+        ...extra,
+      };
+      legs.push(leg);
+      return leg;
+    };
+    for (const stop of ordered) {
+      if (stop.skip) continue;
+      if (stop.flight) {
+        const dep = distancePoint(stop.dep);
+        const arr = distancePoint(stop.arr);
+        if (dep) {
+          const leg = measure(dep, stop.id, { toAirport: true });
+          path.push({ kind: 'pin', point: dep, leg, seg, airport: true });
+          prev = dep;
+        }
+        path.push({ kind: 'flight', id: stop.id, title: stop.title || '', from: stop.depLabel || '', to: stop.arrLabel || '',
+          depCode: stop.depCode || '', arrCode: stop.arrCode || '', dep, arr, lands: stop.lands || '', seg });
+        seg++;
+        // never a ground leg across a flight: the next segment starts at the
+        // arrival airport, or nowhere when it is unknown or lands another day
+        prev = stop.lands ? null : arr;
+        if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, airport: true });
+        continue;
+      }
       const here = distancePoint(stop);
       if (!here) continue;
-      if (prev && !sameSpot(prev, here) && !unmeasurableLeg(prev, here)) {
-        legs.push({
-          id: here.id, km: distKm(prev, here),
-          // THE APP CONTRADICTING ITSELF, named rather than hidden (owner
-          // report, 2026-09-06). Nothing here changes what is drawn - a
-          // suppressed number teaches a traveller nothing and hides the fault
-          // from the next session - but a leg whose two ends the app itself
-          // places in ONE city, and whose coordinates it then puts 344 km
-          // apart, is not a long journey. It is two location models disagreeing,
-          // and it is the shape every coordinate failure this app has had takes.
-          suspect: contradictoryPair(prev, here),
-          from: prev.label || '', to: here.label || '',
-          // where the leg STARTS, as a place a map can search for: the label is
-          // an item title ("Return to hotel") and routes nowhere
-          fromQuery: prev.query || '', toQuery: here.query || '',
-          // and the canonical form of the same two places, when they resolved.
-          // A place ID cannot be reinterpreted; a query can, which is how a
-          // route that MEASURED a doorstep still OPENED on a province centroid.
-          fromPlaceId: prev.placeId || '', toPlaceId: here.placeId || '',
-        });
-      }
+      const leg = measure(here, stop.id, {});
+      path.push({ kind: 'pin', point: here, leg, seg, implied: stop.implied === true });
       prev = here;
     }
-    return legs;
+    return { legs, path };
+  }
+
+  // The ground legs alone: what every chip, total and directions link reads.
+  function dayDistanceChain(anchor, stops) {
+    return dayRoute(anchor, stops).legs;
+  }
+
+  // A flight's two airports, read from its title (the only place a flight
+  // stores them: "Osaka (KIX) to Bangkok (BKK)"). The FIRST " to " splits off
+  // the departure and the LAST one the arrival, as parseTravelOrigin and
+  // parseTravelArrival do. A half with no three-letter code keeps its label
+  // and no code, so nothing downstream can place it.
+  function flightEnds(item) {
+    const title = String((item && item.title) || '').trim();
+    const m = /^(.*?)\s+to\s+(.+)$/i.exec(title);
+    if (!m) return null;
+    const arrRaw = /^.+\s+to\s+(.+)$/i.exec(title)[1].trim();
+    const half = raw => {
+      const code = /\(([A-Za-z]{3})\)/.exec(raw);
+      return { label: raw.trim(), iata: code ? code[1].toUpperCase() : '' };
+    };
+    return { dep: half(m[1]), arr: half(arrRaw) };
   }
 
   // Above this many stops an exact answer stops being worth the wait: 8 stops
@@ -12504,7 +12582,7 @@ const TripLogic = (() => {
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,
     ROUTE_EXACT_MAX, shortestRoute, routeStops, setDistanceUnit, getDistanceUnit, fmtDist, distanceChipLabel, distanceChipTitle, routeFooterText,
     assistDistanceChipLabel, assistDistanceChipTitle, shortHopHint, hopTravel, fmtMins, WALKABLE_KM,
-    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, legDestinationStay, distanceTargetFor, directionsUrl, legTravelMode,
+    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, distanceTargetFor, directionsUrl, legTravelMode,
     impossibleHops,
     dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     mapsSearchUrl, assistMapsLink, placeStateLabel, itemMapsQuery, displayTitle, showsCostBadge, isFoodOrDrink, isEstimatedCost, costDisplayParts, mealTitlePrefixes,
