@@ -15,6 +15,12 @@ import {
   switchView, toastText, sleep,
 } from './helpers.mjs';
 import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
+import { createRequire } from 'node:module';
+
+// Every save stores the canonical key order (README, "Canonical JSON order"),
+// so an untouched item is byte-identical to the CANONICAL form of the original.
+const TL = createRequire(import.meta.url)('../js/trip-logic.js');
+const canon = (it) => JSON.stringify(TL.canonicalItem(it));
 
 const FIX = fileURLToPath(new URL('../tests/fixtures/', import.meta.url));
 const EXPORT = JSON.parse(readFileSync(path.join(FIX, 'japan-thailand-2027.json'), 'utf8'));
@@ -86,7 +92,7 @@ export async function run({ base, cdpPort }) {
     await clickSel(s, '#assistPasteParse', { settle: 700 });
     const after = await itemsOf(s);
     await t('kyoto: one press stored all 19', after.length === 60 + KYOTO_COUNT, String(after.length), s);
-    const was = new Map(before.map((it) => [it.id, JSON.stringify(it)]));
+    const was = new Map(before.map((it) => [it.id, canon(it)]));
     const changed = before.filter((it) => JSON.stringify(after.find((x) => x.id === it.id)) !== was.get(it.id)).map((it) => it.title);
     await t('kyoto: every existing item (stays, flights, transport, confirmations) is byte-identical', changed.length === 0, changed.join(', '), s);
     const added = after.filter((it) => !was.has(it.id));
@@ -112,7 +118,7 @@ export async function run({ base, cdpPort }) {
     // undo is one step for the whole import, redo brings it all back
     await clickSel(s, '#undoBtn', { settle: 600 });
     const undone = await itemsOf(s);
-    await t('kyoto: ONE undo removes all 19 and restores the exact original', JSON.stringify(undone) === JSON.stringify(before), String(undone.length), s);
+    await t('kyoto: ONE undo removes all 19 and restores the exact original', JSON.stringify(undone) === JSON.stringify(before.map(TL.canonicalItem)), String(undone.length), s);
     await clickSel(s, '#redoBtn', { settle: 600 });
     await t('kyoto: redo brings all 19 back', (await itemsOf(s)).length === 79, '', s);
 
@@ -237,7 +243,7 @@ export async function run({ base, cdpPort }) {
     const ids = new Set(after.map((it) => it.id));
     await t('replace: the two unbooked plans are gone', !ids.has('old-1') && !ids.has('old-2'), '', s);
     const kept = before.filter((it) => !['old-1', 'old-2'].includes(it.id));
-    const drift = kept.filter((it) => JSON.stringify(after.find((x) => x.id === it.id)) !== JSON.stringify(it)).map((it) => it.title);
+    const drift = kept.filter((it) => JSON.stringify(after.find((x) => x.id === it.id)) !== canon(it)).map((it) => it.title);
     await t('replace: the booked show and all 60 export items are byte-identical', drift.length === 0, drift.join(', '), s);
     await t('replace: 19 added', after.length === before.length - 2 + KYOTO_COUNT, String(after.length), s);
   });
@@ -314,7 +320,7 @@ export async function run({ base, cdpPort }) {
     await t('mixed: with approval exactly the 2 valid items are stored (62)', items.length === 62
       && items.some(i => i.title === "Philosopher's Path") && items.some(i => i.title === 'Kinkaku-ji'), String(items.length), s);
     const orig = JSON.parse(before).trips[0];
-    const drift = orig.items.filter(it => JSON.stringify(items.find(x => x.id === it.id)) !== JSON.stringify(it)).map(i => i.title);
+    const drift = orig.items.filter(it => JSON.stringify(items.find(x => x.id === it.id)) !== canon(it)).map(i => i.title);
     await t('mixed: every original item (hotels, flights, confirmations) is byte-identical', drift.length === 0, drift.join(', '), s);
     const meta = ['name', 'currency', 'budget', 'visaExtras', 'id'].every(k => JSON.stringify(db.trips[0][k]) === JSON.stringify(orig[k]));
     await t('mixed: trip metadata is unchanged', meta, '', s);
@@ -406,7 +412,7 @@ export async function run({ base, cdpPort }) {
     await clickSel(s, '#assistPasteParse', { settle: 700 });
     const items = await itemsOf(s);
     await t('possible: both stored under their own names, the existing one untouched',
-      items.length === 63 && items.some(i => i.title === 'Fushimi Inari Taisha') && JSON.stringify(items.find(i => i.id === 'mine-f')) === JSON.stringify(fushimi), String(items.length), s);
+      items.length === 63 && items.some(i => i.title === 'Fushimi Inari Taisha') && JSON.stringify(items.find(i => i.id === 'mine-f')) === canon(fushimi), String(items.length), s);
   });
 
   /* ===== 11. A long summary at four widths: the box and the button are really reachable ===== */

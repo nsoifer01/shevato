@@ -1800,7 +1800,7 @@ const TripLogic = (() => {
     const codes = String(title || '').match(/\(([A-Za-z]{3})\)/g) || [];
     const byIata = new Map((rows || []).map(a => [a.iata, a]));
     const hits = codes.map(c => byIata.get(c.slice(1, 4).toUpperCase())).filter(Boolean);
-    // "SHV to ATL to DTW to HND" lands at the LAST airport, not the second
+    // "BOI to ATL to DTW to HND" lands at the LAST airport, not the second
     return { from: hits[0] || null, to: hits.length > 1 ? hits[hits.length - 1] : null };
   }
 
@@ -3483,6 +3483,25 @@ const TripLogic = (() => {
           arrivals.push({ kind: 'arrival', item: it, time: it.endTime || '', plusDays: diffDays(it.startDate, d) });
         }
       }
+      // A check-out has no time of its own and sorts at an assumed 11:00, so
+      // it read "Check out" below the 08:30 ride away from that hotel (real
+      // trip, 2026-12-09). It moves up to the first timed leg before 11:00
+      // that leaves: one leaving this stay, or any flight or transport (a
+      // trip on to another city). Display order only: a check-out row is
+      // never a route stop.
+      for (const ev of events) {
+        if (ev.kind !== 'checkout') continue;
+        for (const leg of events) {
+          const lt = leg.item.startTime || '';
+          if (leg.kind !== 'item' || !TRAVEL_TYPE[leg.item.type] || leg.item.status === 'cancelled'
+            || !lt || lt >= ev.sortTime) continue;
+          if (leg.item.type === 'flight' || leg.item.type === 'transport' || legOriginStay(leg.item, items) === ev.item) {
+            // a minute earlier, so the row sits above the leg whatever its manual order
+            const m = Math.max(0, Number(lt.slice(0, 2)) * 60 + Number(lt.slice(3, 5)) - 1);
+            ev.sortTime = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+          }
+        }
+      }
       events.sort((a, b) => eventSortKey(a) < eventSortKey(b) ? -1 : 1);
       untimed.sort((a, b) => eventSortKey(a) < eventSortKey(b) ? -1 : 1);
       arrivals.sort((a, b) => (a.time || '99') < (b.time || '99') ? -1 : 1);
@@ -4004,7 +4023,7 @@ const TripLogic = (() => {
       }
       return out;
     });
-    return slim;
+    return canonicalTrip(slim);
   }
 
   // The booking facts a model has no use for and should not be handed. They
@@ -4248,6 +4267,63 @@ const TripLogic = (() => {
     }
     return rewritten;
   }
+
+  // ---------- canonical JSON order (2026-12-09) ----------
+  //
+  // Every JSON the app writes (export, backup, storage, share link, assistant
+  // context) lists keys in ONE order, so two copies of the same trip are the
+  // same bytes however each object was built: the item form, an import, an
+  // accepted proposal and an older copy of the app all insert keys in their
+  // own order. Known keys come first in the order below; any other key follows,
+  // sorted, and so does every key of an object with no listed order
+  // (splitAmounts, anything unknown). Arrays keep their order. Nothing is
+  // added, dropped or changed: an absent key stays absent, '' and null stay
+  // as they are. The result is a NEW object; the input is never touched.
+  const CANONICAL_ITEM_FIELDS = ['id', 'type', 'title', 'location', 'fromStay', 'toStay',
+    'startDate', 'endDate', 'startTime', 'endTime', 'order', 'meal',
+    'status', 'bookBy', 'confirmation',
+    'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'payment', 'paidBy', 'travelers', 'splitAmounts',
+    'mapsQuery', 'place', 'details', 'createdAt'];
+  const CANONICAL_PLACE_FIELDS = ['id', 'city', 'lat', 'lon', 'verified', 'stale', 'at'];
+  const CANONICAL_TRIP_FIELDS = ['id', 'name', 'currency', 'budget', 'budgetFrom', 'budgetCurrency',
+    'travelers', 'visaExtras', 'essentials', 'packing', 'items', 'detailsOverflow'];
+  const CANONICAL_ESSENTIAL_FIELDS = ['contactName', 'contactPhone', 'insurer', 'insurerPhone', 'medical'];
+  const CANONICAL_PACKING_FIELDS = ['id', 'text', 'done', 'who'];
+  const CANONICAL_OVERFLOW_FIELDS = ['id', 'head', 'rest'];
+  // the envelope of a one-trip export, a full backup or stored db, and a share payload
+  const CANONICAL_FILE_FIELDS = ['app', 'version', 'activeTripId', 'trip', 'trips'];
+  const CANONICAL_ITEM_SHAPE = { fields: CANONICAL_ITEM_FIELDS, nested: { place: { fields: CANONICAL_PLACE_FIELDS } } };
+  const CANONICAL_TRIP_SHAPE = {
+    fields: CANONICAL_TRIP_FIELDS,
+    nested: {
+      items: CANONICAL_ITEM_SHAPE,
+      essentials: { fields: CANONICAL_ESSENTIAL_FIELDS },
+      packing: { fields: CANONICAL_PACKING_FIELDS },
+      detailsOverflow: { fields: CANONICAL_OVERFLOW_FIELDS },
+    },
+  };
+  const CANONICAL_FILE_SHAPE = { fields: CANONICAL_FILE_FIELDS, nested: { trip: CANONICAL_TRIP_SHAPE, trips: CANONICAL_TRIP_SHAPE } };
+  function canonicalValue(v, shape) {
+    if (Array.isArray(v)) return v.map(x => canonicalValue(x, shape));
+    if (!isPlainObject(v)) return v;
+    const fields = shape ? shape.fields : [];
+    const nested = shape && shape.nested ? shape.nested : {};
+    const out = {};
+    // defineProperty, so an own "__proto__" key read from JSON stays a key
+    const put = k => Object.defineProperty(out, k, {
+      value: canonicalValue(v[k], own(nested, k) ? nested[k] : null), enumerable: true, writable: true, configurable: true,
+    });
+    for (const k of fields) if (own(v, k)) put(k);
+    for (const k of Object.keys(v).filter(k => !fields.includes(k)).sort()) put(k);
+    return out;
+  }
+  const canonicalItem = item => canonicalValue(item, CANONICAL_ITEM_SHAPE);
+  const canonicalTrip = trip => canonicalValue(trip, CANONICAL_TRIP_SHAPE);
+  /** A one-trip export, a backup, the stored db or a share payload. */
+  const canonicalTripFile = doc => canonicalValue(doc, CANONICAL_FILE_SHAPE);
+  /** For comparisons: equal for any two values that differ only in key order. */
+  const canonicalKey = v => JSON.stringify(canonicalValue(v, null));
+
   const AGENDA_MAX_CHARS = 3000000;
   const AGENDA_MAX_ITEMS = 2000;
   // A truncated payload makes every opening bracket scan to the end of the
@@ -4451,7 +4527,7 @@ const TripLogic = (() => {
     if (backupError) return { ok: false, entries: [], blocks: list.length, error: backupError.error };
     const seen = new Map();
     for (const p of list) {
-      const key = JSON.stringify(p.entries.map(e => e.action || e.item));
+      const key = canonicalKey(p.entries.map(e => e.action || e.item));
       if (!seen.has(key)) seen.set(key, p);
     }
     const distinct = [...seen.values()];
@@ -7333,7 +7409,9 @@ const TripLogic = (() => {
   function dayRouteMode(legs) {
     const real = (Array.isArray(legs) ? legs : []).filter(l => l && l.km > 0);
     if (!real.length) return 'walking';
-    return real.every(l => l.km <= WALKABLE_KM) ? 'walking' : '';
+    // a hop to or from a city-centre stand-in says nothing about the real
+    // distance (a temple 15 km out measured 0.3 mi to its town's centre)
+    return real.every(l => l.km <= WALKABLE_KM && !l.approx) ? 'walking' : '';
   }
 
   // A directions URL through ordered waypoints, same shape and guards as
@@ -8024,20 +8102,19 @@ const TripLogic = (() => {
   // first. So the day's own host stay is consulted FIRST and the name match is
   // the fallback for a leg whose date nothing covers.
   const normalizeQueryText = s => String(s == null ? '' : s).trim().toLowerCase();
-  // A HOTEL NAMED IN A LEG'S TITLE (owner report, 2026-12-09: Jan 8 "Ebisuholic
-  // to InterContinental Tokyo Shinagawa" at 09:00 is where the bags are dropped,
-  // yet the 10:00 aquarium was measured from Ebisuholic, because the leg had no
+  // A HOTEL NAMED IN A LEG'S TITLE (owner report, 2026-12-09: a 09:00 "Old Inn
+  // to Grand Bay Hotel" leg is where the bags are dropped, yet the 10:00
+  // aquarium was measured from the Old Inn, because the leg had no
   // maps query and so ended nowhere). A ground leg written "A to B" names its
   // two ends, and when one end names a stay of this trip that is booked around
   // the leg's own date, that end IS the stay. `which` is 'to' (the arrival
   // half) or 'from' (the departure half). Matched on words, not spelling: every
-  // word of the half must be a word of the stay's title ("Ebisuholic" in
-  // "Ebisuholic Hotel", "Sugar Marina Kata" in "Sugar Marina Hotel - FASHION -
-  // Kata Beach"), one of them at least four letters long, and it must include
-  // the stay's first distinctive word (its brand: "Sugar", "InterContinental",
-  // "X10"), because a city is not a hotel: "Tokyo to Kyoto" names a city that
-  // "Cross Hotel Kyoto" merely contains, and "Ko Phi Phi to Kata" a beach the
-  // Kata hotel is named after. Exactly ONE candidate stay may match, or the leg
+  // word of the half must be a word of the stay's title ("Old Inn" in "Old
+  // Inn Hotel", "Coral Reef Kata" in "Coral Reef Hotel - Kata Beach"), one of
+  // them at least four letters long, and it must include the stay's first
+  // distinctive word (its brand: "Coral", "Grand"), because a city is not a
+  // hotel: "Tokyo to Kyoto" names a city that "Garden Hotel Kyoto" merely
+  // contains, and "Islands to Kata" a beach the Kata hotel is named after. Exactly ONE candidate stay may match, or the leg
   // names nothing. Flights land at airports, never at a hotel, so they are not
   // read here.
   const titleWords = s => stripPlaceCode(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -8187,25 +8264,28 @@ const TripLogic = (() => {
     const dest = normalizePlaceQuery(destination);
     if (!dest) return '';
     const from = normalizePlaceQuery(origin);
-    const mode = DIRECTION_MODES[travelmode] ? travelmode : 'transit';
+    // '' is a deliberate "no mode": Google then shows the relevant ones (a
+    // train leg is not a drive); anything else unknown stays transit
+    const mode = travelmode === '' ? '' : (DIRECTION_MODES[travelmode] ? travelmode : 'transit');
     const id = k => {
       const v = ids && typeof ids[k] === 'string' ? ids[k].trim() : '';
       return v ? `&${k}_place_id=${encodeURIComponent(v)}` : '';
     };
     return 'https://www.google.com/maps/dir/?api=1'
       + (from ? `&origin=${encodeURIComponent(from)}${id('origin')}` : '')
-      + `&destination=${encodeURIComponent(dest)}${id('destination')}&travelmode=${mode}`;
+      + `&destination=${encodeURIComponent(dest)}${id('destination')}${mode ? `&travelmode=${mode}` : ''}`;
   }
 
   // Which travelmode a leg's directions link should open in. A local hop is
   // walked when it is short enough to walk and ridden otherwise (the same
   // WALKABLE_KM judgement the chip makes, so the card cannot suggest a walk and
-  // link a taxi); anything between cities opens in driving, which is the mode
-  // Maps can actually route for an arbitrary intercity pair. `km` may be null
-  // when nothing located the leg yet, and transit is then the safe default for
-  // a city hop.
+  // link a taxi). A flight or transport leg has no recorded mode (a train, a
+  // ferry, a car), so it opens with none and Google offers the ones that fit;
+  // it used to open in driving, so a train row linked a car route (real-trip
+  // audit 2026-12-09). `km` may be null when nothing located the leg yet, and
+  // transit is then the safe default for a city hop.
   function legTravelMode(type, km) {
-    if (type !== 'local') return 'driving';
+    if (type !== 'local') return '';
     if (km == null) return 'transit';
     return km <= WALKABLE_KM ? 'walking' : 'transit';
   }
@@ -9922,6 +10002,223 @@ const TripLogic = (() => {
     return { ok: false, reason: 'Unknown operation. Use add, update or remove.' };
   }
 
+  // ---------- bulk approval of assistant proposals ----------
+  // A reply can hold a hundred proposals, and pressing each card's own button
+  // a hundred times is not a review. A batch may apply only what one card
+  // could apply with no question asked, and only on items an AI agenda is
+  // already allowed to replace (isReplaceableAgendaItem: unbooked activities,
+  // local legs and notes with no confirmation code). Everything else keeps its
+  // own card and its own button, and says why.
+  const BULK_TYPE_WORDS = { flight: 'a flight', stay: 'a stay', transport: 'a transport leg' };
+  const hasPaymentFacts = it => (it.cost != null && it.cost !== '')
+    || !!String(it.payment || '').trim() || !!String(it.paidBy || '').trim()
+    || (!!it.splitAmounts && typeof it.splitAmounts === 'object' && Object.keys(it.splitAmounts).length > 0);
+  const bulkTypeWord = t => BULK_TYPE_WORDS[t] || `a ${t || 'item'}`;
+
+  /**
+   * Why `p` (a validateTripAction proposal) has to be applied from its own
+   * card, or '' when a batch may apply it. Reasons are sentence fragments
+   * ("it is booked") for "Review on its own: ...".
+   */
+  function proposalAttention(p, trip) {
+    const items = (trip && Array.isArray(trip.items)) ? trip.items : [];
+    if (!p) return 'it is not a valid change';
+    if (p.op === 'add') {
+      const f = p.fields || {};
+      if (p.duplicateOf) return 'it is already on your plan at this time';
+      if (p.held && p.held.length) return `it ${p.held.join(' and ')}`;
+      if (!AGENDA_REPLACEABLE_TYPES.includes(f.type)) return `it adds ${bulkTypeWord(f.type)}`;
+      if (p.transcribed && (String(f.confirmation || '').trim() || f.cost != null || p.status === 'booked')) {
+        return 'it carries booking details read from a document';
+      }
+      return '';
+    }
+    const target = items.find(it => it && it.id === p.targetId);
+    if (!target) return 'its item is no longer on the trip';
+    if (!AGENDA_REPLACEABLE_TYPES.includes(target.type)) return `it changes ${bulkTypeWord(target.type)}`;
+    if (target.status === 'booked') return 'its item is booked';
+    if (target.status === 'cancelled') return 'its item is cancelled';
+    if (!AGENDA_REPLACEABLE_STATUSES.includes(target.status || 'to-book')) return 'its item has an unknown status';
+    if (String(target.confirmation || '').trim()) return 'its item has a confirmation number';
+    if (p.op === 'update' && p.fields && p.fields.type !== undefined && !AGENDA_REPLACEABLE_TYPES.includes(p.fields.type)) {
+      return `it turns the item into ${bulkTypeWord(p.fields.type)}`;
+    }
+    // An update cannot reach a price (validateTripAction routes a model's
+    // number to the estimate), but a removal takes the price with it.
+    if (p.op === 'remove' && hasPaymentFacts(target)) return 'its item has a price or payment details';
+    return '';
+  }
+
+  // What the card showed as "before" for the fields this change writes, so a
+  // batch (and the card's own button) can tell that the item has changed since
+  // and refuse rather than overwrite the newer text. A removal compares every
+  // field the traveller can edit: deleting an item edited after the suggestion
+  // was made would throw that edit away unseen.
+  const BASE_KEYS_FOR = {
+    cost: ['estCost', 'estCostCurrency'], costCurrency: ['estCostCurrency'],
+    title: ['title', 'meal'], type: ['type', 'meal'],
+  };
+  const REMOVE_BASE_KEYS = ['type', 'title', 'location', 'startDate', 'endDate', 'startTime', 'endTime', 'status',
+    'details', 'mapsQuery', 'meal', 'cost', 'costCurrency', 'costNote', 'estCost', 'estCostCurrency',
+    'confirmation', 'bookBy', 'payment', 'paidBy'];
+  function proposalBase(target, p) {
+    if (!target || !p || (p.op !== 'update' && p.op !== 'remove')) return '';
+    const keys = p.op === 'remove' ? REMOVE_BASE_KEYS
+      : [...new Set(Object.keys(p.fields || {}).flatMap(k => BASE_KEYS_FOR[k] || [k]))].sort();
+    return JSON.stringify(keys.map(k => [k, target[k] === undefined || target[k] === '' ? null : target[k]]));
+  }
+
+  const bulkAddKey = f => [f.type, String(f.title || '').trim().toLowerCase(), f.startDate || '', f.startTime || ''].join('|');
+
+  /**
+   * Sort a batch of proposals against the trip as it is NOW. `entries` are
+   * `{ id, action, base }` (base: proposalBase as the card showed it, or '').
+   * Every entry lands in exactly one list:
+   *   apply     - `{ id, proposal }`, safe to write together
+   *   stale     - no longer valid against the trip, or its item changed since
+   *   conflicts - two or more entries change the same item, or add the same
+   *               thing: NONE of them is applied, so neither silently wins
+   *   attention - valid, but needs its own card (proposalAttention)
+   */
+  function planProposalBatch(entries, trip) {
+    const items = (trip && Array.isArray(trip.items)) ? trip.items : [];
+    const out = { apply: [], stale: [], conflicts: [], attention: [] };
+    const valid = [];
+    for (const e of entries || []) {
+      const res = validateTripAction(e.action, trip);
+      if (!res.ok) { out.stale.push({ id: e.id, reason: 'it no longer matches the trip' }); continue; }
+      const p = res.proposal;
+      if (e.base && proposalBase(items.find(it => it && it.id === p.targetId), p) !== e.base) {
+        out.stale.push({ id: e.id, reason: 'its item changed after this suggestion was made' });
+        continue;
+      }
+      valid.push({ id: e.id, p });
+    }
+    const keyOf = v => (v.p.op === 'add' ? 'add:' + bulkAddKey(v.p.fields || {}) : 'item:' + v.p.targetId);
+    const seen = new Map();
+    for (const v of valid) seen.set(keyOf(v), (seen.get(keyOf(v)) || 0) + 1);
+    for (const v of valid) {
+      if (seen.get(keyOf(v)) > 1) {
+        out.conflicts.push({ id: v.id, reason: v.p.op === 'add'
+          ? 'the same addition appears more than once in this batch'
+          : 'another change in this batch also changes or removes this item' });
+        continue;
+      }
+      const why = proposalAttention(v.p, trip);
+      if (why) out.attention.push({ id: v.id, reason: why, proposal: v.p });
+      else out.apply.push({ id: v.id, proposal: v.p });
+    }
+    return out;
+  }
+
+  // The fields an update card shows as before -> after, in reading order. The
+  // estimate is shown because that is where a model's price lands; status,
+  // confirmation and payment are absent because an update cannot write them.
+  const DIFF_FIELDS = ['type', 'meal', 'title', 'location', 'startDate', 'startTime', 'endDate', 'endTime',
+    'estCost', 'estCostCurrency', 'costNote', 'mapsQuery', 'details'];
+  const diffText = v => (v == null ? '' : String(v));
+  function itemFieldChanges(before, after) {
+    const a = before || {}, b = after || {};
+    return DIFF_FIELDS.filter(k => diffText(a[k]) !== diffText(b[k]))
+      .map(k => ({ field: k, before: diffText(a[k]), after: diffText(b[k]) }));
+  }
+
+  // Word-level diff of two texts as `{ op: 'same'|'del'|'ins', text }` runs,
+  // whitespace kept, so joining the 'same'+'del' runs gives `a` back and the
+  // 'same'+'ins' runs give `b`. The common head and tail are cut first, which
+  // is all a typical edit (one reference removed from a paragraph) needs; the
+  // middle is an LCS, bounded so a rewritten 5,000-character note costs a
+  // whole-middle replace instead of a 25-million-cell table.
+  const DIFF_LCS_MAX = 250000;
+  function wordDiff(a, b) {
+    const ta = String(a == null ? '' : a).match(/\s+|[^\s]+/g) || [];
+    const tb = String(b == null ? '' : b).match(/\s+|[^\s]+/g) || [];
+    let head = 0;
+    while (head < ta.length && head < tb.length && ta[head] === tb[head]) head++;
+    let tail = 0;
+    while (tail < ta.length - head && tail < tb.length - head
+      && ta[ta.length - 1 - tail] === tb[tb.length - 1 - tail]) tail++;
+    const ma = ta.slice(head, ta.length - tail), mb = tb.slice(head, tb.length - tail);
+    const ops = [];
+    const push = (op, text) => {
+      if (!text) return;
+      const last = ops[ops.length - 1];
+      if (last && last.op === op) last.text += text; else ops.push({ op, text });
+    };
+    push('same', ta.slice(0, head).join(''));
+    if (ma.length * mb.length > DIFF_LCS_MAX) {
+      push('del', ma.join(''));
+      push('ins', mb.join(''));
+    } else {
+      const n = ma.length, m = mb.length;
+      const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+      for (let i = n - 1; i >= 0; i--) {
+        for (let j = m - 1; j >= 0; j--) L[i][j] = ma[i] === mb[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+      }
+      let i = 0, j = 0;
+      while (i < n && j < m) {
+        if (ma[i] === mb[j]) { push('same', ma[i]); i++; j++; }
+        else if (L[i + 1][j] >= L[i][j + 1]) { push('del', ma[i]); i++; }
+        else { push('ins', mb[j]); j++; }
+      }
+      while (i < n) push('del', ma[i++]);
+      while (j < m) push('ins', mb[j++]);
+    }
+    push('same', ta.slice(ta.length - tail).join(''));
+    // A word with punctuation stuck to it ("min (REF)." becoming "min.") is
+    // one token, so the token diff would strike all of it. A replaced run
+    // gives its shared characters back to the unchanged text, leaving only
+    // what actually went (" (REF)") marked.
+    const out = [];
+    const add = (op, text) => {
+      if (!text) return;
+      const last = out[out.length - 1];
+      if (last && last.op === op) last.text += text; else out.push({ op, text });
+    };
+    const high = c => c >= 0xd800 && c <= 0xdbff;
+    for (let i = 0; i < ops.length; i++) {
+      const o = ops[i], n = ops[i + 1];
+      if (o.op !== 'del' || !n || n.op !== 'ins') { add(o.op, o.text); continue; }
+      const x = o.text, y = n.text;
+      let p = 0;
+      while (p < x.length && p < y.length && x[p] === y[p]) p++;
+      if (p && high(x.charCodeAt(p - 1))) p--;
+      let q = 0;
+      while (q < x.length - p && q < y.length - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
+      if (q && high(x.charCodeAt(x.length - 1 - q))) q--;
+      add('same', x.slice(0, p));
+      add('del', x.slice(p, x.length - q));
+      add('ins', y.slice(p, y.length - q));
+      add('same', x.slice(x.length - q));
+      i++;
+    }
+    return out;
+  }
+
+  // The diff a card can show: an unchanged run longer than `ctx` words on each
+  // side of a change keeps only those words, with an ellipsis where text was
+  // left out, so the one removed reference in a long note sits in view.
+  function diffExcerpt(ops, ctx = 8) {
+    const words = s => s.match(/\s+|[^\s]+/g) || [];
+    const keep = (toks, n, fromEnd) => {
+      let seen = 0, k = fromEnd ? toks.length : 0;
+      if (fromEnd) { while (k > 0 && seen < n) { k--; if (/\S/.test(toks[k])) seen++; } return toks.slice(k).join(''); }
+      while (k < toks.length && seen < n) { if (/\S/.test(toks[k])) seen++; k++; }
+      return toks.slice(0, k).join('');
+    };
+    return ops.map((o, i) => {
+      if (o.op !== 'same') return o;
+      const toks = words(o.text);
+      const count = toks.filter(t => /\S/.test(t)).length;
+      const first = i === 0, last = i === ops.length - 1;
+      if (first && last) return o;
+      if (first) return count > ctx ? { op: 'same', text: '… ' + keep(toks, ctx, true).trimStart(), elided: true } : o;
+      if (last) return count > ctx ? { op: 'same', text: keep(toks, ctx, false).trimEnd() + ' …', elided: true } : o;
+      if (count <= ctx * 2) return o;
+      return { op: 'same', text: keep(toks, ctx, false).trimEnd() + ' … ' + keep(toks, ctx, true).trimStart(), elided: true };
+    });
+  }
+
   // ---------- assistant: prompt builders ----------
   const ASSIST_SCHEMA = 'Each item has: type (one of flight, transport, local, activity, stay, note), '
     + 'title, location, startDate (YYYY-MM-DD), startTime (HH:MM, 24h), endDate (YYYY-MM-DD, '
@@ -10254,7 +10551,7 @@ const TripLogic = (() => {
       'Leave realistic travel time between consecutive stops, for the real journey between those two places at that hour.',
       'Give ONE agenda: one item per stop, with no "group" field, no alternatives, no "option A / option B" and no second draft block. Alternatives belong in your prose, not in the JSON.',
       'Example of the exact shape (two items on two days, the second ending after midnight):\n```json\n'
-        + JSON.stringify(ASSIST_IMPORT_EXAMPLE) + '\n```',
+        + JSON.stringify({ tripActions: ASSIST_IMPORT_EXAMPLE.tripActions.map(a => ({ ...a, item: canonicalItem(a.item) })) }) + '\n```',
     ].join(' ');
   }
 
@@ -12958,11 +13255,14 @@ const TripLogic = (() => {
     FORECAST_CONDITIONS, forecastConditionKey, forecastCondition, forecastChipParts,
     setTempUnit, getTempUnit, tempSpan,
     extractTripActions, validateTripAction, buildAssistPackage, buildAssistSystemPrompt,
+    proposalAttention, proposalBase, planProposalBatch, itemFieldChanges, wordDiff, diffExcerpt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, validateAgendaItem, planAgendaImport,
     assistImportFormat, assistImportFields, ASSIST_IMPORT_EXAMPLE,
     sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
     AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_AI_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, TEXT_KEPT_WHOLE, DETAILS_MAX,
     packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
+    canonicalItem, canonicalTrip, canonicalTripFile, canonicalKey,
+    CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_PLACE_FIELDS, CANONICAL_ESSENTIAL_FIELDS, CANONICAL_PACKING_FIELDS, CANONICAL_FILE_FIELDS,
     textHash,
     fitAssistContext, ASSIST_DETAILS_BUDGET, ASSIST_TRUNCATED_NOTE,
     assistOptionRules, assistOriginNote, PLAN_MEAL_OPTIONS, PLAN_ACTIVITY_OPTIONS,

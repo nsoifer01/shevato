@@ -28,7 +28,8 @@ function seeded(extraItems = []) {
 }
 
 const stored = (storage) => storage.json(LS_KEY).trips[0];
-const byId = (items) => new Map(items.map((it) => [it.id, JSON.stringify(it)]));
+// the fixture's items in the canonical key order every save writes (2026-12-09)
+const byId = (items) => new Map(items.map((it) => [it.id, JSON.stringify(TL.canonicalItem(it))]));
 
 async function pasteAndAdd(app, text) {
   app.$('#assistPasteBox').value = text;

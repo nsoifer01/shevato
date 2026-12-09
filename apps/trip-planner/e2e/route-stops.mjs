@@ -731,6 +731,17 @@ export async function run({ base, cdpPort }) {
         Math.abs(aquaShown - aquaMi) <= 0.06, JSON.stringify(row('Aqua Park')), s);
       await t(`${L}: the untimed check-in is not a mid-day stop (no leg of its own)`,
         !row('Bayview Grand Hotel').chip, JSON.stringify(row('Bayview Grand Hotel')), s);
+      // real-trip audit: the check-in row says where the route reaches it, and
+      // the check-out row sits above the 09:00 leg that leaves that hotel
+      const rowExtra = await evaluate(s, `(() => { const rs = [...document.querySelectorAll('${sel} .dc-event')];
+        const titleOf = r => { const el = r.querySelector('.dc-title'); return el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : ''; };
+        const ci = rs.find(r => titleOf(r) === 'Bayview Grand Hotel'); const n = ci && ci.querySelector('.dc-defer');
+        return { note: n ? n.textContent.trim() : '', order: rs.map(titleOf) }; })()`);
+      await t(`${L}: the untimed check-in row says the route reaches it at the end of the day`,
+        rowExtra.note === 'End of the day on the route', JSON.stringify(rowExtra), s);
+      await t(`${L}: the check-out row sits above the morning leg that leaves that hotel`,
+        rowExtra.order.indexOf('Sakura Lodge') >= 0 && rowExtra.order.indexOf('Sakura Lodge') < rowExtra.order.indexOf('Sakura Lodge to Bayview Grand Hotel'),
+        JSON.stringify(rowExtra.order), s);
       // the day's legs, by the rule: lodge -> bay (the morning leg), bay -> aqua,
       // aqua -> ramen, ramen -> dinner (the gallery is not located), dinner -> bay
       const legs = [[H.LODGE, H.BAY], [H.BAY, H.AQUA], [H.AQUA, H.RAMEN], [H.RAMEN, H.DINNER], [H.DINNER, H.BAY]];

@@ -254,7 +254,7 @@ export async function run({ base, cdpPort }) {
   /* ------------- O4. an overnight leg's landing on the landing day -------- */
   // 2026-12-09 audit: the flight home's landing day read "No plans yet".
   freshIds();
-  const homeFlight = item({ type: 'flight', title: 'Tokyo (HND) to Shreveport (SHV)', location: 'Tokyo', startDate: iso(32), startTime: '22:55', endDate: iso(33), endTime: '11:35', status: 'booked', cost: 700, costCurrency: 'USD' });
+  const homeFlight = item({ type: 'flight', title: 'Tokyo (HND) to Boise (BOI)', location: 'Tokyo', startDate: iso(32), startTime: '22:55', endDate: iso(33), endTime: '11:35', status: 'booked', cost: 700, costCurrency: 'USD' });
   const o4Trip = trip({
     name: 'Landing trip',
     items: [

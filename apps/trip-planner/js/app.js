@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 97;
+  const TP_BUILD = 98;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -133,9 +133,10 @@
     weatherKey, summarizeClimate, weatherLine, weatherRange, pickMonthSamples, docGuard,
     byokErrorMessage, FORECAST_DAYS, forecastEligible, climateEndYear, forecastKey, forecastFresh, freshForecasts, summarizeForecast, forecastLine, forecastChipParts,
     extractTripActions, validateTripAction, buildAssistPackage, buildAssistSystemPrompt,
+    proposalAttention, proposalBase, planProposalBatch, itemFieldChanges, wordDiff, diffExcerpt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
     agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
-    packDetailsForStorage, unpackDetailsFromStorage, textHash,
+    packDetailsForStorage, unpackDetailsFromStorage, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown, parseNote,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -271,12 +272,15 @@
   // "delete on A, switch to B, Undo" used to land back on A with the item still
   // deleted, and only a SECOND Undo restored it.
   let lastSavedKey = null;
-  const historyKey = () => JSON.stringify(db.trips);
+  // Key order is not content: an edit that only rebuilt an object in another
+  // key order must not become an Undo step or a repair write.
+  const historyKey = () => canonicalKey(db.trips);
   // THE STORED FORM. Notes over 500 characters are split so that copies of
   // the app from before build 89, which cut `details` to 500 on every load,
   // never see one over their limit (packDetailsForStorage). Every write of
-  // the db, and every snapshot compared against storage, goes through here.
-  const serializeDb = () => JSON.stringify(packDetailsForStorage(db));
+  // the db, and every snapshot compared against storage, goes through here,
+  // in the canonical key order every export uses (canonicalTripFile).
+  const serializeDb = () => JSON.stringify(canonicalTripFile(packDetailsForStorage(db)));
   function markSaved() { lastSaved = serializeDb(); lastSavedKey = historyKey(); }
   function noteRewrittenNotes(n) { if (n > 0) rewrittenNotesPending += n; }
 
@@ -402,7 +406,7 @@
     restoreSnapshot(snapshot);
     syncDeletedChats();
     const restore = assistUndo.get(snapshot);
-    if (restore) { assistUndo.delete(snapshot); restore(); }
+    if (restore) { assistUndo.delete(snapshot); restore(); refreshAllBulkBars(); }
     toast('Undone');
   }
   function redo() {
@@ -1441,8 +1445,8 @@
   // is unaffected.
   function tripDirectionsHtml(it) {
     // where the leg lands: its own query, else the stay or the airport its
-    // title names (legEndAttrs), so "Ebisuholic to InterContinental" opens
-    // directions to the InterContinental rather than offering nothing
+    // title names (legEndAttrs), so "Old Inn to Grand Bay Hotel" opens
+    // directions to the Grand Bay Hotel rather than offering nothing
     const stay = legDestStay(it);
     const arr = !stay && legArrivalIata(it) ? parseTravelArrival(it.title) : null;
     const dest = itemMapsQuery(it) || (stay ? itemMapsQuery(stay) : '') || (arr ? arr.label : '');
@@ -4363,7 +4367,7 @@
   // The item as its form opened, so Save can tell whether another tab or
   // device changed it meanwhile. The resolved place is left out: a lookup
   // landing in this tab attaches one, and the form carries it across anyway.
-  const itemEditKey = it => JSON.stringify({ ...it, place: undefined });
+  const itemEditKey = it => canonicalKey({ ...it, place: undefined });
   function openItemModal(itemId, preset) {
     ui.editingId = itemId;
     ui.itemTripId = openTripId;
@@ -4923,6 +4927,10 @@
       details: $('#inDetails').value.trim(),
     };
     if (carryEnd) Object.assign(it, carryHiddenEnd(prev, it));
+    // keys this app does not know (a newer build's field, a hand-edited file)
+    // ride the edit: the form rebuilds the item from its own fields, and a
+    // save must never discard what it cannot show (canonical JSON, 2026-12-09)
+    if (ui.editingId) keepUnknownKeys(it, prev, CANONICAL_ITEM_FIELDS);
     // Food & Drink stores the kind in its own field and NOTHING in the title:
     // the title the traveller typed is the venue's name and is saved verbatim.
     // Switching away from Food & Drink drops the field, so an item that stops
@@ -5650,13 +5658,13 @@
     e.preventDefault();
     const trip = tripForWrite(ui.essentialsTripId, '#essentialsOverlay');
     if (!trip) return;
-    const before = JSON.stringify(trip.essentials || null);
+    const before = canonicalKey(trip.essentials || null);
     const next = packEssentials(formEssentials());
     if (Object.keys(next).length) trip.essentials = next;
     else delete trip.essentials;
     // a save that changed nothing must not offer an Undo: it would step back
     // over whatever edit came before this dialog was opened
-    const changed = JSON.stringify(trip.essentials || null) !== before;
+    const changed = canonicalKey(trip.essentials || null) !== before;
     save('Trip essentials saved', changed ? undo : null);
     closeAllOverlays();
     syncUndoButtons();
@@ -5880,7 +5888,7 @@
   function exportTrip() {
     const t = activeTrip();
     const name = jsonFile().exportFilename('trip-planner', t.name, { fallback: 'trip' });
-    toast(`Exported to ${download(name, JSON.stringify({ app: 'trip-planner', version: 1, trip: t }, null, 2))}`);
+    toast(`Exported to ${download(name, JSON.stringify(canonicalTripFile({ app: 'trip-planner', version: 1, trip: t }), null, 2))}`);
   }
   function exportIcs() {
     const t = activeTrip();
@@ -5938,7 +5946,7 @@
   // error card's "Download a backup of all data".
   function exportAll() {
     const name = jsonFile().exportFilename('trip-planner', 'full-backup');
-    toast(`Exported to ${download(name, JSON.stringify({ app: 'trip-planner', ...db }, null, 2))}`);
+    toast(`Exported to ${download(name, JSON.stringify(canonicalTripFile({ app: 'trip-planner', ...db }), null, 2))}`);
   }
   function exportCsv() {
     const t = activeTrip();
@@ -6079,6 +6087,10 @@
       const out = sanitizeItem(raw, notes, travelers);
       if (!out) continue;
       if (raw.id != null) newIds.set(raw.id, out.id);
+      // the item's own creation stamp is kept: it is provenance, and the
+      // tie-break of same-time rows (only the id is fresh, so nothing collides)
+      if (typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))) out.createdAt = raw.createdAt;
+      keepUnknownKeys(out, raw, CANONICAL_ITEM_FIELDS);
       nt.items.push(out);
     }
     remapLegStayRefs(nt.items, newIds, false);
@@ -6124,8 +6136,19 @@
       if (unreadable) notes.push(`Packing list: ${unreadable} row${unreadable === 1 ? '' : 's'} had no text, so ${unreadable === 1 ? 'it was' : 'they were'} left out.`);
       if (overflow) notes.push(`Packing list: only the first 200 rows were imported, so ${overflow} more were left out.`);
     }
+    // a bare {items} file is its own envelope, so app/version are not trip keys
+    keepUnknownKeys(nt, t, [...CANONICAL_TRIP_FIELDS, ...CANONICAL_FILE_FIELDS]);
     stampCostCurrencies(nt, nt.currency);
     return nt;
+  }
+  // A key this app does not know (a newer copy's field, a hand-added note) is
+  // carried across an import as it was. Known keys always go through their own
+  // validation above, and the nested records (place, essentials, packing rows)
+  // are still rebuilt by theirs. "__proto__" is the one name never copied.
+  function keepUnknownKeys(out, raw, known) {
+    for (const k of Object.keys(raw)) {
+      if (k !== '__proto__' && !known.includes(k) && raw[k] !== undefined) out[k] = raw[k];
+    }
   }
 
   // An import that quietly rewrites money and dates hands back a different trip
@@ -6725,7 +6748,7 @@
   async function shareTrip() {
     if (typeof CompressionStream === 'undefined') { toastError('Sharing is not supported in this browser'); return; }
     const t = activeTrip();
-    const json = JSON.stringify({ version: 1, trip: slimTripForShare(t) });
+    const json = JSON.stringify(canonicalTripFile({ version: 1, trip: slimTripForShare(t) }));
     const compressed = await streamThrough(CompressionStream, new TextEncoder().encode(json));
     const url = shareBaseUrl() + SHARE_PREFIX + bytesToBase64url(compressed);
     // The fragment never travels to a server, so browsers handle very long
@@ -7463,12 +7486,12 @@
   // THE TWO ENDS A GROUND LEG'S TITLE NAMES (owner report, 2026-12-09). A
   // `local` or `transport` row written "A to B" says where it starts and where
   // it lands; the chain used to read neither unless the leg carried a maps
-  // query, so "Ebisuholic to InterContinental Tokyo Shinagawa" (the 09:00 bag
-  // drop) ended nowhere and the 10:00 aquarium was measured from Ebisuholic.
+  // query, so "Old Inn to Grand Bay Hotel" (the 09:00 bag drop) ended
+  // nowhere and the 10:00 aquarium was measured from the Old Inn.
   //   - B naming a stay is handled by legDestinationStay (the row IS the stay).
   //   - B carrying an airport code ("Phuket Airport (HKT)") lands at that
   //     airport, placed by the bundled table: `data-dist-iata`.
-  //   - A naming a stay ("Sugar Marina Kata to Phuket Airport (HKT)", after a
+  //   - A naming a stay ("Coral Reef Kata to Phuket Airport (HKT)", after a
   //     morning check-out and a beach club) means the traveller goes back to
   //     that hotel first, for the bags: `data-from-*`, one more stop just
   //     before the leg, which adds nothing when the day is already there.
@@ -7748,20 +7771,20 @@
       if (d.distTransfer) { stop.transfer = true; stop.title = d.distLabel || ''; }
       stops.push(stop);
     });
-    // A CHECK-IN IS A BOOKING, NOT A VISIT (owner report, 2026-12-09, Jan 8).
+    // A CHECK-IN IS A BOOKING, NOT A VISIT (owner report, 2026-12-09).
     // A stay has no time field; its check-in row sits at an ASSUMED 15:00 so
     // the card has an order, and that guess used to be a stop on the route:
-    // "Ginza walk -> InterContinental 3.6 mi -> museum 6.6 mi" on a day the
+    // "a walk -> the new hotel 3.6 mi -> museum 6.6 mi" on a day the
     // traveller only dropped bags there at 09:30 and checked in after a 19:45
-    // dinner, and on Jan 10 "TOKYO NODE -> Cross Hotel Kyoto 228 mi" by taxi,
+    // dinner, and on a train day "observatory -> the Kyoto hotel 228 mi" by taxi,
     // because 15:00 sorts before the 16:40 train. So on a day with no flight a
     // check-in is reached at the END of the day, as tonight's bed (the
     // `return` stop below), and a travel row that ends at the hotel ("Station
     // to <hotel>", a bag drop) is how an earlier visit is said. Flight days
     // keep dayRoute's own placement of the check-in against the flights.
     // On ANY day, a check-in that a travel row already lands at (a leg whose
-    // title or query names the hotel) is that row's to say: Jan 16's "BKK to
-    // Sotetsu Grand Fresa" at 16:30 carries the airport-to-hotel leg, not the
+    // title or query names the hotel) is that row's to say: a 16:30 "BKK to
+    // <hotel>" carries the airport-to-hotel leg, not the
     // check-in the card lists above it.
     const legKeys = new Set(rows.filter(r => r.dataset.distStrict === '1').map(r => r.dataset.distKey).filter(Boolean));
     // The one check-in that stays where the card lists it: right after a
@@ -7907,6 +7930,22 @@
         });
       }
       chain.rows.forEach((row, i) => writeDistChip(row, legs.get(i), prevOf.get(i) || null));
+      // An untimed check-in is LISTED at the assumed 15:00 but reached at the
+      // end of the day (see dayCardChain), so its row says so rather than
+      // contradicting the route above it (real-trip audit 2026-12-09).
+      const deferredIds = new Set(chain.stops.filter(st => st.deferred && typeof st.id === 'number').map(st => st.id));
+      chain.rows.forEach((row, i) => {
+        const facts = row.querySelector('.dc-facts');
+        let note = row.querySelector('.dc-defer');
+        if (!deferredIds.has(i) || !facts) { if (note) note.remove(); return; }
+        if (!note) {
+          note = document.createElement('span');
+          note.className = 'dc-defer';
+          note.textContent = 'End of the day on the route';
+          note.title = 'A stay has no check-in time, so the day\'s route reaches this hotel after the last stop. For an earlier visit (a bag drop), add a travel leg that arrives at it ("Arrives at stay" in the leg\'s form).';
+          facts.insertBefore(note, facts.querySelector('.tp-maps-link'));
+        }
+      });
       paintAnchorWarning(cardEl, chain);
       paintDayRoute(cardEl, chain);
     });
@@ -8110,15 +8149,15 @@
         title="Every stop of this part of the day, in order, as one Google Maps route${l.mode === 'walking' ? ' in walking mode (every hop is short)' : ' with no travel mode chosen: Google Maps offers the ones that fit, and you switch there'}. For trains and metro between two stops, each row's Directions opens public transport.${esc(named)}${split}">
         <span class="tpm-label">${esc(label)}</span></a>`;
     }).join('');
-    const backNote = (back ? ` Includes the way ${cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? 'to tonight\'s stay' : 'back'}, ${back.to}${legs.some(l => l.id === 'return') && chain.stops.some(st => st.deferred) ? ' (with no check-in time set, the hotel is reached at the end of the day)' : ''}.` : '')
+    const backNote = (back ? ` Includes the way ${cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? 'to tonight\'s stay' : 'back'}, ${back.to}${legs.some(l => l.id === 'return') && chain.stops.some(st => st.deferred) ? ' (a stay has no check-in time, so the hotel is reached at the end of the day)' : ''}.` : '')
       + (flights.length ? ' Flights are not ground travel and are not in the total.' : '')
       + (transfers.length ? ' A transfer (⇄) is a transport whose mode is not set (a ferry, a train, a car): a straight line, never walked or driven here, and not in any Google Maps route.' : '')
       + (approx ? ' Some stops are only placed at their city\'s centre, so those legs are rough.' : '')
-      + (unplaced ? ' Stops that are not located are left out of the distances; "Locate this day\'s places" in the ⋯ menu looks them up on Google.' : '')
+      + (unplaced ? ' A stop the app has not located is left out of the distances, or counted from its city\'s centre when only its city is known (named "not located" either way); "Locate this day\'s places" in the ⋯ menu looks them up on Google.' : '')
       + (expiredNames.length ? ' Google lets an app keep a place\'s position for 29 days, then it must be looked up again; the Google Maps links still open those exact places.' : '');
     const legCount = totals.legCount + transfers.filter(l => l.km > 0).length;
     const totTitle = measured
-      ? `Straight-line distances between stops, summed over today's ${legCount} leg${legCount === 1 ? '' : 's'}. Not a routed distance (real streets and rail lines are longer) and not a travel mode: this app does not know how you travel. ${fmtDist(totals.byMode.walk)} of it is in hops under ${fmtDist(WALKABLE_KM)}, ${fmtDist(totals.byMode.ride)} in longer hops. Google Maps gives routed distances and times.${backNote}`
+      ? `Straight-line distances between stops, summed over today's ${legCount} leg${legCount === 1 ? '' : 's'}. Not a routed distance (real streets and rail lines are longer) and not a travel mode: this app does not know how you travel.${totals.legCount ? ` ${fmtDist(totals.byMode.walk)} of it is in hops under ${fmtDist(WALKABLE_KM)}, ${fmtDist(totals.byMode.ride)} in longer hops.` : ''} Google Maps gives routed distances and times.${backNote}`
       : `No distance could be measured for today.${backNote}`;
     const html = `<span class="dc-route-tot" title="${esc(totTitle)}">${tot}</span>
       <span class="dc-route-acts">
@@ -9048,7 +9087,7 @@
       const { from, to } = parseFlightAirports(title, list);
       if (!from || !to) return;
       // Only a title the pickers would have written is theirs to rewrite; a
-      // multi-leg "SHV to ATL to DTW to HND" or a note is the traveller's.
+      // multi-leg "BOI to ATL to DTW to HND" or a note is the traveller's.
       const composed = flightTitleFromAirports(from, to);
       flightPick = { from, to, wrote: title.trim() === composed ? composed : '' };
       $('#inFlightFrom').value = airportLabel(from);
@@ -11327,7 +11366,7 @@
     });
     // The approval is for THIS trip in THIS state: switching trips, or any
     // change to it (another tab, another device, an edit) is a new question.
-    const key = plan.ok ? `${trip && trip.id}|${textHash(trip ? JSON.stringify(trip.items) : '')}|${agendaApprovalKey(plan)}` : '';
+    const key = plan.ok ? `${trip && trip.id}|${textHash(trip ? canonicalKey(trip.items) : '')}|${agendaApprovalKey(plan)}` : '';
     if (plan.ok && plan.approvalRequired.length && agendaState.approvedKey && agendaState.approvedKey === key) {
       plan = { ...plan, ready: true };
     }
@@ -13400,6 +13439,7 @@
         ? alternativeSetCard(entry, trip)
         : proposalCard(entry.proposal.pid, entry.proposal, trip));
     }
+    mountBulkBar(container);
     hydrateRatings(container);
     refreshDistances();
   }
@@ -13413,6 +13453,7 @@
         ? alternativeSetCard(entry, trip)
         : proposalCard(entry.proposal.pid, entry.proposal, trip));
     }
+    mountBulkBar(container);
     // One request for the whole reply, not one per card and never one per
     // candidate: a full day of proposals is 1-2 batched calls.
     hydrateRatings(container);
@@ -13681,11 +13722,18 @@
     const opWord = p.op === 'add' ? 'Add' : (p.op === 'update' ? 'Update' : 'Remove');
     // a destructive proposal takes the destructive button, not a green one
     const acceptCls = p.op === 'remove' ? 'btn danger' : 'btn primary';
+    const target = p.op !== 'add' && trip ? trip.items.find(x => x.id === p.targetId) : null;
+    // the item as this card shows it, so a press can tell it changed since
+    card.dataset.base = proposalBase(target, p);
+    // '' when a batch may apply it, else why it needs its own press
+    card.dataset.attn = proposalAttention(p, trip);
+    card.dataset.label = `${opWord}: ${d.title || '(no title)'}`;
     card.innerHTML = `
       <div class="ap-op">${opWord}</div>
       <div class="ap-title">${esc(d.title || '(no title)')}</div>
       ${meta ? `<div class="ap-meta">${esc(meta)}</div>` : ''}
       ${costStr ? `<div class="ap-cost"${d.estCost != null ? ` title="${esc(EST_COST_TITLE)}"` : ''}>${esc(costStr)}</div>` : ''}
+      ${p.op === 'update' && target ? proposalDiffHtml(target, p, trip) : ''}
       ${p.duplicateOf ? '<div class="ap-dup">Already on your plan at this time</div>' : ''}
       ${p.op === 'add' && p.held ? p.held.map(r => `<div class="ap-dup ap-held">${esc(heldSentence(r))}</div>`).join('') : ''}
       ${proposalDistHtml(p, trip)}
@@ -13696,6 +13744,51 @@
         <button type="button" class="btn assist-reject" data-act="reject-proposal">Dismiss</button>
       </div>`;
     return card;
+  }
+
+  // WHAT AN UPDATE CHANGES, field by field. The card used to show the item's
+  // name, date and time as they would be after the change, which for a change
+  // to the notes, the place or the price showed nothing at all. "After" is
+  // computed by the write path itself (applyProposalUpdate on a copy), so the
+  // card cannot promise a different result than the press produces. Unchanged
+  // fields are left out; long text shows a word-level diff trimmed to the
+  // words around each change, so one removed reference in a long note is the
+  // thing in view.
+  const DIFF_LABELS = {
+    type: 'Type', meal: 'Kind', title: 'Title', location: 'Place', startDate: 'Date', startTime: 'Time',
+    endDate: 'End date', endTime: 'End time', estCost: 'Estimated price', estCostCurrency: 'Estimate currency',
+    costNote: 'Cost note', mapsQuery: 'Maps search', details: 'Details',
+  };
+  const DIFF_LONG = 60;
+  function diffValue(field, v) {
+    if (v === '') return '';
+    if (field === 'type') return (TYPE_META[v] || {}).label || v;
+    if (field === 'meal') return mealLabel(v) || v;
+    if ((field === 'startDate' || field === 'endDate') && isIsoDate(v)) return fmtDate(v);
+    if ((field === 'startTime' || field === 'endTime') && /^\d{2}:\d{2}$/.test(v)) return fmtTime(v);
+    return v;
+  }
+  function proposalDiffHtml(target, p, trip) {
+    const after = { ...target };
+    applyProposalUpdate(after, p, trip);
+    const changes = itemFieldChanges(target, after);
+    if (!changes.length) return '<div class="ap-diff-none">This changes nothing on the item.</div>';
+    const empty = '<span class="ap-empty">(empty)</span>';
+    const rows = changes.map(c => {
+      const was = diffValue(c.field, c.before), now = diffValue(c.field, c.after);
+      let val;
+      if (c.field === 'details' || was.length > DIFF_LONG || now.length > DIFF_LONG) {
+        val = '<span class="ap-wdiff">' + diffExcerpt(wordDiff(was, now)).map(o => (o.op === 'del'
+          ? `<del><span class="ap-sr">removed: </span>${esc(o.text)}</del>`
+          : o.op === 'ins' ? `<ins><span class="ap-sr">added: </span>${esc(o.text)}</ins>` : esc(o.text))).join('') + '</span>';
+      } else {
+        val = `<span class="ap-was"><span class="ap-sr">was </span>${was ? esc(was) : empty}</span>`
+          + '<span class="ap-to" aria-hidden="true"> → </span>'
+          + `<span class="ap-now"><span class="ap-sr">, now </span>${now ? esc(now) : empty}</span>`;
+      }
+      return `<div class="ap-diff-row"><dt>${esc(DIFF_LABELS[c.field] || c.field)}</dt><dd>${val}</dd></div>`;
+    });
+    return `<dl class="ap-diff">${rows.join('')}</dl>`;
   }
 
   // mapsQuery is a first-class item field. It used to be flattened into the
@@ -13923,25 +14016,95 @@
     };
   }
 
+  // EVERYTHING acceptProposal checks before it writes, as a verdict rather
+  // than a dialog, so a batch (applyProposalBatch) asks each card exactly what
+  // the card's own button asks. `opts` carries the card's own answers: the
+  // second press of "Add anyway" and the held-back confirmation.
+  function proposalVerdict(pid, card, opts) {
+    const o = opts || {};
+    const action = assistActions.get(pid);
+    if (!action) return { kind: 'gone' };
+    // The trip the card was made for (stamped by proposalCard and
+    // alternativeSetCard), never whichever trip is open by now.
+    const trip = db.trips.find(t => t.id === card.dataset.tripId) || null;
+    if (!trip) return { kind: 'tripGone' };
+    const res = validateTripAction(action, trip); // re-validate against CURRENT state
+    if (!res.ok) return { kind: 'stale', trip };
+    const p = res.proposal;
+    // The card showed its item as it was when the card was drawn (the diff's
+    // "before"). If the fields this change writes have changed since, the
+    // change was written against text that no longer exists: applying it
+    // would overwrite the newer text unseen.
+    const base = card.dataset.base || '';
+    if (base && proposalBase(trip.items.find(x => x.id === p.targetId), p) !== base) return { kind: 'stale', trip };
+    if (p.op === 'add' && p.duplicateOf && !o.addAnyway) return { kind: 'duplicate', p, trip };
+    if (p.op === 'add' && p.held && !o.heldOk) return { kind: 'held', p, trip };
+    const refused = closedHoursFor(p, trip);
+    if (refused) return { kind: 'closed', p, trip, refused };
+    return { kind: 'ok', p, trip };
+  }
+
+  // One proposal's write onto `items` (a copy commitProposalWrite owns). An
+  // updated item is replaced by an updated COPY, never edited in place, so
+  // the array the trip held before is untouched and a refused save can hand
+  // it straight back. Null when the target is gone.
+  function applyProposalTo(items, p, trip) {
+    if (p.op === 'add') { const added = proposalToItem(p, trip); items.push(added); return added; }
+    const idx = items.findIndex(x => x.id === p.targetId);
+    if (idx < 0) return null;
+    if (p.op === 'remove') return items.splice(idx, 1)[0];
+    const it = { ...items[idx] };
+    applyProposalUpdate(it, p, trip);
+    items[idx] = it;
+    return it;
+  }
+
+  // THE WRITE an accepted proposal makes, for one card or a whole batch: the
+  // writes land on a copy of the items array, then ONE save, so a batch is one
+  // undo step. A refused save (storage full) restores the array the trip held
+  // before, so nothing in memory claims a change that storage does not hold
+  // and no card may say "Updated"; the banner goes back to what it said
+  // before, as the agenda and file imports do, and the caller says why.
+  // `write` returning false aborts with nothing changed.
+  function commitProposalWrite(trip, write) {
+    const before = trip.items;
+    trip.items = before.slice();
+    if (write(trip.items) === false) { trip.items = before; return { aborted: true }; }
+    const failedBefore = saveFailed;
+    const entry = lastSaved;
+    if (!save()) {
+      trip.items = before;
+      setSaveFailed(failedBefore);
+      render();
+      return { failed: true };
+    }
+    return { entry: undoPast[undoPast.length - 1] === entry ? entry : null };
+  }
+  // The card is not data, so its restore rides on the history entry the
+  // write pushed (undo() reads it back).
+  function rememberCardRestore(entry, fn) {
+    if (!entry) return;
+    assistUndo.set(entry, fn);
+    if (assistUndo.size > HISTORY_MAX) assistUndo.delete(assistUndo.keys().next().value);
+  }
+  const PROPOSAL_SAVE_FAILED = 'Could not save (this device\'s storage is full), so nothing was changed.';
+
   function acceptProposal(pid, card, restore) {
     // A shared trip is read-only: the item would paint as added and exist
     // nowhere. The assistant cannot be opened there either (see openAssist).
     if (sharedMode) { toast('This is a shared copy. Import it as your trip to add to it.'); return; }
-    const action = assistActions.get(pid);
-    if (!action) return;
+    if (!assistActions.has(pid)) return;
     const putCardBack = restore || assistCardSnapshot(card);
-    // The trip the card was made for (stamped by proposalCard and
-    // alternativeSetCard), never whichever trip is open by now.
-    const trip = db.trips.find(t => t.id === card.dataset.tripId) || null;
-    if (!trip) { toastError(TRIP_GONE); assistActions.delete(pid); markProposalStale(card); return; }
-    const res = validateTripAction(action, trip); // re-validate against CURRENT state
-    if (!res.ok) { assistActions.delete(pid); markProposalStale(card); return; }
-    const p = res.proposal;
+    const v = proposalVerdict(pid, card, { addAnyway: card.dataset.addAnyway === '1', heldOk: card.dataset.heldOk === pid });
+    if (v.kind === 'gone') return;
+    if (v.kind === 'tripGone') { toastError(TRIP_GONE); assistActions.delete(pid); markProposalStale(card); refreshBulkBarOf(card); return; }
+    if (v.kind === 'stale') { assistActions.delete(pid); markProposalStale(card); refreshBulkBarOf(card); return; }
+    const { p, trip } = v;
     // Something already on the plan (the same booking read twice) is added
     // only from a button that says "Add anyway": a second copy counts its
     // price twice. proposalCard labels it up front; a duplicate that appeared
     // after the card was drawn relabels it here and waits for a second press.
-    if (p.op === 'add' && p.duplicateOf && card.dataset.addAnyway !== '1') {
+    if (v.kind === 'duplicate') {
       card.dataset.addAnyway = '1';
       const btn = card.querySelector('.assist-accept');
       if (btn) btn.textContent = 'Add anyway';
@@ -13952,7 +14115,7 @@
     // outside the trip) is added from here only after a confirmation that
     // names it. The pid is stamped, so picking another option in a set asks
     // again.
-    if (p.op === 'add' && p.held && card.dataset.heldOk !== pid) {
+    if (v.kind === 'held') {
       confirmDialog('Add it anyway?', `${p.held.map(heldSentence).join(' ')} The agenda import holds this back for the same reason.`,
         'Add anyway', () => { card.dataset.heldOk = pid; acceptProposal(pid, card, restore); }, { icon: '⚠️', tone: 'primary' });
       return;
@@ -13969,8 +14132,8 @@
     // save is a manual traveller item (the form deliberately never gates on
     // hours, in either state: a person scheduling against a listing is a
     // deliberate act, and the Days view still flags it instead).
-    const refused = closedHoursFor(p, trip);
-    if (refused) {
+    if (v.kind === 'closed') {
+      const refused = v.refused;
       const title = p.display.title || 'this venue';
       let heading, sentence;
       if (refused.kind === 'closingSoon') {
@@ -14028,52 +14191,42 @@
       return;
     }
     let addedItem = null;
-    if (p.op === 'add') {
-      const added = proposalToItem(p, trip);
-      // A re-pick after "Change choice" REPLACES the earlier pick from this
-      // same set: the prior item is found by the id recorded at accept time
-      // (never by title/date guessing) and removed in the SAME save as the new
-      // add, so undo restores both together and the itinerary never holds two
-      // dinners from one decision. Two safe outs: an item the traveller
-      // deleted is simply gone (nothing to remove), and an item they EDITED
-      // since (fingerprint mismatch) is kept, because destroying their changes
-      // to honour a card would be worse than one extra row.
-      const prior = assistChoice.get(card);
-      let keptEdited = false;
-      if (prior && prior.addedId) {
-        const idx = trip.items.findIndex(x => x.id === prior.addedId);
-        if (idx >= 0) {
-          if (assistItemFingerprint(trip.items[idx]) === prior.fingerprint) trip.items.splice(idx, 1);
-          else keptEdited = true;
+    let keptEdited = false;
+    const done = commitProposalWrite(trip, items => {
+      if (p.op === 'add') {
+        // A re-pick after "Change choice" REPLACES the earlier pick from this
+        // same set: the prior item is found by the id recorded at accept time
+        // (never by title/date guessing) and removed in the SAME save as the
+        // new add, so undo restores both together and the itinerary never
+        // holds two dinners from one decision. Two safe outs: an item the
+        // traveller deleted is simply gone (nothing to remove), and an item
+        // they EDITED since (fingerprint mismatch) is kept, because destroying
+        // their changes to honour a card would be worse than one extra row.
+        const prior = assistChoice.get(card);
+        if (prior && prior.addedId) {
+          const idx = items.findIndex(x => x.id === prior.addedId);
+          if (idx >= 0) {
+            if (assistItemFingerprint(items[idx]) === prior.fingerprint) items.splice(idx, 1);
+            else keptEdited = true;
+          }
         }
       }
-      trip.items.push(added);
-      addedItem = added;
-      if (keptEdited) toast('You edited the earlier pick, so it was kept; the new choice was added alongside it.');
-      // Nothing else to do for the distance chips: the accepted place is now an
-      // ITINERARY item, so proposalOrigin finds it on the next repaint like any
-      // other plan for that hour, on that day, at its own time. This used to be
-      // a separate "last accepted point" the panel carried alongside the trip,
-      // which was one more thing to keep in step with the day, the clock and
-      // the focus - and the reason a pre-add figure could disagree with the
-      // post-add one.
-    } else if (p.op === 'update') {
-      const it = trip.items.find(x => x.id === p.targetId);
-      if (!it) { assistActions.delete(pid); markProposalStale(card); return; }
-      applyProposalUpdate(it, p, trip);
-    } else {
-      const idx = trip.items.findIndex(x => x.id === p.targetId);
-      if (idx < 0) { assistActions.delete(pid); markProposalStale(card); return; }
-      trip.items.splice(idx, 1);
-    }
+      // Nothing else to do for the distance chips: an accepted place is now an
+      // ITINERARY item, so proposalOrigin finds it on the next repaint like
+      // any other plan for that hour, on that day, at its own time.
+      const out = applyProposalTo(items, p, trip);
+      if (!out) return false;
+      if (p.op === 'add') addedItem = out;
+      return true;
+    });
+    if (done.aborted) { assistActions.delete(pid); markProposalStale(card); refreshBulkBarOf(card); return; }
+    // Storage refused the write and the trip is back as it was: the card stays
+    // exactly as it is, ready to be pressed again, and says nothing happened.
+    if (done.failed) { putCardBack(); toastError(PROPOSAL_SAVE_FAILED); refreshBulkBarOf(card); return; }
+    if (keptEdited) toast('You edited the earlier pick, so it was kept; the new choice was added alongside it.');
     // the undo history covers the DATA via the save() choke point; the card is
     // not data, so its restore rides along on the same history entry
-    const entry = lastSaved;
-    save();
-    if (undoPast[undoPast.length - 1] === entry) {
-      assistUndo.set(entry, putCardBack);
-      if (assistUndo.size > HISTORY_MAX) assistUndo.delete(assistUndo.keys().next().value);
-    }
+    rememberCardRestore(done.entry, putCardBack);
     render();
     assistActions.delete(pid);
     // an accepted SET remembers its pick so "Change choice" can reopen it;
@@ -14088,9 +14241,351 @@
       });
     }
     markProposalDone(card, p.op, isSet && addedItem ? (p.display.title || '') : '');
+    refreshBulkBarOf(card);
     // the accepted card leaves the route and every remaining chip re-measures
     // from the new anchor, without a reload
     refreshDistances();
+  }
+
+  // ---------- bulk approval: one reply, many proposals ----------
+  // A reply holding two or more proposals a batch may apply gets a sticky bar
+  // at its head: counts, a checkbox per eligible card, Apply selected / Apply
+  // all / Dismiss selected / Dismiss all. A batch asks every card what its own
+  // button asks (proposalVerdict), then planProposalBatch sorts out what may
+  // be written together; what it may not keeps its card, with the reason on
+  // it. The write is commitProposalWrite: one save, one undo step, one render.
+  // Per-reply state lives in a WeakMap on the container, so a cleared thread
+  // or a switched trip drops it with the DOM.
+  const bulkState = new WeakMap();
+  const BULK_OP_WORD = { add: 'Add', update: 'Update', remove: 'Remove' };
+  const bulkBoxOf = el => (el && el.closest ? el.closest('.assist-proposals') : null);
+  const refreshBulkBarOf = card => refreshBulkBar(bulkBoxOf(card));
+  const bulkCards = box => [...box.querySelectorAll(':scope > .assist-proposal')];
+  const isPendingCard = c => !c.classList.contains('done') && !c.classList.contains('stale');
+  const isBulkCard = c => c.dataset.attn === '' && !!c.dataset.proposalId && !c.classList.contains('invalid')
+    && !c.classList.contains('assist-set');
+  const bulkEligible = box => bulkCards(box).filter(c => isPendingCard(c) && isBulkCard(c) && assistActions.has(c.dataset.proposalId));
+  const bulkSelected = box => bulkEligible(box).filter(c => { const b = c.querySelector('.ap-sel-box'); return !!b && b.checked; });
+
+  function bulkCounts(box) {
+    const pending = bulkCards(box).filter(isPendingCard);
+    const single = pending.filter(c => c.dataset.proposalId && !c.classList.contains('invalid'));
+    return {
+      total: pending.length,
+      add: single.filter(c => c.dataset.op === 'add').length,
+      update: single.filter(c => c.dataset.op === 'update').length,
+      remove: single.filter(c => c.dataset.op === 'remove').length,
+      invalid: pending.filter(c => c.classList.contains('invalid')).length,
+      attention: pending.filter(c => !c.classList.contains('invalid') && !isBulkCard(c)).length,
+      eligible: bulkEligible(box).length,
+      selected: bulkSelected(box).length,
+    };
+  }
+  function bulkCountsText(n) {
+    const parts = [];
+    if (n.add) parts.push(`${n.add} to add`);
+    if (n.update) parts.push(`${n.update} to update`);
+    if (n.remove) parts.push(`${n.remove} to remove`);
+    const head = `${plural(n.total, 'suggestion')}${parts.length ? ': ' + parts.join(', ') : ''}`;
+    const tail = [];
+    if (n.invalid) tail.push(`${n.invalid} cannot apply`);
+    if (n.attention) tail.push(`${n.attention} need${n.attention === 1 ? 's' : ''} your review`);
+    tail.push(`${n.selected} selected`);
+    return [head, ...tail].join(' · ');
+  }
+
+  // Mounted once, after a reply's cards are on the page. Two or more cards a
+  // batch could apply is the threshold: below it there is nothing to batch.
+  function mountBulkBar(box) {
+    if (!box || bulkState.has(box)) return;
+    if (bulkEligible(box).length < 2) return;
+    // lastBatch: the save the latest batch made (its Undo is live only while
+    // that save is still the latest); held: what the latest press left as cards
+    const st = { busy: false, lastBatch: null, held: [], details: false };
+    bulkState.set(box, st);
+    box.classList.add('ap-bulk-host');
+    for (const c of bulkCards(box)) {
+      if (!c.dataset.proposalId || c.classList.contains('invalid')) continue;
+      if (isBulkCard(c)) {
+        const op = c.querySelector('.ap-op');
+        if (op && !c.querySelector('.ap-sel')) {
+          op.insertAdjacentHTML('afterbegin', `<label class="ap-sel"><input type="checkbox" class="ap-sel-box" aria-label="${esc('Select: ' + (c.dataset.label || 'this suggestion'))}"></label>`);
+        }
+      } else if (c.dataset.attn && !c.querySelector('.ap-bulk-note')) {
+        bulkNote(c, `Not included in Apply all: ${c.dataset.attn}.`);
+      }
+    }
+    const bar = document.createElement('div');
+    bar.className = 'ap-bulk';
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', 'Apply or dismiss several suggestions');
+    bar.innerHTML = `
+      <div class="apb-head">
+        <label class="apb-all"><input type="checkbox" class="apb-all-box"> <span>Select all</span></label>
+        <span class="apb-counts"></span>
+      </div>
+      <div class="apb-actions">
+        <button type="button" class="btn primary" data-bulk="apply-all"></button>
+        <button type="button" class="btn" data-bulk="apply-selected"></button>
+        <button type="button" class="btn apb-dismiss" data-bulk="dismiss-selected">Dismiss selected</button>
+        <button type="button" class="btn apb-dismiss" data-bulk="dismiss-all">Dismiss all</button>
+      </div>
+      <p class="apb-status" role="status" aria-live="polite"></p>`;
+    const summary = document.createElement('div');
+    summary.className = 'apb-summary';
+    summary.hidden = true;
+    box.prepend(summary);
+    box.prepend(bar);
+    bar.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-bulk]');
+      if (!btn || btn.disabled) return;
+      const act = btn.dataset.bulk;
+      if (act === 'apply-all') bulkApplyAsk(box, bulkEligible(box));
+      else if (act === 'apply-selected') bulkApplyAsk(box, bulkSelected(box));
+      else if (act === 'dismiss-selected') bulkDismiss(box, bulkSelected(box));
+      else if (act === 'dismiss-all') bulkDismissAllAsk(box);
+    });
+    summary.addEventListener('click', e => {
+      const btn = e.target.closest('button[data-bulk]');
+      if (!btn) return;
+      if (btn.dataset.bulk === 'details') { st.details = !st.details; refreshBulkBar(box); }
+      else if (btn.dataset.bulk === 'undo') {
+        // the same guard every Undo toast has: only while this batch is
+        // still the latest save, never whatever was saved after it
+        if (st.lastBatch && lastSaved === st.lastBatch.snapshot) undo();
+        else toast('Something else was saved after this batch. Use Undo in the toolbar to step back.');
+      }
+    });
+    box.addEventListener('change', e => {
+      if (e.target.classList.contains('apb-all-box')) {
+        for (const c of bulkEligible(box)) { const b = c.querySelector('.ap-sel-box'); if (b) b.checked = e.target.checked; }
+        refreshBulkBar(box);
+      } else if (e.target.classList.contains('ap-sel-box')) refreshBulkBar(box);
+    });
+    refreshBulkBar(box);
+  }
+
+  function bulkNote(card, text) {
+    let n = card.querySelector('.ap-bulk-note');
+    if (!n) {
+      n = document.createElement('div');
+      n.className = 'ap-bulk-note';
+      const actions = card.querySelector('.ap-actions');
+      if (actions) actions.before(n); else card.appendChild(n);
+    }
+    n.textContent = text;
+  }
+
+  function refreshBulkBar(box) {
+    const st = box && bulkState.get(box);
+    if (!st || !box.isConnected) return;
+    const bar = box.querySelector(':scope > .ap-bulk');
+    const summary = box.querySelector(':scope > .apb-summary');
+    const n = bulkCounts(box);
+    bar.hidden = n.total === 0;
+    bar.querySelector('.apb-counts').textContent = bulkCountsText(n);
+    const all = bar.querySelector('.apb-all-box');
+    all.checked = n.eligible > 0 && n.selected === n.eligible;
+    all.indeterminate = n.selected > 0 && n.selected < n.eligible;
+    all.disabled = st.busy || n.eligible === 0;
+    const btn = sel => bar.querySelector(`[data-bulk="${sel}"]`);
+    btn('apply-all').textContent = `Apply all (${n.eligible})`;
+    btn('apply-selected').textContent = `Apply selected (${n.selected})`;
+    btn('apply-all').disabled = st.busy || n.eligible === 0;
+    btn('apply-selected').disabled = st.busy || n.selected === 0;
+    btn('dismiss-selected').disabled = st.busy || n.selected === 0;
+    btn('dismiss-all').disabled = st.busy || n.total === 0;
+    for (const b of box.querySelectorAll('.ap-sel-box')) b.disabled = st.busy;
+    // The compact line for everything this reply has finished with: applied
+    // cards (from the batch or one by one) and ones that could not be applied.
+    // The cards themselves are hidden by CSS while the bar is mounted.
+    const cards = bulkCards(box);
+    const done = cards.filter(c => c.classList.contains('done') && !c.classList.contains('assist-set'));
+    const stale = cards.filter(c => c.classList.contains('stale'));
+    const held = st.held.filter(h => h.card.isConnected && isPendingCard(h.card));
+    summary.hidden = !done.length && !stale.length && !held.length;
+    if (summary.hidden) { summary.innerHTML = ''; return; }
+    const head = [];
+    if (done.length) head.push(`✓ ${plural(done.length, 'change')} applied`);
+    if (stale.length) head.push(`${stale.length} could not be applied`);
+    if (held.length) head.push(`${held.length} left for your review`);
+    const canUndo = !!(st.lastBatch && lastSaved === st.lastBatch.snapshot);
+    const rows = [
+      ...done.map(c => `<li>${esc(c.dataset.label || 'Change')}</li>`),
+      ...stale.map(c => `<li class="apb-skip">${esc(c.dataset.label || 'Change')}: not applied, ${esc(c.dataset.skipReason || 'its item changed or is gone')}.</li>`),
+      ...held.map(h => `<li class="apb-held">${esc(h.card.dataset.label || 'Change')}: left as a card, ${esc(h.reason)}.</li>`),
+    ];
+    summary.innerHTML = `
+      <div class="apb-line">
+        <span class="apb-done">${esc(head.join(' · '))}</span>
+        <button type="button" class="btn apb-link" data-bulk="details" aria-expanded="${st.details}">${st.details ? 'Hide details' : 'View details'}</button>
+        ${canUndo ? '<button type="button" class="btn apb-link" data-bulk="undo">Undo</button>' : ''}
+      </div>
+      ${st.details ? `<ul class="apb-list">${rows.join('')}</ul>` : ''}`;
+  }
+  // after an undo has put cards back, every reply's line recounts
+  function refreshAllBulkBars() {
+    for (const box of document.querySelectorAll('.assist-proposals.ap-bulk-host')) refreshBulkBar(box);
+  }
+
+  // Asks each card what its own button would, without asking the traveller
+  // anything: a card that would need a dialog (Add anyway, a held-back clash,
+  // verified-closed hours) is left for its own card.
+  function bulkSort(cards) {
+    const trip = db.trips.find(t => t.id === (cards[0] && cards[0].dataset.tripId)) || null;
+    const out = { trip, apply: [], stale: [], held: [] };
+    if (!trip) return out;
+    const entries = [];
+    const byId = new Map();
+    for (const card of cards) {
+      const pid = card.dataset.proposalId;
+      if (card.dataset.tripId !== trip.id) { out.held.push({ card, reason: 'it was made for another trip' }); continue; }
+      const v = proposalVerdict(pid, card);
+      if (v.kind === 'gone') continue;
+      if (v.kind === 'stale') { out.stale.push({ card, reason: 'its item changed or is gone' }); continue; }
+      if (v.kind === 'duplicate') { out.held.push({ card, reason: 'it is already on your plan at this time' }); continue; }
+      if (v.kind === 'held') { out.held.push({ card, reason: `it ${v.p.held.join(' and ')}` }); continue; }
+      if (v.kind === 'closed') { out.held.push({ card, reason: 'Google lists the venue as closed or closing at that time' }); continue; }
+      byId.set(pid, card);
+      entries.push({ id: pid, action: assistActions.get(pid), base: card.dataset.base || '' });
+    }
+    const plan = planProposalBatch(entries, trip);
+    for (const s of plan.stale) out.stale.push({ card: byId.get(s.id), reason: s.reason });
+    for (const s of [...plan.conflicts, ...plan.attention]) out.held.push({ card: byId.get(s.id), reason: s.reason });
+    for (const a of plan.apply) out.apply.push({ card: byId.get(a.id), proposal: a.proposal });
+    return out;
+  }
+
+  function bulkApplyAsk(box, cards) {
+    if (sharedMode) { toast('This is a shared copy. Import it as your trip to add to it.'); return; }
+    const st = bulkState.get(box);
+    if (!st || st.busy || !cards.length) return;
+    const sorted = bulkSort(cards);
+    if (!sorted.trip) { toastError(TRIP_GONE); return; }
+    const n = { add: 0, update: 0, remove: 0 };
+    for (const a of sorted.apply) n[a.proposal.op]++;
+    if (!sorted.apply.length) {
+      const why = sorted.held.length ? `${plural(sorted.held.length, 'suggestion')} need${sorted.held.length === 1 ? 's' : ''} your review` : 'they no longer match the trip';
+      setBulkStatus(box, `Nothing to apply: ${why}.`);
+      bulkRun(box, cards, true);
+      return;
+    }
+    const what = [n.add ? `${n.add} to add` : '', n.update ? `${n.update} to update` : '', n.remove ? `${n.remove} to remove` : ''].filter(Boolean).join(', ');
+    const lines = [`${plural(sorted.apply.length, 'change')} to "${sorted.trip.name || 'this trip'}": ${what}.`];
+    if (n.remove) {
+      const names = sorted.apply.filter(a => a.proposal.op === 'remove').map(a => `"${a.proposal.display.title || '(no title)'}"`);
+      lines.push(`This removes ${names.length > 6 ? names.slice(0, 6).join(', ') + ` and ${names.length - 6} more` : names.join(', ')}.`);
+    }
+    if (sorted.held.length) lines.push(`${plural(sorted.held.length, 'suggestion')} need${sorted.held.length === 1 ? 's' : ''} your review and ${sorted.held.length === 1 ? 'stays' : 'stay'} as ${sorted.held.length === 1 ? 'a card' : 'cards'}.`);
+    if (sorted.stale.length) lines.push(`${sorted.stale.length} no longer ${sorted.stale.length === 1 ? 'matches' : 'match'} the trip and will be skipped.`);
+    lines.push('One Undo takes the whole batch back.');
+    confirmDialog(`Apply ${plural(sorted.apply.length, 'change')}?`, lines.join(' '),
+      `Apply ${plural(sorted.apply.length, 'change')}`, () => bulkRun(box, cards),
+      n.remove ? { icon: '🗑' } : { icon: '✓', tone: 'primary' });
+  }
+
+  function setBulkStatus(box, text) {
+    const s = box.querySelector(':scope > .ap-bulk .apb-status');
+    if (s) s.textContent = text;
+  }
+
+  // The press itself. The bar is disabled from here until the batch has
+  // finished, and the write runs a tick later so "Applying..." paints first; a
+  // second press, or a second confirm, finds `busy` and does nothing. Every
+  // card is asked again at this moment, never trusted from the dialog.
+  function bulkRun(box, cards, markOnly) {
+    const st = bulkState.get(box);
+    if (!st || st.busy) return;
+    st.busy = true;
+    if (!markOnly) setBulkStatus(box, `Applying ${plural(cards.length, 'change')}...`);
+    refreshBulkBar(box);
+    setTimeout(() => {
+      try { bulkCommit(box, cards, markOnly); }
+      finally { st.busy = false; refreshBulkBar(box); refreshDistances(); }
+    }, 0);
+  }
+
+  function bulkCommit(box, cards, markOnly) {
+    const st = bulkState.get(box);
+    const live = cards.filter(c => c.isConnected && isPendingCard(c) && assistActions.has(c.dataset.proposalId));
+    if (!live.length) { if (!markOnly) setBulkStatus(box, 'Nothing left to apply.'); return; }
+    const sorted = bulkSort(live);
+    if (!sorted.trip) {
+      for (const c of live) { assistActions.delete(c.dataset.proposalId); c.dataset.skipReason = 'the trip is no longer here'; markProposalStale(c); }
+      toastError(TRIP_GONE);
+      setBulkStatus(box, 'Nothing was applied: the trip is no longer here.');
+      return;
+    }
+    const markHeld = () => {
+      for (const h of sorted.held) bulkNote(h.card, `Not applied in the batch: ${h.reason}.`);
+      for (const s of sorted.stale) {
+        assistActions.delete(s.card.dataset.proposalId);
+        s.card.dataset.skipReason = s.reason;
+        markProposalStale(s.card);
+      }
+    };
+    if (markOnly || !sorted.apply.length) {
+      markHeld();
+      st.held = sorted.held;
+      if (!markOnly) setBulkStatus(box, `Nothing was applied: ${sorted.held.length} need your review, ${sorted.stale.length} no longer match the trip.`);
+      return;
+    }
+    const restores = sorted.apply.map(a => assistCardSnapshot(a.card));
+    const done = commitProposalWrite(sorted.trip, items => {
+      for (const a of sorted.apply) if (!applyProposalTo(items, a.proposal, sorted.trip)) return false;
+      return true;
+    });
+    if (done.aborted || done.failed) {
+      // Nothing was written and nothing in memory changed: every card stays
+      // exactly as it was, so the traveller can try again once there is room.
+      const msg = done.failed
+        ? `Could not save (this device's storage is full), so none of the ${plural(sorted.apply.length, 'change')} was applied.`
+        : 'The trip changed while applying, so nothing was applied. Try again.';
+      toastError(msg);
+      setBulkStatus(box, msg);
+      return;
+    }
+    // One history entry, so one Undo restores the whole batch AND puts every
+    // card it consumed back.
+    rememberCardRestore(done.entry, () => { for (const r of restores) r(); });
+    render();
+    for (const a of sorted.apply) {
+      assistActions.delete(a.card.dataset.proposalId);
+      markProposalDone(a.card, a.proposal.op);
+    }
+    markHeld();
+    for (const b of box.querySelectorAll('.ap-sel-box')) b.checked = false;
+    st.lastBatch = { snapshot: lastSaved };
+    st.held = sorted.held;
+    const parts = [`Applied ${plural(sorted.apply.length, 'change')}`];
+    if (sorted.stale.length) parts.push(`skipped ${sorted.stale.length} that no longer ${sorted.stale.length === 1 ? 'matches' : 'match'} the trip`);
+    if (sorted.held.length) parts.push(`left ${sorted.held.length} for your review`);
+    const msg = parts.join(', ');
+    setBulkStatus(box, msg + '.');
+    const snapshot = lastSaved;
+    toast(msg, () => { if (lastSaved === snapshot) undo(); });
+  }
+
+  // Dismissing writes nothing to the trip, so it needs no undo; it is the
+  // suggestions that go. Dismiss all asks first because a long reply is
+  // usually a paid answer, and "all" is one press away from "selected".
+  function bulkDismiss(box, cards) {
+    const st = bulkState.get(box);
+    if (!st || st.busy || !cards.length) return;
+    for (const c of cards) {
+      for (const pid of [c.dataset.proposalId, ...setPids(c)].filter(Boolean)) assistActions.delete(pid);
+      c.remove();
+    }
+    setBulkStatus(box, `Dismissed ${plural(cards.length, 'suggestion')}.`);
+    refreshBulkBar(box);
+    refreshDistances();
+  }
+  function bulkDismissAllAsk(box) {
+    const pending = bulkCards(box).filter(isPendingCard);
+    if (!pending.length) return;
+    confirmDialog(`Dismiss ${plural(pending.length, 'suggestion')}?`,
+      'They disappear from this reply. Nothing in your trip changes.',
+      'Dismiss all', () => bulkDismiss(box, bulkCards(box).filter(isPendingCard)), { icon: '✕', tone: 'primary' });
   }
 
   // ---------- "Up next" chip ----------
@@ -14604,7 +15099,16 @@
   // Proposal cards are rendered in two places now - the assistant panel and
   // the booking-import dialog - so the accept/reject delegation is a named
   // handler bound to both rather than an inline one bound to the panel.
+  // Every card action can change what a reply's bulk bar counts, so the bar
+  // recounts after each (the container is read first: a dismissed card is
+  // gone from the page by the time the action returns).
   function onProposalClick(e) {
+    const btn = e.target.closest('button[data-act]');
+    const box = btn && bulkBoxOf(btn);
+    proposalAct(e);
+    if (box) refreshBulkBar(box);
+  }
+  function proposalAct(e) {
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
     const card = btn.closest('.assist-proposal');
@@ -15391,7 +15895,7 @@
       // editing a different trip is not something to interrupt anyone about.
       const beforeId = openTripId;
       const findTrip = (id) => (db && Array.isArray(db.trips) ? db.trips.find(t => t.id === id) : null) || null;
-      const beforeTrip = beforeId ? JSON.stringify(findTrip(beforeId)) : null;
+      const beforeTrip = beforeId ? canonicalKey(findTrip(beforeId)) : null;
 
       db = loadDb();
       repairDb();
@@ -15413,9 +15917,10 @@
       //
       // Structural merge is the real fix and it is a much larger job. Making
       // the event VISIBLE is the honest thing to do meanwhile, and it is four
-      // lines. Compared on bytes, so a byte-identical echo says nothing, and
-      // only for the trip actually on screen.
-      const afterTrip = beforeId ? JSON.stringify(findTrip(beforeId)) : null;
+      // lines. Compared on content in canonical key order, so an echo that
+      // differs only in key order says nothing, and only for the trip
+      // actually on screen.
+      const afterTrip = beforeId ? canonicalKey(findTrip(beforeId)) : null;
       // The one delivery that DOES change the trip on screen: the trip open here
       // is gone, and ensureTrip above has already moved to another one.
       if (beforeTrip !== null && beforeTrip !== 'null' && afterTrip === 'null') {
@@ -15485,7 +15990,11 @@
       return;
     }
     if (key !== LS_KEY) return;
-    if (localStorage.getItem(LS_KEY) === lastSaved) return; // same bytes, nothing to reconcile
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw === lastSaved) return; // same bytes, nothing to reconcile
+    // same content in another key order (a copy of the app from before the
+    // canonical order): reloading would only throw this tab's Undo away
+    try { if (JSON.stringify(canonicalTripFile(JSON.parse(raw))) === lastSaved) return; } catch { /* unreadable: reconcile below */ }
     const beforeId = openTripId;
     const hadOpen = !!beforeId && db.trips.some(t => t.id === beforeId);
     db = loadDb();

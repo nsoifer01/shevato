@@ -4,6 +4,226 @@ Living document. State the best current understanding; rewrite rather than
 append. Read together with `README.md` (what the app is) - this file is the
 why, the traps, and the invariants.
 
+## Bulk approval of assistant proposals (2026-12-09)
+
+The owner's report: a planning agent's reply held 128 `update` actions, each
+removing an internal reference from one item's notes. The panel rendered 128
+cards, each needing its own "Apply change", and the cards showed the item's
+name, date and time, not what the change did to it.
+
+**The design.** One code path for one card and for a batch, so a batch can be
+no less careful than the card:
+- `proposalVerdict(pid, card, opts)` is everything `acceptProposal` checks
+  before writing (the card's trip, re-validation against the CURRENT trip,
+  the item unchanged since the card was drawn, a duplicate's "Add anyway", a
+  held-back clash, verified-closed hours), returned as a verdict instead of a
+  dialog. The single card turns a verdict into its dialog; the batch leaves
+  any card that would need one as a card.
+- `commitProposalWrite(trip, write)` is the write: the items array is copied,
+  an updated item is replaced by an updated COPY (`applyProposalTo`), then ONE
+  `save()`. A refused save puts the original array back, so nothing in memory
+  claims a change storage does not hold, and the caller says so. Before this
+  the single card mutated the live item and marked itself "Updated" even when
+  `save()` returned false (storage full): the change existed in memory only,
+  the next successful save of anything stored it unannounced, and the card
+  had already said it was done. Both paths now refuse in words and leave the
+  card pressable.
+- The pure rules are in trip-logic: `proposalAttention` (why a proposal needs
+  its own card), `proposalBase` (what the card showed as "before"),
+  `planProposalBatch` (apply / stale / conflicts / attention, a total
+  partition), `itemFieldChanges`, `wordDiff`, `diffExcerpt`.
+- The bar is mounted by `renderProposals` and `renderResolvedProposals` when a
+  reply holds two or more cards a batch may apply, so the assistant, the
+  discovery path and the booking reader all get it. Per-reply state lives in a
+  WeakMap keyed by the container, so a cleared thread or a switched trip drops
+  it with the DOM.
+
+**What a batch may touch, and why it is this rule.** The app already had a
+rule for "what may an AI change without asking": the agenda import's
+`isReplaceableAgendaItem` (activities, local legs and notes; To book or Decide
+later; no confirmation code). A batch uses exactly that and adds one clause: a
+removal also needs no price or payment facts, because a removal takes them
+with it (an update cannot reach a price: `validateTripAction` routes a model's
+number to the estimate). Flights, stays, transport legs, Booked and Cancelled
+items, an update that would turn an item into one of those types, duplicates,
+held-back adds, closed-hours refusals and a booking reader card carrying a
+confirmation, a price or a booked status all stay individual cards with the
+reason printed on them ("Not included in Apply all: its item is booked").
+Nothing a single card protects was loosened: an update still never changes a
+status, never writes a confirmation and never touches a typed price.
+
+**Stale means "changed since the card showed it", per field.** Each update
+card stores `proposalBase` (the target's values for the fields this change
+writes) and a removal stores all its editable fields. A press compares that
+against the trip at that moment. The card's own button applies the same
+check, which is a behaviour change: before it, an item edited in another tab
+after the card was drawn was silently overwritten by the card's older idea of
+it. An edit to a field the change does not write (the time, when the change is
+to the notes) does not make the card stale.
+
+**Conflicts apply neither side.** Two proposals changing or removing the same
+item, or adding the same thing (type, title, date, time) twice, are all held
+back in that batch with the reason, and the traveller decides on the cards.
+Picking a winner (first, last, the removal) would be the app overruling an
+ambiguity it cannot resolve. Once one of them is dismissed, the other is a
+normal card again.
+
+**One save, one undo, one render.** The batch's undo is one history entry
+(`rememberCardRestore` puts every consumed card back on that entry through the
+existing `assistUndo` map), reachable from the summary line, the toast and
+the toolbar. The summary's Undo is live only while the batch is still the
+latest save (the guard every Undo toast has). Measured on the real trip (178
+items, 128 description-only updates): cards and bar render in about 0.3 s and
+the batch applies in about 0.1 s; the synthetic 320-card reply at 390 px is
+pinned to under 5 s each in the e2e suite.
+
+**Repeated presses.** The press runs a tick after "Applying N changes..."
+paints, with every bar control disabled from the press until it finishes; the
+confirm's Yes clears `ui.confirmAction` on its first press; and every card is
+asked again at write time, so a card already applied has no action left.
+
+**The confirm opened behind the booking dialog.** Every overlay shares
+z-index 90, and `#confirmOverlay` comes before `#importBookingOverlay` in the
+markup, so a confirm raised from the booking reader's cards opened BEHIND it,
+unseen and unclickable (found by the new e2e on its first run). By the same
+stacking, any confirm raised from those cards (a closed-hours refusal) would
+have opened behind it too. `#confirmOverlay` now sits at 91. Confirming still closes every overlay (`closeAllOverlays` on
+Yes, unchanged), so Apply all from the booking reader closes the reader; the
+toast reports the batch.
+
+**Field-level diff on update cards.** The "after" is computed by the write
+path itself (`applyProposalUpdate` on a copy), so the card cannot promise a
+different result than the press produces. Long text uses a word diff (common
+head and tail cut first, LCS on the middle, bounded at 250,000 cells so a
+fully rewritten 5,000-character note costs a whole-middle replace), refined so
+a replaced run gives shared characters back ("min (REF)." to "min." strikes
+" (REF)", not the word), never splitting a surrogate pair, and trimmed to
+eight words either side of each change. Screen readers get "removed:" /
+"added:" / "was" / "now" from visually hidden text.
+
+**Other repeated-action workflows checked.** The Timeline already has
+selection mode (status and delete in bulk), ratings have "Load all Google
+ratings", and an adds-only agenda is one press through the agenda import. A
+pick-one set is a decision per slot and stays one; "Dismiss all" covers it.
+The booking reader renders through `renderProposals`, so a calendar file with
+several events gets the bar; a PDF booking reads as flights and stays, which
+stay individual by the rule above, so it does not.
+
+**Tests.** `tests/bulk-proposals.test.mjs` (rules against the rule written out
+in the test, plus one card through the harness: diff, storage full, stale) and
+`e2e/bulk-proposals.mjs` (the bar end to end). Each new test was run against
+the pre-change copy: all fail there except "an edit to a field the change does
+not write leaves the card applicable", which guards the new stale check
+against over-refusing and passes on both by design.
+
+## Canonical JSON order (2026-12-09)
+
+Owner spec: two exports of the same trip listed item keys in different
+orders (one item opened with `startDate, location, mapsQuery`, the next with
+`id, type, title`), so an unchanged item looked changed in a diff. Measured on
+the owner's real export: 40 distinct first-four-key prefixes over 178 items.
+
+**Why the orders differed.** Every writer builds an item in its own key
+order and JSON keeps insertion order: the item form rebuilds the whole object
+(`endTime` before `startTime`, `createdAt` appended), `sanitizeItem` (import,
+share link, pasted agenda) writes its own literal order and appends optional
+fields, an accepted proposal or a bulk update deletes and re-sets fields
+(which moves them to the end), an older copy of the app and a hand-edited
+file each have their own. Nothing normalised the order on the way out.
+
+**Design.** One utility in `trip-logic.js`: `canonicalValue(value, shape)`
+behind `canonicalItem`, `canonicalTrip`, `canonicalTripFile` (the envelope:
+export, backup, stored db, share payload) and `canonicalKey` (a comparison
+string, every key sorted). The orders are the `CANONICAL_*_FIELDS` lists,
+documented in the README ("Canonical JSON order"). Known keys first, then
+unknown keys sorted; objects with no list (`splitAmounts`, anything unknown)
+sorted at every depth; arrays untouched; a NEW object, never the input. Keys
+are set with `defineProperty`, so an own `"__proto__"` key from `JSON.parse`
+stays a key instead of becoming the prototype. The item order follows the
+owner's illustration (`startDate, endDate, startTime, endTime`, then `meal`
+after the times, `mapsQuery` before `details`) and is one list for every type,
+so the same field sits at the same place in every item and a type just lacks
+the keys it does not use. It is applied at the boundary only: the two JSON
+exports, `serializeDb` (so storage gets the order on the saves that happen
+anyway; nothing is written just to reorder, and `repairDb` compares content,
+not bytes, so boot does not write either), `slimTripForShare` (and through it
+`slimTripForAssistant`, whose id swap keeps the key in place; the server's
+`tp-assist.mjs` uses the same function), and the worked example's items in the
+Copy & paste prompt. In-memory objects keep whatever order they were built in.
+
+**Comparison hazards found (each now compares content, not bytes, and has a
+test in `tests/canonical-json.test.mjs`):**
+- `historyKey` (`JSON.stringify(db.trips)`): an item-form Save that changed
+  nothing filed an Undo step, because the form rebuilt the item in another
+  key order. Same key decides whether `repairDb` writes back.
+- `itemEditKey` (the stale-form check): another tab or device delivering the
+  same item in another key order made Save ask "changed in another tab".
+- the remote-delivery notice (`beforeTrip`/`afterTrip`): a key-order-only
+  delivery toasted "Updated from another device".
+- `onForeignStorageChange` (`raw === lastSaved`): a key-order-only write by
+  another tab (an older copy of the app) reloaded the db and threw this tab's
+  Undo history away. It now also compares the canonical form before reloading.
+- the essentials dialog's "changed" check: saving unchanged essentials stored
+  in another key order offered an Undo of nothing.
+- `combineAgendaPayloads`: two pasted blocks identical except for key order
+  were read as two blocks covering the same date and the whole paste was
+  refused as ambiguous.
+- the agenda approval key (`textHash` of the trip's items): a key-order-only
+  delivery invalidated an approval. Not separately tested.
+Already order-insensitive, pinned by the same file: import duplicate
+detection (`tripContentKey` sorts keys) and the sync engine's `hashValue`
+(`sync-system/sync-helpers.mjs` sorts keys). `proposalBase` and
+`assistItemFingerprint` list their fields explicitly, so order cannot leak.
+
+**Import, changed with it.** Import JSON used to regenerate every
+`createdAt` and drop every key it did not know. The spec asks that an
+imported-and-re-exported trip keep its data, so `buildImportedTrip` now keeps
+an item's `createdAt` when it is a parseable date and carries unknown trip
+and item keys as they were (`keepUnknownKeys`; never `"__proto__"`, and
+never the envelope's own `app`/`version`/`trip`/`trips`/`activeTripId`, which
+a bare `{items}` file carries at its top level). Known keys still go through
+their own validators, and the nested records keep their whitelists on
+purpose: `normalizePlaceRecord` must never store a Google field beyond the ID,
+point and city, and essentials and packing rows are clamped. Ids (trip, item,
+packing row) are still regenerated: import ADDS trips and never replaces one,
+so a re-imported trip must not collide with the one it came from. The pasted
+agenda path is unchanged (it calls `sanitizeItem` directly and keeps
+reporting unknown fields as ignored). The item form still rebuilds an item
+from known fields, so an unknown key does not survive an edit there; that is
+the pre-existing behaviour old copies of the app share (see "details longer
+than 500").
+
+**Tests.** `tests/canonical-json.test.mjs` covers the spec's ten automated
+cases through the shipped `app.js`; 16 of its 18 tests fail on the pre-change
+code (the two that pass before are the already-correct storage-to-export
+round trip and import duplicate detection). `e2e/core.mjs` block J does the
+same in a browser (two exports, one edit, re-import) and fails 3 of 4 checks
+on the pre-change code. Three existing tests compared stored bytes with a
+non-canonical seed and now compare with its canonical form
+(`agenda-import-app.test.mjs`, `e2e/agenda-import.mjs`), the share-payload
+pin in `trip-logic.test.js` keeps its byte count and content with the new
+order, and `copy-for-any-ai-prompt.txt` was regenerated (two lines, the trip
+JSON and the example, differ only in key order).
+
+**Real export (owner's 178-item trip, local probe outside the repo).** Import
+then two exports: byte-identical, and identical again after a page reload;
+178 of 178 items and 19 of 19 place records in the canonical order (40
+different first-four-key orders in the file, 1 in the export); the export
+equals the stored trip; against the file, nothing lost and no value changed
+(createdAt included), only the trip and item ids are new and two items that
+had no `bookBy`/`confirmation` key gained `''` (the sanitizer writes its fixed
+field set on every import; a grep found no reader that treats `''` and
+absent differently for either). One item-form
+edit of `costNote` changed exactly that line. Two remaining form behaviours
+show up as real changes, not ordering noise: Save drops a `costCurrency` on an
+item with no cost (one item in that export carries one), and drops unknown
+keys (see above).
+
+**Trap for probes.** In a browser, the two "Exported to" toasts sit over the
+item dialog's Save button: a scripted Save right after two exports did not
+register until the toasts were removed (block J removes them first). Not
+hit-tested further.
+
 ## Hotels are beds; a day's route is the order of its stops (2026-12-09)
 
 Owner audit against the real 178-item Japan and Thailand trip (Dec 29 to
@@ -14,7 +234,7 @@ with every external host blocked, and is pinned with synthetic fixtures
 **Jan 8 (bags dropped at the new hotel at 09:00).** The untimed check-in
 sorted at the assumed 15:00 and became a mid-day stop: legs of +3.6 and
 6.6 mi to and from it, a Google Maps waypoint in the middle of the day. The
-09:00 leg "Ebisuholic to InterContinental Tokyo Shinagawa" (no Location, no
+09:00 leg "<old hotel> to <new hotel>" (no Location, no
 Maps query) did not land anywhere, so the 10:00 aquarium was measured from the
 OLD hotel (1.8 mi instead of 0.3). Jan 10 was the same shape the other way:
 the 15:00 check-in sorted before the 16:40 train, so the strip read
@@ -40,8 +260,8 @@ Flight days keep the 2026-12-08 placement rule below.
 
 **Explicit endpoints: `fromStay` / `toStay` on a leg.** The title match breaks
 on exactly what real titles do: a hotel renamed after the leg was written, an
-abbreviation ("IC Shinagawa" never contains the brand word
-"InterContinental"), and two stays with similar names ("Hilton Tokyo" and
+abbreviation ("GB Harbour" never contains the brand word
+"Grandbay"), and two stays with similar names ("Hilton Tokyo" and
 "Hilton Tokyo Bay" both contain every word of "Hilton Tokyo", so it names
 neither). So a `local` or `transport` leg may carry the id of the stay it
 leaves from and the one it arrives at, picked in the item form ("Leaves from
@@ -232,6 +452,37 @@ the rewritten all-digit case in `tests/booking-extract.test.js`, and blocks
   the traveller's own fact, not an AI agenda (gating it also turned the
   reader's accept in `tests/dialog-trip-pins.test.mjs` into a dialog).
 
+**Real-trip audit fixes (day-by-day visual audit).** All 40 days of the real
+trip were screenshotted at 1280 and 390 before and after and read against the
+trip's items. Guarded by `tests/trip-logic-hardening.test.js`,
+`tests/checkout-row-order.test.js` and two checks in block H of
+`e2e/route-stops.mjs`, each shown failing on the pre-fix code.
+- A transport or flight row's own Directions opened with
+  `travelmode=driving` (`legTravelMode`), so a train row linked a car route.
+  It now carries no mode (`directionsUrl` omits `travelmode` for `''`); a
+  local hop still walks or rides transit by distance.
+- `dayRouteMode` chose walking when every hop was short even when a hop ran
+  to a city-centre stand-in (0.3 mi to a town centre for a temple about 15 km
+  out). A leg marked `approx` now never makes a walking route.
+- An untimed check-out sorted at the assumed 11:00, below the 08:30 ride away
+  from that hotel. `dayCards` moves it to a minute before the first timed leg
+  before 11:00 that leaves: a flight, a transport, or a leg whose origin stay
+  is that hotel. Check-out rows are never route stops, so no route changed.
+- An untimed check-in is still LISTED at 15:00, because the chain reads row
+  order (a check-in right after a leg that lands nowhere is where that leg
+  arrives). Its row now says "End of the day on the route" (`.dc-defer`)
+  instead of contradicting the route. A stay has no time field, so the old
+  tooltip's "with no check-in time set" pointed at nothing; it now says a
+  stay has no check-in time and that a leg arriving at the hotel is how an
+  earlier visit is said.
+- The strip tooltip said unlocated stops are left out of the distances, while
+  a stop known only by its city is counted from the city's centre; it now says
+  both. A day with only a transfer no longer reads "0.0 mi ... 0.0 mi".
+- Seen and left: transfer rows' Directions have no 🧭 (that icon marks a
+  place row's link on purpose), the site's back-to-top button floats over
+  content on phones (shared chrome, and dialogs now opt out), and mid-word
+  breaks of long slash-joined names at 390 px (pre-existing).
+
 **Real-trip audit fixes (resilience).** Guarded by
 `tests/resilience-audit.test.mjs` and blocks `P0 unreached`
 (`e2e/places.mjs`) and PP-02b (`e2e/audit-fixes.mjs`), each shown failing on
@@ -288,7 +539,7 @@ the pre-fix code.
   week. A route that relied on them then needs "Check rating" (or the new day
   action) again, about one billed lookup per place per 29 days. That is the terms, not a bug,
   but it means a route checked weeks ahead degrades mid-trip.
-- Dec 29's "🚕 7.1 mi" from the Shreveport centroid to SHV is the documented
+- Dec 29's "🚕 7.1 mi" from the home city's centroid to its airport is the documented
   centroid fallback for a first day with no bed (2026-12-08 section).
 
 ## What is a stop on a route: `isRouteStop` (2026-12-08)

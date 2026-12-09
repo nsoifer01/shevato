@@ -925,10 +925,10 @@ export async function run({ base, cdpPort }) {
   });
 
   /* ---- F2. a multi-leg flight title is the traveller's (real-trip audit g1 D3) ---- */
-  // The To picker showed the SECOND airport of "SHV to ATL to DTW to HND", and
+  // The To picker showed the SECOND airport of "BOI to ATL to DTW to HND", and
   // re-picking From rewrote the title to two airports, dropping two legs.
   freshIds();
-  const MULTI = 'Shreveport (SHV) to Atlanta (ATL) to Detroit (DTW) to Tokyo (HND)';
+  const MULTI = 'Boise (BOI) to Atlanta (ATL) to Detroit (DTW) to Tokyo (HND)';
   const multiLeg = item({ type: 'flight', title: MULTI, startDate: iso(30), startTime: '06:00' });
   const twoLeg = item({ type: 'flight', title: 'Tokyo (HND) to Paris (CDG)', startDate: iso(32), startTime: '10:00' });
   await withPage('tp-ui F2', { db: dbOf([trip({ name: 'Flights', items: [multiLeg, twoLeg] })]) }, async (s) => {
@@ -946,7 +946,7 @@ export async function run({ base, cdpPort }) {
     await waitForExpr(s, `!!document.getElementById('inFlightTo').value`, { timeout: 6000 });
     const opened = await pickers();
     await t('tp-ui F2: a multi-leg title fills To with the LAST airport',
-      opened.from === 'Shreveport (SHV)' && opened.to === 'Tokyo (HND)', JSON.stringify(opened), s);
+      opened.from === 'Boise (BOI)' && opened.to === 'Tokyo (HND)', JSON.stringify(opened), s);
     await repickFrom('DFW');
     const after = await pickers();
     await t('tp-ui F2: re-picking an airport never rewrites a multi-leg title',

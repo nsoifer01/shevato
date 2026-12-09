@@ -21,10 +21,11 @@ const L = require('../js/trip-logic.js');
 
 // ---------- legTravelMode ----------
 
-test('legTravelMode: flights and transport open directions in driving', () => {
-  assert.equal(L.legTravelMode('flight', 0.4), 'driving');
-  assert.equal(L.legTravelMode('flight', null), 'driving');
-  assert.equal(L.legTravelMode('transport', 550), 'driving');
+test('legTravelMode: flights and transport carry no mode (a train leg is not a drive)', () => {
+  assert.equal(L.legTravelMode('flight', 0.4), '');
+  assert.equal(L.legTravelMode('flight', null), '');
+  assert.equal(L.legTravelMode('transport', 550), '');
+  assert.equal(L.legTravelMode('transport', null), '');
 });
 
 test('legTravelMode: a short local hop is walked, up to and including WALKABLE_KM', () => {
@@ -65,7 +66,7 @@ test('directionsUrl: origin and destination are both URL-encoded', () => {
 });
 
 test('directionsUrl: an unknown mode falls back to transit, never leaks into the URL', () => {
-  for (const bad of ['flying', 'WALKING', '', null, undefined]) {
+  for (const bad of ['flying', 'WALKING', null, undefined]) {
     const url = L.directionsUrl('A', 'B', bad);
     assert.ok(url.includes('travelmode=transit'), `mode ${JSON.stringify(bad)} -> ${url}`);
   }
@@ -80,8 +81,19 @@ test('invariant: whatever mode legTravelMode judges, directionsUrl links that ex
   for (const [type, km] of cases) {
     const mode = L.legTravelMode(type, km);
     const url = L.directionsUrl('A', 'B', mode);
-    assert.ok(url.includes(`travelmode=${mode}`), `${type}/${km} judged ${mode} but linked ${url}`);
+    assert.ok(mode ? url.includes(`travelmode=${mode}`) : !url.includes('travelmode='), `${type}/${km} judged ${mode} but linked ${url}`);
   }
+});
+
+test('directionsUrl: an empty mode is "no mode": the URL carries no travelmode', () => {
+  const url = L.directionsUrl('Kyoto Station', 'Kansai Airport', '');
+  assert.ok(url.includes('destination=Kansai%20Airport'));
+  assert.ok(!url.includes('travelmode'), url);
+});
+
+test('dayRouteMode: short hops to a city-centre stand-in never make a walking route', () => {
+  assert.equal(L.dayRouteMode([{ km: 0.3 }, { km: 0.4 }]), 'walking');
+  assert.equal(L.dayRouteMode([{ km: 0.3, approx: true }, { km: 0.4 }]), '');
 });
 
 // ---------- isPlaceType / isTravelLeg ----------

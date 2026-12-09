@@ -1864,7 +1864,7 @@ test('dayCards marks a bare day empty', () => {
   assert.equal(cards[1].stayingAt, null);
 });
 
-test('dayCards orders a day by time then type, checkout before checkin', () => {
+test('dayCards orders a day by time then type, checkout before checkin (and before the first flight or transport out)', () => {
   const trip = { items: [
     stay('leave', 'Rome', '2027-02-28', '2027-03-01'),
     stay('arrive', 'Florence', '2027-03-01', '2027-03-04'),
@@ -1874,7 +1874,9 @@ test('dayCards orders a day by time then type, checkout before checkin', () => {
   const day = L.dayCards(trip).find(c => c.date === '2027-03-01');
   assert.deepEqual(
     day.events.map(e => e.kind === 'item' ? e.item.id : e.kind),
-    ['flight', 'train', 'checkout', 'checkin']
+    // an untimed check-out is listed before the 07:00 flight that leaves the
+    // city, not at the assumed 11:00 after it (real-trip audit 2026-12-09)
+    ['checkout', 'flight', 'train', 'checkin']
   );
 });
 
@@ -6173,17 +6175,20 @@ test('a trip using neither field shares byte-for-byte the payload it did before'
   // The fragment carries the whole trip, warns past 8k and is refused past 30k,
   // so "two more optional fields" may not cost a single byte on a trip that
   // never uses them. This literal is the pre-change output, captured before the
-  // fields were added to the keep list.
+  // fields were added to the keep list. Since 2026-12-09 the payload lists its
+  // keys in the canonical order (confirmation before cost), so the pin is the
+  // same keys and values in the same number of bytes.
   const trip = { name: 'T', currency: 'USD', items: [
     { id: 'f9b2c8d1-aaaa-bbbb-cccc-1234567890ab', type: 'flight', title: 'A to B', location: 'JFK',
       startDate: '2027-03-01', endDate: '', startTime: '07:35', endTime: '', status: 'to-book',
       cost: 200, costCurrency: 'USD', costNote: '', confirmation: 'XJ7K2Q', details: '',
       bookBy: '', createdAt: '2026-07-18T00:00:00Z' },
   ] };
-  assert.equal(
-    JSON.stringify(L.slimTripForShare(trip)),
-    '{"name":"T","currency":"USD","items":[{"id":"i1","type":"flight","title":"A to B","location":"JFK","startDate":"2027-03-01","startTime":"07:35","status":"to-book","cost":200,"costCurrency":"USD","confirmation":"XJ7K2Q"}]}',
-  );
+  const before = '{"name":"T","currency":"USD","items":[{"id":"i1","type":"flight","title":"A to B","location":"JFK","startDate":"2027-03-01","startTime":"07:35","status":"to-book","cost":200,"costCurrency":"USD","confirmation":"XJ7K2Q"}]}';
+  const now = JSON.stringify(L.slimTripForShare(trip));
+  assert.equal(now.length, before.length);
+  assert.deepEqual(JSON.parse(now), JSON.parse(before));
+  assert.equal(now, '{"name":"T","currency":"USD","items":[{"id":"i1","type":"flight","title":"A to B","location":"JFK","startDate":"2027-03-01","startTime":"07:35","status":"to-book","confirmation":"XJ7K2Q","cost":200,"costCurrency":"USD"}]}');
 });
 
 // The link itself: slim -> JSON -> deflate -> base64url, and back. Same steps

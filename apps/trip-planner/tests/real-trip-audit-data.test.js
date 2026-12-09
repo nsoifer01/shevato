@@ -171,9 +171,9 @@ test('two identical legs are a likely duplicate, not an impossible connection', 
 // ---------- g1 D3: a multi-leg flight title ----------
 
 test('a multi-leg title fills the To picker with the LAST airport', () => {
-  const t = 'Shreveport (SHV) to Atlanta (ATL) to Detroit (DTW) to Tokyo (HND)';
+  const t = 'Boise (BOI) to Atlanta (ATL) to Detroit (DTW) to Tokyo (HND)';
   const { from, to } = L.parseFlightAirports(t, AIRPORTS);
-  assert.equal(from.iata, 'SHV');
+  assert.equal(from.iata, 'BOI');
   assert.equal(to.iata, 'HND');
   // two and three airports, and one (no To at all)
   assert.equal(L.parseFlightAirports('Tokyo (HND) to Paris (CDG)', AIRPORTS).to.iata, 'CDG');
