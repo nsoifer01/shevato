@@ -6644,7 +6644,8 @@ const TripLogic = (() => {
   //     sit before a flight it really follows. It is taken after the same-day
   //     flight whose arrival airport is nearest the hotel, when that flight
   //     comes later on the card (never moved earlier), so a hotel at the
-  //     destination is never a ground leg from the departure side; when the
+  //     destination is never a ground leg from the departure side (a hotel
+  //     nearer the next flight's departure airport stays where it sorts); when the
   //     hotel or a later flight's arrival airport is unknown, after the day's
   //     last same-day flight;
   //   - two flights that overlap in time (the later one leaves before the
@@ -6678,6 +6679,10 @@ const TripLogic = (() => {
         const a = f.flight && !f.lands && distancePoint(f.arr);
         if (a && distKm(a, p) < bestKm) { best = j; bestKm = distKm(a, p); }
       });
+      // a departure-side hotel (a day-use room before the flight) stays put
+      const next = list.find((f, j) => j > i && f.flight);
+      const nextDep = next && distancePoint(next.dep);
+      if (nextDep && distKm(nextDep, p) < bestKm) return -1;
       return best;
     };
     const ordered = [];

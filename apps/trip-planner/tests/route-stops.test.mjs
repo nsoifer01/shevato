@@ -324,6 +324,12 @@ test('dayRoute: a check-in between two same-day flights stays between them (revi
   assert.deepEqual(legPairs(r2), [['Tokyo Hotel', 'Tokyo (HND)', 0], ['Seoul (GMP)', 'Seoul (ICN)', 1], ['Taipei (TPE)', 'Taipei Hotel', 2]]);
 });
 
+test('dayRoute: a departure-side check-in before a flight stays before it (review)', () => {
+  const DAYUSE = pt('Kyoto Day Room', 35.0000, 135.7600);
+  const r = L.dayRoute(KYOTO_HOTEL, [{ ...DAYUSE, id: 0, checkin: true }, fl(1, KIX, BKK, { depTime: '16:00', arrTime: '20:30' })]);
+  assert.deepEqual(legPairs(r).map(l => l.slice(0, 2)), [['Cross Hotel Kyoto', 'Kyoto Day Room'], ['Kyoto Day Room', 'Osaka (KIX)']], 'no Bangkok-to-Kyoto leg');
+});
+
 test('dayRoute: with no arrival airport known, a check-in still never pulls a ground leg across the flight (review)', () => {
   // an unknown arrival code, or a card painted before the airports table loads
   const r = L.dayRoute(KYOTO_HOTEL, [

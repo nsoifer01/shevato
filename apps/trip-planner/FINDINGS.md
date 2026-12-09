@@ -135,7 +135,9 @@ trip instead, and the owner rejected that. The model now:
   Bangkok lists the Bangkok check-in above it), and can fall between two
   flights. `dayRoute` places each check-in after the same-day flight whose
   arrival airport is nearest the hotel (coordinates the app already holds),
-  when that flight is later on the card; it never moves one earlier. When
+  when that flight is later on the card; it never moves one earlier, and a
+  hotel nearer the next flight's DEPARTURE airport (a day-use room before
+  the flight) stays where it sorts. When
   the hotel has no point, or any same-day flight later than the check-in has
   an unknown arrival airport (an unknown code, or the card's first paint
   before `airports.json` loads), the hotel could be at that destination, so
@@ -153,7 +155,10 @@ trip instead, and the owner rejected that. The model now:
   even with an unknown arrival airport or before the table loads), or when
   the bed's nearest airport of the day is in the same area
   (`PLACE_AREA_MAX_KM`) as the one the segment started at (a round trip by
-  air; out from Gimpo and back into Incheon). Otherwise
+  air; out from Gimpo and back into Incheon). Accepted: on a flight shorter
+  than that area (Phuket to Krabi, 74 km), a bed booked on the side the day
+  flew away from still gets a way back; that ground route really exists,
+  and it needs a booking that contradicts the flight. Otherwise
   the day flew away from it (a hotel checked into before a later flight, or
   a bed booked on the far side, such as a Kyoto stay still covering a
   Bangkok night) and a ground leg back would cross a flight. A same-day
