@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 99;
+  const TP_BUILD = 100;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -3103,8 +3103,10 @@
       + (ev.daypart ? `<span class="dc-tag is-daypart" title="${esc(ev.unordered
         ? 'Time of day, no exact time. A flight or transfer also falls in this part of the day, so which side of it this is on is unknown: it is not on the day\'s route until it has a time.'
         : 'Time of day, no exact time: listed after the timed rows of that part of the day.')}">${esc(DAYPART_LABELS[ev.daypart])}</span>` : '')
-      + (cancelled ? '<span class="dc-tag is-cancelled">Cancelled</span>' : '')
-      + (ev.kind === 'checkout' ? '' : planControlHtml(it));
+      + (cancelled ? '<span class="dc-tag is-cancelled">Cancelled</span>' : '');
+    // the plan tag and its toggle lead the fact line, which spans the card on a
+    // phone; beside the title they were squeezed into its narrow column
+    const planCtl = ev.kind === 'checkout' ? '' : planControlHtml(it);
     // What the distance pass needs to place this row, on the row itself. A
     // check-out row carries none of it, so it can neither get a leg chip nor
     // become the origin of the next one: it is the same booking a second time,
@@ -3153,7 +3155,7 @@
             <div class="dc-title">${esc(displayTitle(it))}${clip}${loc}${issueBadge}</div>
             ${ref}
           </div>
-          <div class="dc-facts">${cost}${maps}${hrs}${dir}${warn}</div>
+          <div class="dc-facts">${planCtl}${cost}${maps}${hrs}${dir}${warn}</div>
           <div class="dc-btns">${grip}${edit}${del}</div>
         </div>
         ${details}

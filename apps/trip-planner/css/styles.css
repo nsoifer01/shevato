@@ -4477,6 +4477,10 @@ body.tp-page #dayRouteCanvas .leaflet-tile {
    button that changes it. "No booking needed" gets the neutral status
    colour, since it asks nothing of the traveller. */
 .trip-planner-app .plan-ctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 6px 2px 0; vertical-align: middle; }
+/* in a Days row the control leads the fact line on a line of its own, so the
+   price or distance after it starts a line and takes no separator dot */
+.trip-planner-app .dc-facts > .plan-ctl { flex: 1 0 100%; margin: 0 0 1px; }
+.trip-planner-app .dc-facts > .plan-ctl + .dc-dist::before { content: none; }
 .trip-planner-app .plan-tag {
   display: inline-block; padding: 1px 7px; border-radius: 5px;
   font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
