@@ -117,8 +117,9 @@ const AIRPORT_ROWS = JSON.parse(readFileSync(new URL('../data/airports.json', im
 const AP = code => { const r = AIRPORT_ROWS.find(x => x[0] === code); return { lat: r[4], lon: r[5], q: `${r[1]} Airport (${code})` }; };
 const F = { INN: { lat: 35.0060, lon: 135.7690 }, TEMPLE: { lat: 34.9949, lon: 135.7850 }, RIVER: { lat: 13.7300, lon: 100.5150 },
   ROOF: { lat: 13.7240, lon: 100.5170 }, MARKET: { lat: 13.7450, lon: 100.5340 }, SHIBUYA: { lat: 35.6580, lon: 139.7016 },
-  TAIPEI: { lat: 25.0330, lon: 121.5654 }, HARBOUR: { lat: 25.1000, lon: 121.4500 }, FLAT: { lat: 38.7110, lon: -9.1390 } };
-const F1 = iso(80), F2 = iso(81), F3 = iso(82), F4 = iso(83), F5 = iso(84), F6 = iso(85), F7 = iso(86);
+  TAIPEI: { lat: 25.0330, lon: 121.5654 }, HARBOUR: { lat: 25.1000, lon: 121.4500 }, FLAT: { lat: 38.7110, lon: -9.1390 },
+  PORTO: { lat: 41.1496, lon: -8.6110 } };
+const F1 = iso(80), F3 = iso(82), F4 = iso(83), F5 = iso(84), F6 = iso(85), F7 = iso(86), F8 = iso(87);
 function flightsFixture() {
   freshIds();
   return trip({
@@ -131,6 +132,8 @@ function flightsFixture() {
       item({ type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: F1, startTime: '16:00', endTime: '20:00', status: 'booked' }),
       item({ type: 'stay', title: 'River Hotel', location: 'Bangkok', startDate: F1, endDate: F3, status: 'booked', place: place('PID_RIV', F.RIVER, 'Bangkok') }),
       item({ type: 'activity', title: 'Rooftop Bar', location: 'Bangkok', startDate: F1, startTime: '21:30', mapsQuery: 'Rooftop Bar Bangkok', place: place('PID_ROOF', F.ROOF, 'Bangkok') }),
+      // no time: which side of the flight it is on is unknown, so it is named, not routed
+      item({ type: 'activity', title: 'Souvenir Shop', location: 'Bangkok', startDate: F1, mapsQuery: 'Souvenir Shop Bangkok', place: place('PID_SOUV', F.MARKET, 'Bangkok') }),
       item({ type: 'note', title: 'Gym: River Hotel', location: 'Bangkok', startDate: F1, startTime: '22:00', status: 'to-book', details: 'Hotel gym.' }),
       // F3: check out, a market, then a flight that lands tomorrow
       item({ type: 'activity', title: 'Night Market', location: 'Bangkok', startDate: F3, startTime: '18:00', mapsQuery: 'Night Market Bangkok', place: place('PID_MKT2', F.MARKET, 'Bangkok') }),
@@ -146,6 +149,9 @@ function flightsFixture() {
       // F7: no bed last night, and a flight whose title names no airport at all
       item({ type: 'flight', title: 'Flight to Lisbon', startDate: F7, startTime: '09:00', endTime: '12:00', status: 'booked' }),
       item({ type: 'stay', title: 'Lisbon Flat', location: 'Lisbon', startDate: F7, endDate: iso(88), status: 'booked', place: place('PID_FLAT', F.FLAT, 'Lisbon') }),
+      // F8: a flight with no time: nothing on the day can be ordered around it
+      item({ type: 'flight', title: 'Lisbon (LIS) to Porto (OPO)', startDate: F8, status: 'booked' }),
+      item({ type: 'activity', title: 'Porto Cafe', location: 'Porto', startDate: F8, startTime: '19:00', mapsQuery: 'Porto Cafe', place: place('PID_PCF', F.PORTO, 'Porto') }),
     ],
   });
 }
@@ -158,7 +164,7 @@ const FLIGHTS = {
     airportChip: 'to KIX', flightsShown: ['✈ KIX → BKK'],
     gm: [['Kyoto Inn', 'Old Temple Kyoto', KIX.q], [BKK.q, 'River Hotel Bangkok', 'Rooftop Bar Bangkok', 'River Hotel Bangkok']],
     list: ['Kyoto Inn', 'Old Temple', 'Osaka (KIX)', '✈', 'Bangkok (BKK)', 'River Hotel', 'Rooftop Bar', 'River Hotel'],
-    marks: ['1', '2', '3', '4', '5·7', '6'], flightLines: 1, unlocated: '' },
+    marks: ['1', '2', '3', '4', '5·7', '6'], flightLines: 1, unlocated: '', unordered: 'No time set: Souvenir Shop not on the route' },
   [F3]: { why: 'an overnight flight: ground route to the airport, no way back',
     legs: [[F.RIVER, F.MARKET], [F.MARKET, BKK]], chips: ['Night Market', 'Bangkok (BKK) to Tokyo (HND)'],
     airportChip: 'to BKK', flightsShown: ['✈ BKK → HND'],
@@ -498,6 +504,8 @@ export async function run({ base, cdpPort }) {
           day && exp.flightsShown.every(f => day.tot.includes(f)), day && day.tot, s);
         await t(`${tag}: not-located wording`,
           day && (exp.unlocated ? day.tot.includes(exp.unlocated) : !/not located/.test(day.tot)), day && day.tot, s);
+        await t(`${tag}: rows with no time are named, not routed`,
+          day && (exp.unordered ? day.tot.includes(exp.unordered) : !/No time set/.test(day.tot)), day && day.tot, s);
         await t(`${tag}: one Google Maps route per ground segment`,
           day && JSON.stringify(day.gm.map(routeStops)) === JSON.stringify(exp.gm), JSON.stringify(day && day.gm.map(routeStops)), s);
         await clickSel(s, `#daysList .day-card[data-date="${date}"] [data-act="day-route"]`, { settle: 900 });
@@ -517,6 +525,11 @@ export async function run({ base, cdpPort }) {
       await t(`${L} a flight naming no airport: no leg, and it says so`,
         f7 && f7.chips.length === 0 && f7.gm.length === 0 && /✈ Flight to Lisbon/.test(f7.tot) && /the airports of Flight to Lisbon not located/.test(f7.tot),
         JSON.stringify(f7), s);
+      // F8: a flight with no time: no ground leg at all, and the strip says why
+      const f8 = await readDay(s, F8);
+      await t(`${L} a flight with no time: no ground leg, and it says so`,
+        f8 && f8.chips.length === 0 && f8.gm.length === 0 && /✈ LIS → OPO/.test(f8.tot) && /Set the flight time to see the ground route/.test(f8.tot),
+        JSON.stringify(f8), s);
       // F4: the morning after an overnight flight still opens at the airport it landed at
       const f4 = await readDay(s, F4);
       await t(`${L} the day an overnight flight lands opens at its arrival airport`,

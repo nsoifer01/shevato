@@ -6590,14 +6590,18 @@ const TripLogic = (() => {
     return m.city ? { source: 'city', item: null, label: m.city, city: m.city } : null;
   }
 
-  // Where the Days view's ROUTE starts: dayAnchor, except an arrival at the
-  // far end of a flight that also departs today. That flight's own row is on
-  // the card and dayRoute reaches it from its departure airport, so an anchor
-  // at its arrival would draw a ground leg back across it. Such a day starts
-  // at its first located stop. (The assistant keeps dayAnchor's answer.)
+  // Where the Days view's ROUTE starts: dayAnchor, except an arrival that
+  // happens TODAY on a day a flight also leaves. That flight's row is on the
+  // card and dayRoute reaches it from its departure airport, so an anchor at
+  // the flight's own arrival, or at a train or bus that lands after it
+  // (dayArrival picks the day's LAST landing), would draw a ground leg back
+  // across the flight. Such a day starts at its first located stop. A leg
+  // that left yesterday landed before anything today, so it still anchors.
+  // (The assistant answers its own question: proposalOrigin.)
   function routeAnchor(items, date, isResolved) {
     const a = dayAnchor(items, date, isResolved);
-    if (a && a.source === 'arrival' && a.item && a.item.type === 'flight' && a.item.startDate === date) return null;
+    if (a && a.source === 'arrival' && a.item && a.item.startDate === date
+      && (Array.isArray(items) ? items : []).some(it => isRouteStop(it) && it.type === 'flight' && it.startDate === date)) return null;
     return a;
   }
 
@@ -6742,8 +6746,12 @@ const TripLogic = (() => {
   //      previous activity, or where a mid-day leg put them down (a leg is not
   //      a place: you end up where it LANDS, which is the same spec an arrival
   //      anchor produces, so the airports table can pin it exactly);
-  //   2. failing that, the day's own anchor (the arrival that opens the day,
-  //      else the stay covering the night, else the morning city).
+  //   2. failing that, the day's own anchor: on a day a FLIGHT lands, where it
+  //      lands (the traveller is in the air or at the destination by any
+  //      hour a suggestion for that day can have; measuring a Bangkok
+  //      suggestion from the Kyoto hotel left that morning would be ~2,600
+  //      mi), otherwise dayAnchor (last night's bed, else the arrival, else
+  //      the morning stay or city).
   // Stays are skipped in (1) because (2) already answers with the hotel, and a
   // check-out row would otherwise claim the morning. null when nothing names an
   // origin at all, which renders as no chip rather than a guess. The shape
@@ -6758,8 +6766,7 @@ const TripLogic = (() => {
     // "Landed, then checked in." Once the day has a bed, a leg that arrived
     // EARLIER stops being where the traveller is standing: an 8pm drink on an
     // arrival day is a hop from the hotel, not from the gate. The airport is
-    // the honest origin only for the day's FIRST stop, which is the question
-    // dayAnchor answers for the Days-view chain, not this one.
+    // the honest origin only until the traveller checks in.
     const afterLeg = (leg, arr) => stayHere()
       || { source: 'arrival', item: leg, label: arr.label, city: arr.city, iata: arr.iata };
 
@@ -6794,7 +6801,10 @@ const TripLogic = (() => {
         if (itemMapsQuery(prev) || city) return { source: 'item', item: prev, label: displayTitle(prev), city };
       }
     }
-    const anchor = dayAnchor(list, date, isResolved);
+    const landing = dayArrival(list, date);
+    const anchor = landing && landing.item.type === 'flight'
+      ? { source: 'arrival', item: landing.item, label: landing.label, city: landing.city, iata: landing.iata }
+      : dayAnchor(list, date, isResolved);
     // Same rule for a leg the scan above could not order (it carries an arrival
     // time but no departure time, so dayAnchor sees it and the loop does not).
     if (at && anchor && anchor.source === 'arrival') {

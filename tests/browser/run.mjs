@@ -303,8 +303,8 @@ const SUITE_SECONDS = {
   'tests/browser/suites/json-transfer.mjs': 111,
   'apps/trip-planner/e2e/qa-fixes.mjs': 52,
   'apps/trip-planner/e2e/canonical-coordinates.mjs': 56,
-  // Added 2026-12-08: 30 s locally (blocks A to E).
-  'apps/trip-planner/e2e/route-stops.mjs': 30,
+  // Added 2026-12-08: 37 s locally (blocks A to F).
+  'apps/trip-planner/e2e/route-stops.mjs': 37,
   'apps/trip-planner/e2e/views.mjs': 50,
   'apps/trip-planner/e2e/schedule-slots.mjs': 47,
   'apps/trip-planner/e2e/core.mjs': 45,

@@ -7387,7 +7387,8 @@
     // `query` is what a Google Maps route can be pointed at: the airport's own
     // name and code, never the city around it
     return row && Number.isFinite(row.lat) && Number.isFinite(row.lon)
-      ? { key: 'a:' + code, lat: row.lat, lon: row.lon, precision: 'venue', query: `${row.name} Airport (${code})` } : null;
+      ? { key: 'a:' + code, lat: row.lat, lon: row.lon, precision: 'venue',
+        query: `${row.name}${/\bairport\b/i.test(row.name) ? '' : ' Airport'} (${code})` } : null;
   }
 
   // `kind` names the attribute family: 'dist' (a row), 'anchor' (where the
@@ -7542,8 +7543,24 @@
     wantVenue(wanted, cardEl, 'ret');
     const back = readPoint(cardEl, 'ret');
     if (back) stops.push({ ...back, id: 'return', implied: true });
-    const route = dayRoute(anchor, stops);
-    return { anchor, rows, stops, legs: route.legs, path: route.path };
+    // ORDER AROUND A FLIGHT needs times. A row with no time sits in the card's
+    // "No time set" block after every timed row, so its place on the card
+    // says nothing about which side of a flight it is on. A flight with no
+    // time leaves the whole day's ground travel unordered, so nothing is
+    // measured; on a day with a timed flight, a stop with no time is left off
+    // the route and named, never guessed onto one side.
+    const untimed = i => typeof i === 'number' && !!rows[i].closest('.dc-untimed');
+    const flightUntimed = stops.some(st => st.flight && untimed(st.id));
+    const unordered = [];
+    if (stops.some(st => st.flight)) {
+      for (const st of stops) {
+        if (st.flight || !(flightUntimed || untimed(st.id))) continue;
+        st.skip = true;
+        if (!flightUntimed) unordered.push((rows[st.id].dataset.distLabel || '').trim());
+      }
+    }
+    const route = dayRoute(flightUntimed ? null : anchor, stops);
+    return { anchor, rows, stops, legs: route.legs, path: route.path, flightUntimed, unordered };
   }
 
   function paintDayDistances(wanted) {
@@ -7639,12 +7656,12 @@
     // excluded before, so the one failure that silently breaks every distance
     // on the day was the one the strip never mentioned.
     const unplacedNames = chain.stops
-      .filter(s => s.lat === undefined && chain.rows[s.id]
+      .filter(s => !s.skip && s.lat === undefined && chain.rows[s.id]
         && (chain.rows[s.id].dataset.distQ || chain.rows[s.id].dataset.distCity))
       .map(s => (chain.rows[s.id].dataset.distLabel || '').trim());
     const anchorItem = cardEl.dataset.anchorId
       ? (activeTrip() || { items: [] }).items.find(x => x.id === cardEl.dataset.anchorId) : null;
-    if (anchorItem && cardEl.dataset.anchorKey && cardEl.dataset.anchorLabel
+    if (!chain.flightUntimed && anchorItem && cardEl.dataset.anchorKey && cardEl.dataset.anchorLabel
       && !stayIsLocated(anchorItem, savedPlaceLookup(anchorItem))) {
       unplacedNames.unshift(String(cardEl.dataset.anchorLabel).trim());
     }
@@ -7652,11 +7669,12 @@
     // code it does not list) is said out loud once the table has loaded, and
     // the ground route simply stops or resumes at the nearest known stop.
     // A title with no code at all ("Flight to Lisbon") is named whole, since
-    // its halves are not airports.
+    // its halves are not airports; otherwise each missing half by its label.
     if (airportRows) {
       for (const f of flights) {
         const missDep = !f.dep, missArr = !f.arr && !f.lands;
-        if ((missDep && !f.depCode) || (missArr && !f.arrCode)) { unplacedNames.push(`the airports of ${f.title}`); continue; }
+        if (!missDep && !missArr) continue;
+        if (!f.depCode && !f.arrCode) { unplacedNames.push(`the airports of ${f.title}`); continue; }
         if (missDep) unplacedNames.push(f.from);
         if (missArr) unplacedNames.push(f.to);
       }
@@ -7668,8 +7686,11 @@
     for (const f of flights) {
       parts.push(f.depCode && f.arrCode ? `✈ ${esc(f.depCode)} → ${esc(f.arrCode)}` : `✈ ${esc(f.title)}`);
     }
+    const unordered = chain.flightUntimed ? 'Set the flight time to see the ground route'
+      : chain.unordered && chain.unordered.length ? `No time set: ${unlocatedSummary(chain.unordered).replace(/ not located$/, '')} not on the route` : '';
     const tot = parts.join(' · ')
-      + (unplaced ? ` <span class="dc-route-part dc-route-unplaced">· ${esc(unlocatedSummary(unplacedNames))}</span>` : '');
+      + (unplaced ? ` <span class="dc-route-part dc-route-unplaced">· ${esc(unlocatedSummary(unplacedNames))}</span>` : '')
+      + (unordered ? ` <span class="dc-route-part dc-route-unplaced">· ${esc(unordered)}</span>` : '');
     // The external route walks the chain itself, ONE ROUTE PER GROUND SEGMENT:
     // Google Maps cannot route across a flight, so a flight day gets a link
     // for the trip to the airport and another from the arrival airport on.
@@ -9072,7 +9093,7 @@
     let last = null;
     for (const e of chain.path || []) {
       if (e.kind === 'flight') {
-        pts.push({ flight: true, from: e.from, to: e.to, lands: e.lands, dep: e.dep, arr: e.arr, seg: e.seg });
+        pts.push({ flight: true, title: e.title, from: e.from, to: e.to, lands: e.lands, dep: e.dep, arr: e.arr, seg: e.seg });
         last = null;
         continue;
       }
@@ -9102,7 +9123,7 @@
       if (p.flight) {
         return `<li class="drs-flight">
       <span class="drs-n drs-fly" aria-hidden="true">✈</span>
-      <span class="drs-body"><span class="drs-label">${esc(p.from || '?')} to ${esc(p.to || '?')}</span>
+      <span class="drs-body"><span class="drs-label">${esc(p.from && p.to ? `${p.from} to ${p.to}` : (p.title || 'Flight'))}</span>
       <span class="drs-leg">Flight, not ground travel${p.lands ? `, lands ${esc(fmtDate(p.lands))}` : ''}</span></span>
     </li>`;
       }
@@ -9165,7 +9186,9 @@
       if (line.length > 1) L.polyline(line, ROUTE_LINE_OPTS).addTo(dayRouteMapInstance);
     }
     if (!latlngs.length) return;
-    dayRouteMapInstance.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30] });
+    // a day can now draw a single point (an overnight flight's airport), and an
+    // unbounded fit on one point zooms to street level
+    dayRouteMapInstance.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: MAP_FIT_MAX_ZOOM });
   }
 
   // ---------- visa requirements ----------

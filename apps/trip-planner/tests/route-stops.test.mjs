@@ -206,6 +206,27 @@ test('routeAnchor: with no bed last night, a flight that leaves AND lands today 
   assert.equal(L.routeAnchor([night], '2027-03-06').iata, 'BKK');
 });
 
+test('routeAnchor: a train that lands after a same-day flight does not anchor the route either (review)', () => {
+  const fly = { id: 'f', type: 'flight', title: 'Tokyo (HND) to Sapporo (CTS)', startDate: '2027-03-06', startTime: '09:00', endTime: '10:30', status: 'booked' };
+  const train = { id: 't', type: 'transport', title: 'Sapporo to Otaru', startDate: '2027-03-06', startTime: '18:00', endTime: '18:45', status: 'booked' };
+  assert.equal(L.dayAnchor([fly, train], '2027-03-06').item.id, 't', 'dayArrival picks the last landing');
+  assert.equal(L.routeAnchor([fly, train], '2027-03-06'), null);
+  assert.equal(L.routeAnchor([train], '2027-03-06').item.id, 't', 'no flight: the train still opens the day');
+});
+
+test('proposalOrigin: on a day a flight lands, a suggestion is measured from where it lands, not from the hotel left that morning', () => {
+  const C = stay('C', 'Sotetsu Grand Fresa Bangkok', 'Bangkok', '2027-03-06', '2027-03-09');
+  const fly = { id: 'f', type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: '2027-03-06', startTime: '11:00', endTime: '15:30', status: 'booked' };
+  const items = [A, B, C, fly];
+  assert.equal(L.proposalOrigin(items, '2027-03-06', '').source, 'arrival');
+  assert.equal(L.proposalOrigin(items, '2027-03-06', '').iata, 'BKK');
+  assert.equal(L.proposalOrigin(items, '2027-03-06', '13:00').iata, 'BKK');
+  assert.equal(L.proposalOrigin(items, '2027-03-06', '16:00').item.id, 'C', 'landed and checked in');
+  // a transfer day by ferry keeps the old hotel
+  const ferry = { id: 'x', type: 'transport', title: 'Railay Beach to Ko Phi Phi', startDate: '2027-03-04', startTime: '09:15', endTime: '11:30', status: 'to-book' };
+  assert.equal(L.proposalOrigin([A, B, ferry], '2027-03-04', '').item.id, 'A');
+});
+
 test('flightEnds reads the two airports from the title, and nothing from a title with no codes', () => {
   assert.deepEqual(L.flightEnds({ title: 'Osaka (KIX) to Bangkok (BKK)' }),
     { dep: { label: 'Osaka (KIX)', iata: 'KIX' }, arr: { label: 'Bangkok (BKK)', iata: 'BKK' } });
