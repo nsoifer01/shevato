@@ -108,3 +108,74 @@ test('agenda import: an activity with no exact location is still counted as unch
   assert.match(html, /travel time and distance for 1 item\b/);
   assert.deepEqual(app.errors, []);
 });
+
+// ---------- where a day's route starts and ends (owner report, 2026-12-08) ----------
+// "Ebisuholic Hotel -> Usagi Ramen" never came back to the hotel. The day ends
+// at tonight's bed (dayEndStay) and the next day starts at the same one
+// (dayAnchor). Expected values are written from the owner's rules, not read
+// from the engine.
+const stay = (id, title, location, startDate, endDate, extra = {}) =>
+  ({ id, type: 'stay', title, location, startDate, endDate, status: 'booked', ...extra });
+const A = stay('A', 'Hotel Alpha', 'Tokyo', '2027-03-01', '2027-03-04');
+const B = stay('B', 'Hotel Beta', 'Kyoto', '2027-03-04', '2027-03-06');
+
+test('dayEndStay: a quiet day inside one stay ends where it starts', () => {
+  assert.equal(L.dayEndStay([A, B], '2027-03-02').id, 'A');
+  assert.equal(L.dayAnchor([A, B], '2027-03-02').item.id, 'A');
+});
+
+test('dayEndStay: a hotel-change day starts at the old hotel and ends at the new one', () => {
+  const items = [A, B, { id: 't', type: 'transport', title: 'Tokyo to Kyoto', startDate: '2027-03-04', startTime: '10:00', endTime: '12:15', status: 'to-book' }];
+  assert.equal(L.dayAnchor(items, '2027-03-04').item.id, 'A', 'woke up at Alpha, even with a timed transfer that lands in Kyoto');
+  assert.equal(L.dayEndStay(items, '2027-03-04').id, 'B', 'sleeps at Beta');
+});
+
+test('dayEndStay: several check-ins on one day end at the last one in card order, and the next day starts there', () => {
+  const R = stay('R', 'Harbour Inn', 'Kyoto', '2027-03-04', '2027-03-05', { createdAt: '2027-01-01T00:00:01Z' });
+  const S = stay('S', 'Cliff Lodge', 'Kyoto', '2027-03-04', '2027-03-06', { createdAt: '2027-01-01T00:00:02Z' });
+  assert.equal(L.dayEndStay([A, S, R], '2027-03-04').id, 'S', 'stored order does not matter');
+  assert.equal(L.dayAnchor([A, S, R], '2027-03-05').item.id, 'S', 'the morning after starts where the night was spent');
+  const later = { ...R, createdAt: '2027-01-01T00:00:03Z' };
+  assert.equal(L.dayEndStay([A, S, later], '2027-03-04').id, 'R', 'swap the order, swap the answer');
+  // a day-use room that covers no night is never the endpoint
+  const dayUse = stay('U', 'Day Room', 'Kyoto', '2027-03-04', '2027-03-04', { createdAt: '2027-01-01T00:00:09Z' });
+  assert.equal(L.dayEndStay([A, B, dayUse], '2027-03-04').id, 'B');
+});
+
+test('dayEndStay: no bed tonight means no return, and nothing is invented', () => {
+  const flightHome = { id: 'f', type: 'flight', title: 'Phuket (HKT) to Shreveport (SHV)', startDate: '2027-03-06', startTime: '22:55', endDate: '2027-03-07', endTime: '11:35', status: 'booked' };
+  assert.equal(L.dayEndStay([A, B, flightHome], '2027-03-06'), null, 'check-out day, flight home');
+  // an overnight leg leaves today: the night is spent in transit even if a stay still nominally covers it
+  const nightTrain = { id: 'n', type: 'transport', title: 'Tokyo to Sapporo', startDate: '2027-03-02', startTime: '21:00', endDate: '2027-03-03', endTime: '07:00', status: 'to-book' };
+  assert.equal(L.dayEndStay([A, nightTrain], '2027-03-02'), null);
+  // ...but a CANCELLED night train changes nothing
+  assert.equal(L.dayEndStay([A, { ...nightTrain, status: 'cancelled' }], '2027-03-02').id, 'A');
+  // a cancelled stay is no bed, and neither is a stay with no place at all
+  assert.equal(L.dayEndStay([{ ...A, status: 'cancelled' }], '2027-03-02'), null);
+  assert.equal(L.dayEndStay([{ ...A, location: '' }], '2027-03-02'), null);
+});
+
+test('dayAnchor: no bed last night still opens at the arrival', () => {
+  const arrive = { id: 'f', type: 'flight', title: 'Shreveport (SHV) to Tokyo (HND)', startDate: '2027-02-28', startTime: '06:00', endDate: '2027-03-01', endTime: '17:45', status: 'booked' };
+  const a = L.dayAnchor([arrive, A], '2027-03-01');
+  assert.equal(a.source, 'arrival');
+  assert.equal(a.iata, 'HND');
+});
+
+test('dayEndStay: a reference note plays no part in where a day starts or ends', () => {
+  const note = { id: 'g', type: 'note', title: 'Gym: Hotel Beta', location: 'Osaka', startDate: '2027-03-04', startTime: '23:00', status: 'to-book' };
+  assert.equal(L.dayEndStay([A, B, note], '2027-03-04').id, 'B');
+  assert.equal(L.dayAnchor([A, B, note], '2027-03-05').item.id, 'B');
+});
+
+test('dayAnchor: a day a FLIGHT lands on still opens at the airport, even after a night in a hotel', () => {
+  const C = stay('C', 'Sotetsu Grand Fresa Bangkok', 'Bangkok', '2027-03-06', '2027-03-09');
+  const fly = { id: 'f', type: 'flight', title: 'Osaka (KIX) to Bangkok (BKK)', startDate: '2027-03-06', startTime: '11:00', endTime: '15:30', status: 'booked' };
+  const a = L.dayAnchor([A, B, C, fly], '2027-03-06');
+  assert.equal(a.source, 'arrival', 'not a Kyoto-to-Bangkok taxi leg');
+  assert.equal(a.iata, 'BKK');
+  assert.equal(L.dayEndStay([A, B, C, fly], '2027-03-06').id, 'C');
+  // a ground transfer on a hotel-change day starts at the old hotel
+  const ferry = { id: 'x', type: 'transport', title: 'Railay Beach to Ko Phi Phi', startDate: '2027-03-04', startTime: '09:15', endTime: '11:30', status: 'to-book' };
+  assert.equal(L.dayAnchor([A, B, ferry], '2027-03-04').item.id, 'A');
+});

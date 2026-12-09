@@ -46,7 +46,7 @@ const RUNTIME = `trip-runtime-${CACHE_VERSION}`;
 const ESSENTIAL_URLS = [
   './',
   './index.html',
-  './css/styles.css?v=73',
+  './css/styles.css?v=74',
   './js/trip-logic.js?v=65',
   './js/app.js?v=95',
   '../../assets/css/main.css',

@@ -158,7 +158,7 @@
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
-    isPlaceType, isTravelLeg, isRouteStop, legDestinationStay, directionsUrl, legTravelMode, impossibleHops, warnablePair,
+    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, legDestinationStay, directionsUrl, legTravelMode, impossibleHops, warnablePair,
     setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     hasEstimate, displayCostOf, parseMoney, roundMoney, budgetVerdict, refundParts,
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
@@ -3123,8 +3123,23 @@
         + (place ? anchorPointAttrs(a.item) : '')
         + (a.iata ? ` data-anchor-iata="${esc(a.iata)}"` : '')
       : '';
+    // Where the day's route ENDS (dayEndStay): tonight's bed, stamped exactly
+    // like a stay anchor so the chain resolves it through the same ladder. No
+    // stay tonight (or a night in transit) stamps nothing, and the route ends
+    // where the itinerary does.
+    const end = dayEndStay(trip.items, card.date);
+    const endLookup = end ? placeFor(end, trip) : null;
+    const endRec = end ? canonicalPointFor(end, endLookup) : null;
+    const ret = end
+      ? ` data-ret-q="${esc(endLookup ? endLookup.query : '')}" data-ret-name="${esc(displayTitle(end))}"`
+        + ` data-ret-key="${esc(endLookup ? endLookup.key : '')}"`
+        + ` data-ret-city="${esc(String(end.location || '').trim())}" data-ret-label="${esc(displayTitle(end))}"`
+        + ` data-ret-place="${esc(canonicalPlaceId(end, endLookup))}" data-ret-id="${esc(end.id)}"`
+        + (endRec && validCoord(endRec.lat, endRec.lon)
+          ? ` data-ret-plat="${esc(String(endRec.lat))}" data-ret-plon="${esc(String(endRec.lon))}"` : '')
+      : '';
     return `
-      <section class="day-card ${isToday ? 'is-today' : ''}" data-date="${card.date}" aria-label="${esc(fmtDate(card.date))}"${anchor}>
+      <section class="day-card ${isToday ? 'is-today' : ''}" data-date="${card.date}" aria-label="${esc(fmtDate(card.date))}"${anchor}${ret}>
         <header class="dc-head">
           <span class="dc-daynum" aria-label="Day ${card.dayNumber} of ${card.totalDays}" title="Day ${card.dayNumber} of ${card.totalDays}">
             <b>${card.dayNumber}</b><small>/${card.totalDays}</small>
@@ -7354,28 +7369,31 @@
       ? { key: 'a:' + code, lat: row.lat, lon: row.lon } : null;
   }
 
+  // `kind` names the attribute family: 'dist' (a row), 'anchor' (where the
+  // day starts) or 'ret' (where it ends: tonight's stay). The last two are
+  // stamped on the card and read the same way.
   function readPoint(el, kind) {
     if (!el) return null;
     const d = el.dataset;
-    const anchor = kind === 'anchor';
-    const label = anchor ? d.anchorLabel : d.distLabel;
+    const k = kind === 'anchor' || kind === 'ret' ? kind : 'dist';
+    const label = d[k + 'Label'];
     if (label === undefined) return null;
-    if (anchor && d.anchorIata) {
+    if (k === 'anchor' && d.anchorIata) {
       const ap = airportPointByIata(d.anchorIata);
       if (ap) return { ...ap, label };
     }
-    const query = anchor ? d.anchorQ : d.distQ;
-    const city = anchor ? d.anchorCity : d.distCity;
-    const key = anchor ? (d.anchorKey || '') : (d.distKey || '');
-    const placeId = anchor ? (d.anchorPlace || '') : (d.distPlace || '');
+    const query = d[k + 'Q'];
+    const city = d[k + 'City'];
+    const key = d[k + 'Key'] || '';
+    const placeId = d[k + 'Place'] || '';
     // The canonical point the row was rendered with. Stamped beside the ID by
     // distAttrs, so the ladder can answer with the place the row RESOLVED
     // instead of re-deriving a position from its text.
-    const plat = anchor ? d.anchorPlat : d.distPlat;
-    const plon = anchor ? d.anchorPlon : d.distPlon;
+    const plat = d[k + 'Plat'];
+    const plon = d[k + 'Plon'];
     const canon = validCoord(plat, plon) ? { id: placeId, lat: Number(plat), lon: Number(plon) } : null;
-    const p = placePoint({ key, name: anchor ? d.anchorName : d.distName, city,
-      strict: !anchor && d.distStrict === '1', canon });
+    const p = placePoint({ key, name: d[k + 'Name'], city,
+      strict: k === 'dist' && d.distStrict === '1', canon });
     // `query` is what a DIRECTIONS link can be built from, which the coordinates
     // cannot be: Maps wants a place, not a lat/lon the traveller never typed.
     // `placeId` is the better form of the same thing when the row has one, and
@@ -7387,6 +7405,8 @@
   // now can ever cause a lookup.
   // `el` is the row or card the query was stamped on, so the Photon top-up
   // inherits the SAME key and the SAME area the billed lookup would have used.
+  // `anchor` is false for a row, true (or 'anchor') for the day's start and
+  // 'ret' for its end, matching readPoint's attribute families.
   function wantVenue(list, el, anchor) {
     const lookup = distLookupFrom(el, anchor);
     if (lookup && !venueCache[lookup.key]) list.push(lookup);
@@ -7394,9 +7414,10 @@
   function distLookupFrom(el, anchor) {
     if (!el) return null;
     const d = el.dataset;
-    const query = anchor ? (d.anchorQ || '') : (d.distQ || '');
-    const key = anchor ? (d.anchorKey || '') : (d.distKey || '');
-    const city = anchor ? (d.anchorCity || '') : (d.distCity || '');
+    const k = anchor === 'ret' ? 'ret' : anchor ? 'anchor' : 'dist';
+    const query = d[k + 'Q'] || '';
+    const key = d[k + 'Key'] || '';
+    const city = d[k + 'City'] || '';
     if (!query || !key) return null;
     // The day this row belongs to, so the Photon gate can reach the itinerary's
     // own anchor ladder (areaAnchorFor wants a date to find the day's stay).
@@ -7466,6 +7487,19 @@
       const p = readPoint(row, 'dist');
       return p ? { ...p, id: i } : { id: i };
     });
+    // THE WAY BACK (owner report, 2026-12-08). The day ends at tonight's bed,
+    // derived from the stays (dayEndStay), never stored. It is one more stop
+    // through the same dayDistanceChain, so its leg reaches the total, the
+    // mode split, the Google Maps route and the Day route map like any other,
+    // and the chain's own rules keep it honest: a day that already ends at
+    // that hotel (its check-in row, a "Return to hotel" leg) has the same
+    // point and adds no leg, and a hotel only located to its city's centre
+    // adds none either. It has no row, so it carries no chip and is never
+    // named as "not located" (the stay's own row and the anchor warning do
+    // that).
+    wantVenue(wanted, cardEl, 'ret');
+    const back = readPoint(cardEl, 'ret');
+    if (back) stops.push({ ...back, id: 'return', implied: true });
     return { anchor, rows, stops, legs: dayDistanceChain(anchor, stops) };
   }
 
@@ -7588,7 +7622,9 @@
         title="One Google Maps route in ${mode === 'walking' ? 'walking' : 'driving'} mode. Legs that differ (walk vs taxi or transit) are shown per stop above and in Day route.">
         <span class="tpm-label">${esc(label)}</span></a>`;
     }).join('');
-    const html = `<span class="dc-route-tot" title="Straight-line distances, summed over today's ${totals.legCount} leg${totals.legCount === 1 ? '' : 's'}. Today's travel.">${tot}</span>
+    const back = legs.find(l => l.id === 'return');
+    const backNote = back ? ` Includes the way back to ${back.to}.` : '';
+    const html = `<span class="dc-route-tot" title="Straight-line distances, summed over today's ${totals.legCount} leg${totals.legCount === 1 ? '' : 's'}. Today's travel.${esc(backNote)}">${tot}</span>
       <span class="dc-route-acts">
         <button type="button" class="row-btn dc-route-btn" data-act="day-route" data-date="${cardEl.dataset.date}"
           title="Show today's stops in order on a map" aria-label="Show the ${esc(fmtDate(cardEl.dataset.date))} route on a map">🗺 Day route</button>
@@ -8762,7 +8798,14 @@
   // route draw the same numbered pin and the same dashed line, so a stop
   // reads the same wherever it appears.
   const ROUTE_LINE_OPTS = { color: '#4f8cff', weight: 3, opacity: 0.8, dashArray: '6 8' };
-  const stopPinIcon = n => L.divIcon({ className: '', html: `<div class="stop-pin">${n}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+  // A label longer than two characters is a place visited more than once on
+  // one route ("1·3": the day starts and ends at the same hotel), drawn as a
+  // pill so neither number hides under the other.
+  const stopPinIcon = n => {
+    const multi = String(n).length > 2;
+    const w = multi ? 18 + 8 * String(n).length : 26;
+    return L.divIcon({ className: '', html: `<div class="stop-pin${multi ? ' is-multi' : ''}">${n}</div>`, iconSize: [w, 26], iconAnchor: [w / 2, 13] });
+  };
 
   // The trip's places in visit order, one entry per run of items sharing a
   // Location. `keep` decides which items count.
@@ -8954,6 +8997,8 @@
     const legById = new Map(chain.legs.map(l => [l.id, l]));
     for (const s of chain.stops) {
       if (s.lat === undefined) continue;
+      // the way back is a pin only when the chain measured it as a leg
+      if (s.implied && !legById.has(s.id)) continue;
       const prev = pts[pts.length - 1];
       if (prev && sameSpot(prev, s)) continue;
       pts.push({ lat: s.lat, lon: s.lon, key: s.key, label: s.label, leg: legById.get(s.id) || null });
@@ -8992,12 +9037,20 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(dayRouteMapInstance);
     const latlngs = [];
+    // One marker per PLACE: the way back to the hotel the day started at would
+    // otherwise be drawn exactly on top of pin 1 and hide it.
+    const markers = [];
     pts.forEach((p, i) => {
-      const ll = [p.lat, p.lon];
-      latlngs.push(ll);
-      L.marker(ll, { icon: stopPinIcon(i + 1) }).addTo(dayRouteMapInstance)
-        .bindPopup(`<b>${i + 1}. ${esc(p.label || '')}</b>${p.leg ? `<br><small>${esc(assistDistanceChipLabel(p.leg.km, p.leg.from))}</small>` : ''}`);
+      latlngs.push([p.lat, p.lon]);
+      const html = `<b>${i + 1}. ${esc(p.label || '')}</b>${p.leg ? `<br><small>${esc(assistDistanceChipLabel(p.leg.km, p.leg.from))}</small>` : ''}`;
+      const same = markers.find(m => sameSpot(m.p, p));
+      if (same) { same.nums.push(i + 1); same.html.push(html); return; }
+      markers.push({ p, nums: [i + 1], html: [html] });
     });
+    for (const m of markers) {
+      L.marker([m.p.lat, m.p.lon], { icon: stopPinIcon(m.nums.join('·')) }).addTo(dayRouteMapInstance)
+        .bindPopup(m.html.join('<br>'));
+    }
     if (latlngs.length > 1) L.polyline(latlngs, ROUTE_LINE_OPTS).addTo(dayRouteMapInstance);
     dayRouteMapInstance.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30] });
   }

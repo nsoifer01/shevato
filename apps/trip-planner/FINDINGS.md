@@ -65,6 +65,67 @@ only the 9 note days changed, all other 31 days and the stored data were
 identical, and the one legitimate warning ("growth club - ice bath & sauna not
 located", cold cache) stayed.
 
+## A day's route starts and ends at a bed (2026-12-08)
+
+**Report.** Jan 5 read "Ebisuholic Hotel -> Usagi Ramen (1.9 km)" and
+stopped: the way back was never counted.
+
+**Before.** The chain had a start (`dayAnchor`) and no end. Only an
+itinerary row that happened to be a "Return to hotel" leg brought the day
+home. A hotel-change day with a timed transfer was anchored at where the
+transfer LANDED (the arrival rule), so the trip from the old hotel to the pier
+or the airport did not exist either.
+
+**The rule.**
+- **Start.** A day a FLIGHT lands on opens at the airport, as before.
+  Every other day asks where the traveller slept: `dayEndStay(previous day)`.
+  A day with no bed the night before (the first day, a night train) opens at
+  its arrival. So a hotel-change day by train, car or ferry now starts at the
+  old hotel, and the transfer is a stop counted where it lands. A transfer
+  with no Location places nowhere, and the chain passes over it.
+  - Why flights are excluded: the first attempt applied the bed rule to them
+    too. On the owner's trip that turned Jan 16 into a single "🚕 2,636 mi"
+    leg with a Google Maps DRIVING route from Kyoto to Bangkok, because a
+    flight row has no point of its own. A day route is ground travel.
+- **End.** `dayEndStay(items, date)` is tonight's bed. These are the stays
+  covering the night that are not cancelled and have a Location. When several
+  check in today, the one the day card lists last wins (the same
+  `eventSortKey` the card sorts with). The next morning reads the same
+  function, so two days always meet at one hotel. It is null when no stay
+  covers the night, or when a flight or transport leaves today and lands on a
+  later date: that night is in transit even if a stay nominally covers it.
+  Notes play no part (`isRouteStop`).
+- **How it is drawn.** The card stamps `data-ret-*` (the same shape as
+  `data-anchor-*`). `dayCardChain` appends it as one last stop with id
+  `'return'`, and `dayDistanceChain` measures it like any other stop. So the
+  total, the walk/ride split, the Google Maps day route, the Day route pins
+  and the stop list's per-leg time all include it, from one place.
+  The chain's own rules keep it honest:
+  - a day that already ends at that hotel (its check-in row, a "Return to
+    hotel" leg) has the same point, so no duplicate stop is added;
+  - a hotel located only to its city's centre adds no leg in that city;
+  - a leg FROM a same-city stand-in centroid is not measured
+    (`unmeasurableLeg`), so after a stop placed only at its city's centre the
+    way back is left out rather than guessed.
+  On the Day route map, a hotel visited twice is ONE marker labelled "1·3"
+  with both entries in its popup. Found in a screenshot: the way back was
+  drawn exactly on top of pin 1 and hid it.
+  The return has no row, so it carries no chip and is never "not located".
+  The stay's own row and the anchor warning say that. The strip's tooltip
+  names it ("Includes the way back to ..."). Nothing is written to the trip.
+
+**Evidence.**
+- `tests/route-stops.test.mjs` covers `dayEndStay` and `dayAnchor` for:
+  - a quiet day;
+  - a hotel change with a timed transfer;
+  - two check-ins in either card order, and a day-use room;
+  - a flight home and a night train, with and without a covering stay;
+  - a cancelled stay or train;
+  - arrival days;
+  - notes.
+- `e2e/route-stops.mjs` block E checks each scenario on every surface, and
+  that storage is unchanged. Blocks A and B carry the way back on D2 and D3.
+
 ## A `?v=` pin now has to move when its file does (2026-09-16)
 
 The shell is versioned per FILE (`css/styles.css?v=69`, `js/trip-logic.js?v=54`,

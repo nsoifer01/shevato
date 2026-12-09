@@ -2959,6 +2959,31 @@ const TripLogic = (() => {
     return stayFor(items, date, 'morning');
   }
 
+  /**
+   * Where the day's route ENDS: the bed the traveller sleeps in tonight (owner
+   * report, 2026-12-08: "Ebisuholic Hotel -> Usagi Ramen" never came back).
+   * The stays covering tonight are the candidates. When several do, the
+   * last one checked into today, in the order the day card lists its
+   * check-ins, wins: that is the bed they end up in. Otherwise the stay they
+   * are already in. null when no stay covers the night, and null when a
+   * travel leg leaves today and lands on a later date: that night is spent in
+   * transit, so there is no hotel to return to. Never an invented place.
+   */
+  function dayEndStay(items, date) {
+    const list = Array.isArray(items) ? items : [];
+    const overnight = list.some(it => isRouteStop(it) && (it.type === 'flight' || it.type === 'transport')
+      && it.startDate === date && isIsoDate(it.endDate) && it.endDate > date);
+    if (overnight) return null;
+    const covering = list.filter(s => isStay(s) && s.status !== 'cancelled' && (s.location || '').trim()
+      && isIsoDate(s.startDate) && isIsoDate(s.endDate) && s.startDate <= date && date < s.endDate);
+    const today = covering
+      .filter(s => s.startDate === date)
+      .map(item => ({ kind: 'checkin', item, sortTime: ASSUMED_CHECKIN_TIME }))
+      .sort((a, b) => (eventSortKey(a) < eventSortKey(b) ? -1 : 1));
+    if (today.length) return today[today.length - 1].item;
+    return covering[0] || null;
+  }
+
   // One filter, two orders of preference.
   function stayFor(items, date, which) {
     const stays = (items || []).filter(it => isStay(it) && it.status !== 'cancelled'
@@ -6537,22 +6562,37 @@ const TripLogic = (() => {
   // city), and failing that the city dayMorningCity already names on the chip.
   // The caller resolves it against its caches, which is why this stays pure.
   function dayAnchor(items, date, isResolved) {
-    // A day that opens with an arrival measures from where you LAND: the
-    // first chip then answers "how far from the airport (or station) to the
-    // first stop", which is the leg an arrival day actually starts with. An
-    // "(KEF)"-style code is placed exactly by the bundled airports table (the
-    // caller resolves `iata`); a code-less arrival falls back to its city.
+    const stayAnchor = s => ({ source: 'stay', item: s, label: displayTitle(s), city: String(s.location || '').trim() });
+    // A day that opens with an arrival measures from where you LAND, so the
+    // first chip answers "how far from the airport (or station) to the first
+    // stop". An "(KEF)"-style code is placed exactly by the bundled airports
+    // table (the caller resolves `iata`); a code-less arrival falls back to
+    // its city.
     const arr = dayArrival(items, date);
-    if (arr) return { source: 'arrival', item: arr.item, label: arr.label, city: arr.city, iata: arr.iata };
+    const arrival = arr && { source: 'arrival', item: arr.item, label: arr.label, city: arr.city, iata: arr.iata };
+    // A FLIGHT that lands today always opens the day there: a day route is
+    // ground travel, and starting at the hotel left that morning would draw
+    // the flight as one "🚕 2,636 mi" leg and a Google Maps DRIVING route from
+    // Kyoto to Bangkok (measured on the owner's trip, 2026-12-08).
+    if (arrival && arr.item.type === 'flight') return arrival;
+    // Otherwise WHERE THE TRAVELLER WOKE UP comes first (owner report,
+    // 2026-12-08: a hotel-change day starts at the previous accommodation).
+    // That is the bed the previous day's route ended at (dayEndStay), so two
+    // days meet at one hotel even when two check-ins overlapped. A train or
+    // ferry later that morning is a stop like any leg, counted where it lands.
+    if (isIsoDate(date)) {
+      const slept = dayEndStay(items, addDays(date, -1));
+      if (slept) return stayAnchor(slept);
+    }
+    // No bed last night (the first day, a night train): open at the arrival.
+    if (arrival) return arrival;
     // The MORNING bed, not the night's: on a day that checks out of one city
     // and into another, the chain starts where the traveller wakes up and hands
     // over at the leg between them (the leg is a stop on the chain, so
     // everything after it measures from where it lands). Reading the night's
     // stay here is what measured a Tokyo breakfast from a Kyoto hotel.
     const host = dayMorningStay(items, date);
-    if (host) {
-      return { source: 'stay', item: host, label: displayTitle(host), city: String(host.location || '').trim() };
-    }
+    if (host) return stayAnchor(host);
     const m = dayMorningCity(items, date, isResolved);
     return m.city ? { source: 'city', item: null, label: m.city, city: m.city } : null;
   }
@@ -12464,7 +12504,7 @@ const TripLogic = (() => {
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,
     ROUTE_EXACT_MAX, shortestRoute, routeStops, setDistanceUnit, getDistanceUnit, fmtDist, distanceChipLabel, distanceChipTitle, routeFooterText,
     assistDistanceChipLabel, assistDistanceChipTitle, shortHopHint, hopTravel, fmtMins, WALKABLE_KM,
-    isPlaceType, isTravelLeg, isRouteStop, legDestinationStay, distanceTargetFor, directionsUrl, legTravelMode,
+    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, legDestinationStay, distanceTargetFor, directionsUrl, legTravelMode,
     impossibleHops,
     dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     mapsSearchUrl, assistMapsLink, placeStateLabel, itemMapsQuery, displayTitle, showsCostBadge, isFoodOrDrink, isEstimatedCost, costDisplayParts, mealTitlePrefixes,

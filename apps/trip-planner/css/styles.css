@@ -1725,6 +1725,7 @@
     display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px;
     border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }
+  .stop-pin.is-multi { width: 100%; border-radius: 13px; box-sizing: border-box; }
   .leaflet-popup-content { font: 13px/1.5 "Segoe UI", system-ui, sans-serif; }
   /* leaflet.css is injected into <head> at runtime (ensureLeaflet), so it always
      lands AFTER this file: matching its one-class selectors would lose the
