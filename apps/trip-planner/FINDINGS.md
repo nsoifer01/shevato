@@ -4,6 +4,271 @@ Living document. State the best current understanding; rewrite rather than
 append. Read together with `README.md` (what the app is) - this file is the
 why, the traps, and the invariants.
 
+## What is a stop on a route: `isRouteStop` (2026-12-08)
+
+**Report.** The Jan 23 day footer read "Gym: Cliffside Bay Resort & Spa not
+located". That item is a `note` listing gyms with Maps and directions links. It
+is not a visit.
+
+**Root cause.** Every Days-view row except a check-out row was stamped with
+`data-dist-*` (`dayEventHtml` -> `itemDistAttrs`), and `dayCardChain` makes a
+stop of every stamped row. `itemMapsQuery` correctly gives a note no query, but
+its Location ("Railay") still reached `placePoint`'s city-centroid rung. With
+the city not in the geocode cache the stop had no point, and `paintDayRoute`
+names any point-less stop with a query OR a city. With it cached, the note
+became a centroid stop: an extra leg in the chip and the total, an extra
+destination on the Google Maps day route, an extra Day route pin. The leg was
+visible whenever the note's spelling differed from the stop before it
+("Railay" after "Railay Beach", "Phi Phi" after "Ko Phi Phi"); with the same
+spelling `unmeasurableLeg`/`sameSpot` dropped it, so the defect hid. The trip
+Map view and GPX (`mapStops`, grouping by Location) made the same note a
+separate city stop, and the Map view geocoded it.
+
+**The audit, per type and status.** A stop is somewhere the traveller goes.
+
+| item | stop? | why |
+| --- | --- | --- |
+| stay, activity | yes | places you go to |
+| flight, transport, local | yes | legs; each counts where it lands (`legDestinationStay`, arrival anchors), unchanged |
+| note | no | reference material, whatever its Location says |
+| any type, `cancelled` | no | not happening. The Days chain was the one route surface still counting them: a cancelled activity got a chip, a leg and a Google Maps waypoint |
+| booked / to book / decide later | yes | still a plan |
+
+The rule is `TripLogic.isRouteStop`, a positive list, so a type added later is
+not a stop until someone decides it is (`tests/route-stops.test.mjs` fails if
+the stored type list changes).
+
+**Surfaces that ask it.** The Days-view row stamp (so chips, the total, the
+"not located" list, both day-route links and the Day route map all follow),
+`mapStops` (Map view, GPX, the GPX menu row's readiness, and their empty-state
+wording, which now names stays, activities and travel), the assistant's
+proposal cards (`proposalDistAttrs`: a suggested note gets no chip and is never
+the origin the next card measures from), `dayArrival`'s "a
+stop happened before landing" check, `proposalOrigin`'s "where is the traveller
+at this hour", and `agendaDistanceChecks` (a pasted note no longer counts as
+an item whose distance went unchecked).
+
+**Deliberately NOT route questions, left as they were.** A note's Location
+still labels its row, still feeds `dayMorningCity`'s last rung (the day's city
+chip and weather on a day with nothing else located), and still counts for the
+visa destinations list (`locatedStops(trip, not cancelled)`, so a visa reminder
+note keeps naming its country). A stay row's own `Location not verified`
+warning is unchanged.
+
+**Evidence.** `e2e/route-stops.mjs` (58 checks: every surface, cold and
+populated geocode cache, matching and differing note cities, a cancelled plan,
+assistant cards, legitimate controls incl. an unlocatable activity that must
+still be named, and the visa list that must still count a note) failed 36 of
+58 against unchanged code (the visa check passes there by design: it guards
+what must not change); `tests/route-stops.test.mjs` failed 5 of 9. Both pass in full with the fix. On the owner's real trip (9 gym notes),
+only the 9 note days changed, all other 31 days and the stored data were
+identical, and the one legitimate warning ("growth club - ice bath & sauna not
+located", cold cache) stayed.
+
+## A day's route starts and ends at a bed (2026-12-08)
+
+**Report.** Jan 5 read "Ebisu Lodge Hotel -> Usagi Ramen (1.9 km)" and
+stopped: the way back was never counted.
+
+**Before.** The chain had a start (`dayAnchor`) and no end. Only an
+itinerary row that happened to be a "Return to hotel" leg brought the day
+home. A hotel-change day with a timed transfer was anchored at where the
+transfer LANDED (the arrival rule), so the trip from the old hotel to the pier
+or the airport did not exist either.
+
+**The rule.**
+- **Start.** Every day asks where the traveller slept:
+  `dayEndStay(previous day)`, flight days included. A day with no bed the
+  night before (the first day, a night flight or train) opens at its arrival.
+  So a hotel-change day by train, car or ferry starts at the old hotel.
+- **Transfers (review, 2026-12-09).** A `transport` item has no mode field;
+  a boat is only words in its title or details. The owner's Jan 26 ferry
+  ("Railay Beach to Ko Phi Phi", no Location) was passed over, so the Railay
+  hotel to the Phi Phi hotel became one Google Maps DRIVING route and
+  "🚕 19 mi". Now every transport is a transfer (`data-dist-transfer`), even
+  one that lands at a stay (a ferry to the new hotel is still a ferry): it
+  starts a new segment, and the leg across
+  it (into its Location, or into the next stop when it has none) carries
+  `transfer` and the transport's own id. It is printed as a distance
+  (`~19 mi transfer`, `⇄ 19 mi transfer`), never walked or driven, and never
+  inside a Google Maps route, which splits there. Reading "ferry" or "boat"
+  out of the text was not done: it would be a guess, and a train or a private
+  car of unknown kind is just as unknown. A transfer with NO time (the
+  owner's Jan 23 longtail) could sit between any two stops, so on its day
+  every leg is a transfer and there is no Google Maps route at all. A way
+  back to a bed last reached BEFORE a transfer crosses it, so it is a
+  transfer too (a ferry out to an island and the way home; a train out after
+  checking in on a flight day). It keeps the id `'return'`, so the strip
+  still says "Includes the way back".
+- **End.** `dayEndStay(items, date)` is tonight's bed. These are the stays
+  covering the night that are not cancelled and have a Location. When several
+  check in today, the one the day card lists last wins (the same
+  `eventSortKey` the card sorts with). The next morning reads the same
+  function, so two days always meet at one hotel. It is null when no stay
+  covers the night, or when a flight or transport leaves today and lands on a
+  later date: that night is in transit even if a stay nominally covers it.
+  Notes play no part (`isRouteStop`).
+- **How it is drawn.** The card stamps `data-ret-*` (the same shape as
+  `data-anchor-*`). `dayCardChain` appends it as one last stop with id
+  `'return'`, and `dayDistanceChain` measures it like any other stop. So the
+  total, the walk/ride split, the Google Maps day route, the Day route pins
+  and the stop list's per-leg time all include it, from one place.
+  The chain's own rules keep it honest:
+  - a day that already ends at that hotel (its check-in row, a "Return to
+    hotel" leg) has the same point, so no duplicate stop is added;
+  - a hotel located only to its city's centre adds no leg in that city;
+  - a leg FROM a same-city stand-in centroid is not measured
+    (`unmeasurableLeg`), so after a stop placed only at its city's centre the
+    way back is left out rather than guessed.
+  On the Day route map, a hotel visited twice is ONE marker labelled "1·3"
+  with both entries in its popup. Found in a screenshot: the way back was
+  drawn exactly on top of pin 1 and hid it.
+  The return has no row, so it carries no chip and is never "not located".
+  The stay's own row and the anchor warning say that. The strip's tooltip
+  names it ("Includes the way back to ..."). Nothing is written to the trip.
+
+**Flights split the route (owner, 2026-12-08).** The first attempt applied
+the bed rule to flight days too and turned Jan 16 into a single "🚕 2,636 mi"
+leg with a Google Maps DRIVING route from Kyoto to Bangkok: a flight row had
+no point, so the chain measured hotel to hotel straight across it. Excluding
+flight days (opening them at the arrival airport) hid the morning's ground
+trip instead, and the owner rejected that. The model now:
+- A flight stores no airports; its title is the only source ("Osaka (KIX) to
+  Bangkok (BKK)"). `flightEnds` splits it at the first and last " to " and
+  reads a three-letter code from each half. Only the bundled airports table
+  places a code (`airportPointByIata`): never a geocoder, never the city's
+  centroid. "(KIX T1)" is not a code, which is why the owner's Jan 16 transfer
+  row "Kyoto to Kansai Airport (KIX T1)" has no point; the hotel-to-KIX leg
+  crosses it, so it is that transfer's leg (on its row), not a drive.
+- `dayRoute(anchor, stops)` returns the ground `legs` (each with its segment
+  `seg`) and the whole `path` (pins and flights in order).
+  `dayDistanceChain` is its `legs`, so every older caller is unchanged. A
+  flight stop measures a ground leg to its departure airport (`toAirport`),
+  then breaks: the next segment starts at the arrival airport, or nowhere
+  when that airport is unknown or the flight lands on a later date. Nothing
+  ever measures between two airports a flight connects.
+- A check-in sorts at an ASSUMED 15:00 (`ASSUMED_CHECKIN_TIME`; a stay has no
+  time field, so this is never explicit, and timed rows are never moved), so before
+  any flight departing later than that (e2e block F: a 16:00 flight into
+  Bangkok lists the Bangkok check-in above it), and can fall between two
+  flights. `dayRoute` places each check-in after the same-day flight whose
+  arrival airport is nearest the hotel (coordinates the app already holds),
+  when that flight is later on the card; it never moves one earlier, and a
+  hotel nearer the next flight's DEPARTURE airport (a day-use room before
+  the flight) stays where it sorts. When
+  the hotel has no point, or any same-day flight later than the check-in has
+  an unknown arrival airport (an unknown code, or the card's first paint
+  before `airports.json` loads), the hotel could be at that destination, so
+  it goes after the day's last same-day flight. Later review passes found the
+  nearest-airport rule alone put "Temple -> Bangkok hotel 4,244 km" back on
+  such a day, and "Seoul (GMP) -> Jeju hotel 452 km" out and back when only
+  the second flight's arrival was unknown. So a
+  destination hotel is never a ground leg from the departure side, and a
+  check-in genuinely between two flights stays there. The first version took
+  every check-in after the LAST flight, and the review found an
+  "Osaka (KIX) -> Seoul hotel 821 km" leg. On the card the check-in row still
+  sits where it sorts; its chip is the leg from the arrival airport.
+  Proximity cannot decide when airports are close: when the nearest airport
+  and the nearest one implying a DIFFERENT place in the day are both within
+  `PLACE_AREA_MAX_KM` of the hotel (Phuket to Krabi is 74 km), the check-in
+  is not placed (`unplaced`), named "Side of the flight unclear", and no way
+  back to it is drawn.
+- After a flight, the way back is measured only when the bed was already
+  reached in the current segment (checked into after landing, which holds
+  even with an unknown arrival airport or before the table loads), or on a
+  same-day round trip by air: the bed is the point the day started at, and
+  the last flight lands in the city the first one left from, as the airports
+  table says (`sameCityAirports`): one city field contains the other's (GMP
+  and ICN are both "Seoul"; SAW is "Pendik, Istanbul"), or both list the same
+  metro code in `alt` (HND "TYO", NRT "TYO Tokyo New"). The table is not
+  complete here: LIN ("Segrate") and MXP ("Ferno", "MIL"), or TSA and TPE
+  ("Taoyuan"), share neither, so such a round trip gets no way back and the
+  contradiction note. Distance is deliberately not used to fill the gap. Otherwise the booking contradicts the flights (a Kyoto stay
+  still covering a Bangkok night, a Phuket bed after a hop to Krabi) and
+  nothing is drawn; `returnBlocked` names the bed and the strip says
+  "Tonight's stay <name> is not where today's flights end". An earlier
+  version also came home when the bed's nearest airport was within 150 km of
+  where the segment resumed; the owner rejected it (2026-12-09): nearness and
+  a road do not say the traveller goes back.
+- `routeAnchor` is `dayAnchor` except for one case: with no bed last night,
+  an arrival that happens today on a day a flight also leaves is not the
+  anchor. That covers the flight's own arrival and a train or bus that lands
+  after it (`dayArrival` picks the LAST landing; the review found
+  "Otaru -> Tokyo (HND) 856 km" on a fly-then-train first day).
+- The assistant (`proposalOrigin`) asks a different question: where the
+  traveller is at a suggestion's hour. On a day a flight lands it answers
+  with where it lands until check-in, as before this PR, except for a
+  suggestion timed before the flight takes off, which is measured from where
+  the day started (last night's bed). Taking the route's new start for every
+  hour measured an untimed Bangkok suggestion ~2,600 mi from the Kyoto hotel;
+  taking the arrival for every hour measured a 09:00 Kyoto suggestion from
+  Bangkok on a day with an 18:00 flight.
+- ORDER needs times. A row with no time is listed in "No time set" after
+  every timed row, so its card position says nothing about which side of a
+  flight it is on. A flight with no time at all leaves the day's ground
+  travel unordered: any leg, even between two timed stops or two flights,
+  could straddle it, so nothing is measured (each flight is `isolated`) and
+  the strip says "Set the flight time to see the ground route". A flight
+  with an ARRIVAL time but no departure time fixes one fact: from its
+  landing on, the order is known. The route starts at its arrival airport
+  and runs through stops timed at or after the landing; stops before it are
+  named ("Before the flight lands: X not on the route"), flights before it
+  are isolated, and a check-in (no explicit time) is placed by the rule
+  above. On a day with a timed flight, an untimed stop is left off the
+  route and named ("No time set: X not on the route"). The review found an
+  untimed flight drawing "Kyoto hotel -> Bangkok dinner 4,245 km".
+- Two flights that overlap in time (the later leaves before the earlier
+  lands: alternatives both left live, e.g. KIX->BKK and ITM->BKK) cannot
+  both be flown, so no ground leg joins them; the review found a
+  "Bangkok -> Itami ~4,000 km" leg. Each flight row stamps its times
+  (`data-flight-dep-time`, `data-flight-arr-time`, the latter only for a
+  same-day landing) for this. A later, non-overlapping connection between
+  two airports (LHR to LGW) is still ground travel.
+- Surfaces: the flight row's chip reads `~50 mi to KIX`; the strip sums ground
+  legs only and adds `✈ KIX → BKK`; one Google Maps link per ground segment
+  (each picks its own walking/driving mode); the Day route list shows an
+  unnumbered ✈ entry ("Flight, not ground travel", plus "lands <date>"); the
+  map draws ground lines per segment in dashed blue and the flight in dotted
+  amber (`FLIGHT_LINE_OPTS`), and a transfer leg in dotted grey
+  (`TRANSFER_LINE_OPTS`, its list entry "transfer, mode not set"). An airport the table cannot place is named "not
+  located" once the table has loaded (a code-less title as "the airports of
+  <title>").
+- A day with no hotel and no arrival opens at its morning city, as before. On
+  the owner's Dec 29 that is "Omaha": a chip "to OMA" appears only when
+  the traveller's own geocode cache holds Omaha's city centre, measured
+  from that centre under the documented city-anchor fallback (see
+  `unmeasurableLeg`) and labelled with the city. The "~7.1 mi" figure seen in
+  review came from a simulated centroid in a throwaway probe, not from any
+  fixture or production data; it is not a verified distance.
+
+**Evidence.**
+- `tests/route-stops.test.mjs` covers `dayEndStay` and `dayAnchor` for:
+  - a quiet day;
+  - a hotel change with a timed transfer;
+  - two check-ins in either card order, and a day-use room;
+  - a flight home and a night train, with and without a covering stay;
+  - a cancelled stay or train;
+  - arrival days;
+  - notes.
+  It covers `dayRoute` for a flight day with ground travel on both sides,
+  an unplaced departure or arrival airport, an overnight flight, connections
+  through one airport and through two, a check-in that sorts before its
+  flight or between two flights, a check-in between close airports,
+  overlapping alternative flights, a bed the flights contradict (a short hop
+  included), same-day round trips by air (one airport, and two in one city),
+  transfers with and without a Location (to an airport too), and the
+  assistant before a late flight. Expected distances are haversines computed in the test.
+- `e2e/route-stops.mjs` block E checks each scenario on every surface, and
+  that storage is unchanged. Blocks A and B carry the way back on D2 and D3.
+  Block F does the same for flight days (both sides of a flight, an overnight
+  flight, two connections across two airports, an unlisted code, a title with
+  no code, an untimed flight and an untimed stop, overlapping alternative
+  flights, a bed the flights contradict, a flight with only an arrival time
+  on a round trip, a transfer with no time, and the morning after an
+  overnight flight). Blocks A and E check that a transfer's leg is a
+  distance on its own row and outside the Google Maps route. Against the previous
+  head it fails 37 checks, including a "🚕 2,639 mi" Kyoto to Bangkok leg.
+
 ## A `?v=` pin now has to move when its file does (2026-09-16)
 
 The shell is versioned per FILE (`css/styles.css?v=69`, `js/trip-logic.js?v=54`,

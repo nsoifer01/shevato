@@ -77,7 +77,7 @@ export async function run({ base, cdpPort }) {
     const gpx = await evaluate(s, `(()=>{const b=document.querySelector('.tp-menu-panel [data-act="export-gpx"]');
       return b ? { ariaDisabled: b.getAttribute('aria-disabled'), title: b.title } : null})()`);
     await t('tp-share I: export-gpx keeps its own readiness gate on a share',
-      !!gpx && gpx.ariaDisabled === 'true' && /two items with a Place/i.test(gpx.title), JSON.stringify(gpx), s);
+      !!gpx && gpx.ariaDisabled === 'true' && /two stays, activities or travel items with a Place/i.test(gpx.title), JSON.stringify(gpx), s);
     await t('tp-share I: and its tooltip does not send you to another view',
       !!gpx && !/open the Map view/i.test(gpx.title), JSON.stringify(gpx), s);
     await pressKey(s, 'Escape', 'Escape', 27);

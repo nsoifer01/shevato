@@ -276,7 +276,11 @@ export async function run({ base, cdpPort }) {
       /* --- 4. the Day route map --- */
       await clickSel(s, `#daysList .day-card[data-date="${DAY}"] [data-act="day-route"]`, { settle: 1200 });
       const route = await readRoute(s);
-      await t('A9: the Day route plots both stops', route.count === 2,
+      // Both stops, and since 2026-12-08 the way back to the hotel the day
+      // ends at (dayEndStay): hotel, Mango Garden, hotel.
+      const labels = route.pins.map(p => p.label);
+      await t('A9: the Day route plots both stops and the way back to the hotel',
+        route.count === 3 && /PalmCove/.test(labels[0]) && /Mango Garden/.test(labels[1]) && labels[2] === labels[0],
         JSON.stringify(route.pins), s);
       const legText = route.pins.map(p => p.leg).join(' ');
       await t('A10: and they are adjacent, not hundreds of kilometres apart',
