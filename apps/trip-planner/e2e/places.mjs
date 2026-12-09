@@ -1499,16 +1499,17 @@ Enjoy!
       await t('tp-places P18: THE REGRESSION - the walk home is a walk, not a 14 km taxi ride',
         km(ret.dist) !== null && km(ret.dist) < 1.5, JSON.stringify(ret), s);
 
-      // and the map agrees: the last pin sits on the first
+      // and the map agrees: the last stop sits on the first. The Day route map
+      // draws one marker per place (sameSpot: the same key or within 50 m), so
+      // the hotel's marker carries both numbers only if the return is ON it.
       await clickSel(s, '[data-act="day-route"]', { settle: 900 });
-      await waitForExpr(s, `document.querySelectorAll('#dayRouteCanvas .stop-pin').length >= 3`, { timeout: 10000 });
+      await waitForExpr(s, `document.querySelectorAll('#dayRouteCanvas .stop-pin').length >= 2`, { timeout: 10000 });
       const spread = await evaluate(s, `(() => {
-        const pins = [...document.querySelectorAll('#dayRouteCanvas .stop-pin')];
-        const box = p => { const r = p.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; };
-        const a = box(pins[0]), c = box(pins[pins.length - 1]);
-        return { n: pins.length, dx: Math.abs(a.x - c.x), dy: Math.abs(a.y - c.y) }; })()`);
+        const n = document.querySelectorAll('#dayRouteStops li').length;
+        const pins = [...document.querySelectorAll('#dayRouteCanvas .stop-pin')].map(p => p.textContent.trim());
+        return { n, pins }; })()`);
       await t('tp-places P18: the Day route map plots the return ON the hotel, not north of it',
-        spread.dx < 40 && spread.dy < 40, JSON.stringify(spread), s);
+        spread.n >= 3 && spread.pins[0] === `1·${spread.n}`, JSON.stringify(spread), s);
     });
   }
 

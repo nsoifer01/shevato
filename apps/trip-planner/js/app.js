@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 94;
+  const TP_BUILD = 96;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -158,7 +158,7 @@
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
-    isPlaceType, isTravelLeg, legDestinationStay, directionsUrl, legTravelMode, impossibleHops, warnablePair,
+    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, directionsUrl, legTravelMode, impossibleHops, warnablePair,
     setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     hasEstimate, displayCostOf, parseMoney, roundMoney, budgetVerdict, refundParts,
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
@@ -2989,8 +2989,25 @@
     // What the distance pass needs to place this row, on the row itself. A
     // check-out row carries none of it, so it can neither get a leg chip nor
     // become the origin of the next one: it is the same booking a second time,
-    // exactly as it is for the cost and Maps cells above.
-    const dist = ev.kind === 'checkout' ? '' : itemDistAttrs(it);
+    // exactly as it is for the cost and Maps cells above. Nor does a row that
+    // is not a route stop at all (a note, a cancelled plan; see isRouteStop):
+    // without these attributes it is not on the day's chain, so it gets no
+    // chip, adds no leg, is never "not located" and never reaches the Google
+    // Maps day route or the Day route map.
+    // A FLIGHT is stamped with its two airports instead (flightDistAttrs): it
+    // is a break between two ground segments of the day's route, never a
+    // place the chain measures to. A check-in is marked so the route can take
+    // it after a same-day flight it really follows (see dayRoute).
+    const dist = (ev.kind === 'checkout' || !isRouteStop(it)) ? ''
+      : it.type === 'flight' ? flightDistAttrs(it)
+      : itemDistAttrs(it) + (ev.kind === 'checkin' ? ' data-dist-checkin="1"' : '')
+        // a transport is a transfer of unknown mode (a ferry, a train, a car:
+        // the item has no mode field), so its leg is a distance, never a walk
+        // or a drive, even when it lands at a stay
+        + (it.type === 'transport' ? ' data-dist-transfer="1"' : '')
+        // the row's explicit time, so the order around a flight with only an
+        // arrival time can be read (see dayCardChain)
+        + (ev.kind === 'item' && ev.time ? ` data-dist-time="${esc(ev.time)}"` : '');
     // A check-OUT row repeats a booking that started earlier, exactly as its
     // cost and Maps cells are suppressed, so the warning belongs on the row
     // that OWNS the stay and not on both.
@@ -3094,7 +3111,7 @@
     // rungs would be nonsense ("Boston (BOS) to Keflavik (KEF)" is nothing a
     // venue cache or geocoder should be asked), so it stamps only its city
     // fallback plus the IATA code the airports table resolves exactly.
-    const a = dayAnchor(trip.items, card.date, geoResolved);
+    const a = routeAnchor(trip.items, card.date, geoResolved);
     const place = a && a.item && a.source !== 'arrival';
     // The anchor is an itinerary item like any other, so it stamps the SAME
     // area-aware key its own row does: the venue cache is keyed by that key,
@@ -3119,8 +3136,23 @@
         + (place ? anchorPointAttrs(a.item) : '')
         + (a.iata ? ` data-anchor-iata="${esc(a.iata)}"` : '')
       : '';
+    // Where the day's route ENDS (dayEndStay): tonight's bed, stamped exactly
+    // like a stay anchor so the chain resolves it through the same ladder. No
+    // stay tonight (or a night in transit) stamps nothing, and the route ends
+    // where the itinerary does.
+    const end = dayEndStay(trip.items, card.date);
+    const endLookup = end ? placeFor(end, trip) : null;
+    const endRec = end ? canonicalPointFor(end, endLookup) : null;
+    const ret = end
+      ? ` data-ret-q="${esc(endLookup ? endLookup.query : '')}" data-ret-name="${esc(displayTitle(end))}"`
+        + ` data-ret-key="${esc(endLookup ? endLookup.key : '')}"`
+        + ` data-ret-city="${esc(String(end.location || '').trim())}" data-ret-label="${esc(displayTitle(end))}"`
+        + ` data-ret-place="${esc(canonicalPlaceId(end, endLookup))}" data-ret-id="${esc(end.id)}"`
+        + (endRec && validCoord(endRec.lat, endRec.lon)
+          ? ` data-ret-plat="${esc(String(endRec.lat))}" data-ret-plon="${esc(String(endRec.lon))}"` : '')
+      : '';
     return `
-      <section class="day-card ${isToday ? 'is-today' : ''}" data-date="${card.date}" aria-label="${esc(fmtDate(card.date))}"${anchor}>
+      <section class="day-card ${isToday ? 'is-today' : ''}" data-date="${card.date}" aria-label="${esc(fmtDate(card.date))}"${anchor}${ret}>
         <header class="dc-head">
           <span class="dc-daynum" aria-label="Day ${card.dayNumber} of ${card.totalDays}" title="Day ${card.dayNumber} of ${card.totalDays}">
             <b>${card.dayNumber}</b><small>/${card.totalDays}</small>
@@ -5641,7 +5673,7 @@
     const ready = mapStops(activeTrip()).length >= 2;
     if (ready) btn.removeAttribute('aria-disabled');
     else btn.setAttribute('aria-disabled', 'true');
-    btn.title = ready ? '' : 'Needs at least two items with a Place (Tokyo, Kyoto, ...)';
+    btn.title = ready ? '' : 'Needs at least two stays, activities or travel items with a Place (Tokyo, Kyoto, ...)';
   }
 
   function openTripMenu() {
@@ -5766,7 +5798,7 @@
     if (gpxBusy) return;
     const t = activeTrip();
     const stops = mapStops(t);
-    if (stops.length < 2) { toast('Needs at least two items with a Place'); return; }
+    if (stops.length < 2) { toast('Needs at least two stays, activities or travel items with a Place'); return; }
     const missing = stops.filter(s => !geoCache[s.key]).length;
     gpxBusy = true;
     if (missing) toast(`Locating ${missing} place${missing === 1 ? '' : 's'} for the route...`);
@@ -7271,6 +7303,22 @@
     };
   }
 
+  // A flight row on the Days view: its two airports as IATA codes read from
+  // its title (flightEnds), resolved later against the bundled airports table,
+  // and the date it lands when that is not the day it leaves. No query, no
+  // city: a flight is never located by a geocoder or a city centroid.
+  function flightDistAttrs(it) {
+    const ends = flightEnds(it);
+    const lands = isIsoDate(it.endDate) && isIsoDate(it.startDate) && it.endDate > it.startDate ? it.endDate : '';
+    return ` data-dist-label="${esc(displayTitle(it))}" data-flight="1"`
+      + ` data-flight-dep="${esc(ends ? ends.dep.iata : '')}" data-flight-dep-label="${esc(ends ? ends.dep.label : '')}"`
+      + ` data-flight-arr="${esc(ends ? ends.arr.iata : '')}" data-flight-arr-label="${esc(ends ? ends.arr.label : '')}"`
+      + ` data-flight-lands="${esc(lands)}"`
+      // times, so two flights that overlap (alternatives both left live) are
+      // never joined by a ground leg; a landing time only on a same-day flight
+      + ` data-flight-dep-time="${esc(it.startTime || '')}" data-flight-arr-time="${esc(lands ? '' : (it.endTime || ''))}"`;
+  }
+
   function itemDistAttrs(it) {
     const loc = itemLocation(it, activeTrip());
     return distAttrs(loc.query, loc.name, loc.city, displayTitle(it), loc.key, loc.strict, loc.placeId, loc.canon);
@@ -7346,32 +7394,38 @@
   function airportPointByIata(code) {
     if (!code || !airportRows) return null;
     const row = airportRows.find(r => r.iata === code);
+    // `query` is what a Google Maps route can be pointed at: the airport's own
+    // name and code, never the city around it
     return row && Number.isFinite(row.lat) && Number.isFinite(row.lon)
-      ? { key: 'a:' + code, lat: row.lat, lon: row.lon } : null;
+      ? { key: 'a:' + code, lat: row.lat, lon: row.lon, precision: 'venue', city: row.city || '', alt: row.alt || '',
+        query: `${row.name}${/\bairport\b/i.test(row.name) ? '' : ' Airport'} (${code})` } : null;
   }
 
+  // `kind` names the attribute family: 'dist' (a row), 'anchor' (where the
+  // day starts) or 'ret' (where it ends: tonight's stay). The last two are
+  // stamped on the card and read the same way.
   function readPoint(el, kind) {
     if (!el) return null;
     const d = el.dataset;
-    const anchor = kind === 'anchor';
-    const label = anchor ? d.anchorLabel : d.distLabel;
+    const k = kind === 'anchor' || kind === 'ret' ? kind : 'dist';
+    const label = d[k + 'Label'];
     if (label === undefined) return null;
-    if (anchor && d.anchorIata) {
+    if (k === 'anchor' && d.anchorIata) {
       const ap = airportPointByIata(d.anchorIata);
       if (ap) return { ...ap, label };
     }
-    const query = anchor ? d.anchorQ : d.distQ;
-    const city = anchor ? d.anchorCity : d.distCity;
-    const key = anchor ? (d.anchorKey || '') : (d.distKey || '');
-    const placeId = anchor ? (d.anchorPlace || '') : (d.distPlace || '');
+    const query = d[k + 'Q'];
+    const city = d[k + 'City'];
+    const key = d[k + 'Key'] || '';
+    const placeId = d[k + 'Place'] || '';
     // The canonical point the row was rendered with. Stamped beside the ID by
     // distAttrs, so the ladder can answer with the place the row RESOLVED
     // instead of re-deriving a position from its text.
-    const plat = anchor ? d.anchorPlat : d.distPlat;
-    const plon = anchor ? d.anchorPlon : d.distPlon;
+    const plat = d[k + 'Plat'];
+    const plon = d[k + 'Plon'];
     const canon = validCoord(plat, plon) ? { id: placeId, lat: Number(plat), lon: Number(plon) } : null;
-    const p = placePoint({ key, name: anchor ? d.anchorName : d.distName, city,
-      strict: !anchor && d.distStrict === '1', canon });
+    const p = placePoint({ key, name: d[k + 'Name'], city,
+      strict: k === 'dist' && d.distStrict === '1', canon });
     // `query` is what a DIRECTIONS link can be built from, which the coordinates
     // cannot be: Maps wants a place, not a lat/lon the traveller never typed.
     // `placeId` is the better form of the same thing when the row has one, and
@@ -7383,6 +7437,8 @@
   // now can ever cause a lookup.
   // `el` is the row or card the query was stamped on, so the Photon top-up
   // inherits the SAME key and the SAME area the billed lookup would have used.
+  // `anchor` is false for a row, true (or 'anchor') for the day's start and
+  // 'ret' for its end, matching readPoint's attribute families.
   function wantVenue(list, el, anchor) {
     const lookup = distLookupFrom(el, anchor);
     if (lookup && !venueCache[lookup.key]) list.push(lookup);
@@ -7390,9 +7446,10 @@
   function distLookupFrom(el, anchor) {
     if (!el) return null;
     const d = el.dataset;
-    const query = anchor ? (d.anchorQ || '') : (d.distQ || '');
-    const key = anchor ? (d.anchorKey || '') : (d.distKey || '');
-    const city = anchor ? (d.anchorCity || '') : (d.distCity || '');
+    const k = anchor === 'ret' ? 'ret' : anchor ? 'anchor' : 'dist';
+    const query = d[k + 'Q'] || '';
+    const key = d[k + 'Key'] || '';
+    const city = d[k + 'City'] || '';
     if (!query || !key) return null;
     // The day this row belongs to, so the Photon gate can reach the itinerary's
     // own anchor ladder (areaAnchorFor wants a date to find the day's stay).
@@ -7433,6 +7490,20 @@
       // an action, so it sits with the price rather than after the button
       facts.insertBefore(chip, facts.querySelector('.tp-maps-link'));
     }
+    if (leg.transfer) {
+      // a transfer's mode is not known: a distance, never a walk or a ride
+      chip.textContent = `${distanceChipLabel(leg.km)} transfer`;
+      chip.title = `Straight line from ${leg.from} to ${leg.to}. The mode is not set (a ferry, a train, a car), so it is not walked or driven here and is not in the Google Maps route.`;
+      return;
+    }
+    if (leg.toAirport) {
+      // a flight row's chip is the ground trip to its departure airport, never
+      // the flight itself
+      const code = row.dataset.flightDep || leg.to;
+      chip.textContent = `${distanceChipLabel(leg.km)} to ${code}`;
+      chip.title = `${distanceChipTitle(leg.km, leg.from)} This is the ground trip to the departure airport, ${leg.to}; the flight is not counted.`;
+      return;
+    }
     chip.textContent = distanceChipLabel(leg.km);
     chip.title = distanceChipTitle(leg.km, leg.from);
   }
@@ -7450,19 +7521,114 @@
     // first card that asks and repaint when it lands. On a failed load the
     // kickoff flag stays set - retrying on every paint would loop - and the
     // city rung keeps answering for the rest of the session.
-    if (cardEl.dataset.anchorIata && !airportRows && !airportKickoff) {
+    const rows = [...cardEl.querySelectorAll('.dc-event[data-dist-label]')];
+    if ((cardEl.dataset.anchorIata || rows.some(r => r.dataset.flight)) && !airportRows && !airportKickoff) {
       airportKickoff = true;
       loadAirports().then(() => { if (airportRows) refreshDistances(); });
     }
     wantVenue(wanted, cardEl, true);
     const anchor = readPoint(cardEl, 'anchor');
-    const rows = [...cardEl.querySelectorAll('.dc-event[data-dist-label]')];
+    const airport = (code, label) => {
+      const ap = airportPointByIata(code);
+      return ap ? { ...ap, label } : null;
+    };
     const stops = rows.map((row, i) => {
+      const d = row.dataset;
+      if (d.flight) {
+        return { id: i, flight: true, title: d.distLabel || '', lands: d.flightLands || '',
+          depTime: d.flightDepTime || '', arrTime: d.flightArrTime || '',
+          depCode: d.flightDep || '', arrCode: d.flightArr || '',
+          depLabel: d.flightDepLabel || '', arrLabel: d.flightArrLabel || '',
+          dep: airport(d.flightDep, d.flightDepLabel), arr: airport(d.flightArr, d.flightArrLabel) };
+      }
       wantVenue(wanted, row, false);
       const p = readPoint(row, 'dist');
-      return p ? { ...p, id: i } : { id: i };
+      const stop = p ? { ...p, id: i } : { id: i };
+      if (d.distCheckin) stop.checkin = true;
+      if (d.distTransfer) { stop.transfer = true; stop.title = d.distLabel || ''; }
+      return stop;
     });
-    return { anchor, rows, stops, legs: dayDistanceChain(anchor, stops) };
+    // THE WAY BACK (owner report, 2026-12-08). The day ends at tonight's bed,
+    // derived from the stays (dayEndStay), never stored. It is one more stop
+    // through the same dayDistanceChain, so its leg reaches the total, the
+    // mode split, the Google Maps route and the Day route map like any other,
+    // and the chain's own rules keep it honest: a day that already ends at
+    // that hotel (its check-in row, a "Return to hotel" leg) has the same
+    // point and adds no leg, and a hotel only located to its city's centre
+    // adds none either. It has no row, so it carries no chip and is never
+    // named as "not located" (the stay's own row and the anchor warning do
+    // that).
+    wantVenue(wanted, cardEl, 'ret');
+    const back = readPoint(cardEl, 'ret');
+    if (back) stops.push({ ...back, id: 'return', implied: true });
+    // ORDER AROUND A FLIGHT needs times. A row with no time sits in the card's
+    // "No time set" block after every timed row, so its place on the card
+    // says nothing about which side of a flight it is on. On a day with a
+    // timed flight, a stop with no time is left off the route and named,
+    // never guessed onto one side. A flight with no time at all leaves the
+    // whole day unordered: any ground leg, even between two timed stops or two
+    // flights, could straddle it, so nothing is measured. A flight with an
+    // ARRIVAL time but no departure time fixes one thing explicitly: from its
+    // landing on, the order is known. So the route starts at its arrival
+    // airport and runs through the stops timed at or after it; everything
+    // earlier is left off and named, and no ground leg reaches any flight
+    // that cannot be ordered (`isolated`).
+    const untimed = i => typeof i === 'number' && !!rows[i].closest('.dc-untimed');
+    const nameOf = st => {
+      // named only when it could have been placed (the same test the "not
+      // located" list uses); the way back has no row and is never named
+      const d = typeof st.id === 'number' ? rows[st.id].dataset : null;
+      return d && (d.distQ || d.distCity) ? (d.distLabel || '').trim() : '';
+    };
+    const loose = stops.filter(st => st.flight && untimed(st.id));
+    const landsBy = loose.length && loose.every(f => /^\d{2}:\d{2}$/.test(f.arrTime))
+      ? loose.map(f => f.arrTime).sort().pop() : '';
+    const flightUntimed = loose.length > 0 && !landsBy;
+    const unordered = [];
+    const beforeLanding = [];
+    let routeStops = stops;
+    let routeFrom = anchor;
+    if (flightUntimed) {
+      for (const st of stops) { if (st.flight) st.isolated = true; else st.skip = true; }
+      routeFrom = null;
+    } else if (stops.some(st => st.flight)) {
+      for (const st of stops) {
+        if (st.flight || !untimed(st.id)) continue;
+        st.skip = true;
+        if (nameOf(st) && !st.transfer) unordered.push(nameOf(st));
+      }
+      if (landsBy) {
+        const before = [];
+        const after = [];
+        for (const st of stops) {
+          if (loose.includes(st)) continue;
+          const t = typeof st.id === 'number' ? (rows[st.id].dataset.distTime || (st.flight ? st.depTime : '')) : '';
+          const early = t ? t < landsBy : (st.flight || (!st.checkin && st.id !== 'return' && !st.skip));
+          if (!early) { after.push(st); continue; }
+          if (st.flight) st.isolated = true;
+          else if (!st.skip) { st.skip = true; if (nameOf(st)) beforeLanding.push(nameOf(st)); }
+          before.push(st);
+        }
+        loose.sort((a, b) => (a.arrTime < b.arrTime ? -1 : 1)).forEach(f => { f.isolated = true; });
+        // the anchor stays (it measures into nothing: every stop before the
+        // landing is skipped and every flight before it isolated), so a
+        // same-day round trip by air is still recognised by where it started
+        routeStops = [...before, ...loose, ...after];
+      }
+    }
+    const route = dayRoute(routeFrom, routeStops);
+    // A TRANSFER WITH NO TIME (a boat, a train: a transport of unknown mode)
+    // could sit between any two stops of the day, so no ground leg can be
+    // called a walk or a drive: every leg is a distance of unknown mode, and
+    // none of them reaches a Google Maps route.
+    const looseTransfers = stops.filter(st => st.transfer && untimed(st.id)).map(st => (st.title || '').trim()).filter(Boolean);
+    if (looseTransfers.length) {
+      for (const l of route.legs) if (!l.transfer) l.transfer = true;
+      for (const e of route.path) if (e.leg) e.transfer = true;
+    }
+    const unplacedCheckins = route.unplaced.map(id => nameOf({ id })).filter(Boolean);
+    return { anchor, rows, stops, legs: route.legs, path: route.path, flightUntimed, unordered, beforeLanding,
+      unplacedCheckins, returnBlocked: route.returnBlocked, looseTransfers };
   }
 
   function paintDayDistances(wanted) {
@@ -7544,8 +7710,14 @@
   function paintDayRoute(cardEl, chain) {
     const old = cardEl.querySelector('.dc-route');
     const legs = chain.legs;
-    if (!legs.length) { if (old) old.remove(); return; }
-    const totals = dayTravelTotals(legs);
+    const flights = (chain.path || []).filter(e => e.kind === 'flight');
+    const loose = chain.looseTransfers || [];
+    if (!legs.length && !flights.length && !loose.length) { if (old) old.remove(); return; }
+    // ground travel only: a flight is never in the walk/ride figures, and a
+    // transfer (a transport of unknown mode) is a distance of its own
+    const ground = legs.filter(l => !l.transfer);
+    const transfers = legs.filter(l => l.transfer);
+    const totals = dayTravelTotals(ground);
     // A stop that wanted a place but resolved nowhere keeps the total honest:
     // the strip says the figure is partial rather than pretending completeness.
     //
@@ -7556,35 +7728,83 @@
     // excluded before, so the one failure that silently breaks every distance
     // on the day was the one the strip never mentioned.
     const unplacedNames = chain.stops
-      .filter(s => s.lat === undefined && chain.rows[s.id]
+      .filter(s => !s.skip && s.lat === undefined && chain.rows[s.id]
         && (chain.rows[s.id].dataset.distQ || chain.rows[s.id].dataset.distCity))
       .map(s => (chain.rows[s.id].dataset.distLabel || '').trim());
     const anchorItem = cardEl.dataset.anchorId
       ? (activeTrip() || { items: [] }).items.find(x => x.id === cardEl.dataset.anchorId) : null;
-    if (anchorItem && cardEl.dataset.anchorKey && cardEl.dataset.anchorLabel
+    if (!chain.flightUntimed && anchorItem && cardEl.dataset.anchorKey && cardEl.dataset.anchorLabel
       && !stayIsLocated(anchorItem, savedPlaceLookup(anchorItem))) {
       unplacedNames.unshift(String(cardEl.dataset.anchorLabel).trim());
+    }
+    // An airport the bundled table cannot place (no code in the title, or a
+    // code it does not list) is said out loud once the table has loaded, and
+    // the ground route simply stops or resumes at the nearest known stop.
+    // A title with no code at all ("Flight to Lisbon") is named whole, since
+    // its halves are not airports; otherwise each missing half by its label.
+    if (airportRows) {
+      for (const f of flights) {
+        const missDep = !f.dep, missArr = !f.arr && !f.lands;
+        if (!missDep && !missArr) continue;
+        if (!f.depCode && !f.arrCode) { unplacedNames.push(`the airports of ${f.title}`); continue; }
+        if (missDep) unplacedNames.push(f.from);
+        if (missArr) unplacedNames.push(f.to);
+      }
     }
     const unplaced = unplacedNames.length;
     const parts = [];
     if (totals.byMode.walk > 0) parts.push(`🚶 ${fmtDist(totals.byMode.walk)}`);
     if (totals.byMode.ride > 0) parts.push(`🚕 ${fmtDist(totals.byMode.ride)}`);
+    const transferKm = transfers.reduce((a, l) => a + l.km, 0);
+    if (transferKm > 0) parts.push(`⇄ ${fmtDist(transferKm)} transfer`);
+    for (const f of flights) {
+      parts.push(f.depCode && f.arrCode ? `✈ ${esc(f.depCode)} → ${esc(f.arrCode)}` : `✈ ${esc(f.title)}`);
+    }
+    const names = list => unlocatedSummary(list).replace(/ not located$/, '');
+    const notes = [
+      chain.flightUntimed ? 'Set the flight time to see the ground route' : '',
+      chain.unordered && chain.unordered.length ? `No time set: ${names(chain.unordered)} not on the route` : '',
+      chain.beforeLanding && chain.beforeLanding.length ? `Before the flight lands: ${names(chain.beforeLanding)} not on the route` : '',
+      chain.unplacedCheckins && chain.unplacedCheckins.length ? `Side of the flight unclear: ${names(chain.unplacedCheckins)} not on the route` : '',
+      // the booking contradicts the flights: said, never drawn as a way back
+      chain.returnBlocked ? `Tonight's stay ${chain.returnBlocked} is not where today's flights end` : '',
+      loose.length ? `No time set: ${names(loose)}, so today's legs are distances only` : '',
+    ].filter(Boolean);
     const tot = parts.join(' · ')
-      + (unplaced ? ` <span class="dc-route-part dc-route-unplaced">· ${esc(unlocatedSummary(unplacedNames))}</span>` : '');
-    // the external route walks the chain itself: consecutive by construction,
-    // chunked so a very busy day never silently drops a stop
-    const queries = [legs[0].fromQuery, ...legs.map(l => l.toQuery)];
-    const mode = dayRouteMode(legs);
-    const chunks = routeUrlChunks(queries);
-    const gmLinks = chunks.map((c, i) => {
-      const href = directionsRouteUrl(c[0], c.slice(1, -1), c[c.length - 1], mode);
-      if (!href) return '';
-      const label = chunks.length > 1 ? `Open in Google Maps (part ${i + 1} of ${chunks.length})` : 'Open day route in Google Maps';
-      return `<a class="tp-maps-link dc-route-gm" href="${esc(href)}" target="_blank" rel="noopener"
-        title="One Google Maps route in ${mode === 'walking' ? 'walking' : 'driving'} mode. Legs that differ (walk vs taxi or transit) are shown per stop above and in Day route.">
+      + (unplaced ? ` <span class="dc-route-part dc-route-unplaced">· ${esc(unlocatedSummary(unplacedNames))}</span>` : '')
+      + notes.map(n => ` <span class="dc-route-part dc-route-unplaced">· ${esc(n)}</span>`).join('');
+    // The external route walks the chain itself, ONE ROUTE PER GROUND SEGMENT:
+    // Google Maps cannot route across a flight, so a flight day gets a link
+    // for the trip to the airport and another from the arrival airport on.
+    // Each is consecutive by construction and chunked so a very busy day
+    // never silently drops a stop; each segment picks its own mode.
+    const segs = [];
+    for (const l of ground) {
+      if (!segs.length || segs[segs.length - 1].seg !== l.seg) segs.push({ seg: l.seg, legs: [] });
+      segs[segs.length - 1].legs.push(l);
+    }
+    const links = [];
+    for (const g of segs) {
+      const mode = dayRouteMode(g.legs);
+      for (const c of routeUrlChunks([g.legs[0].fromQuery, ...g.legs.map(l => l.toQuery)])) {
+        const href = directionsRouteUrl(c[0], c.slice(1, -1), c[c.length - 1], mode);
+        if (href) links.push({ href, mode });
+      }
+    }
+    const split = (flights.length || transfers.length) && segs.length > 1
+      ? ' Split at each flight or transfer: Google Maps cannot route across them.' : '';
+    const gmLinks = links.map((l, i) => {
+      const label = links.length > 1 ? `Open in Google Maps (part ${i + 1} of ${links.length})` : 'Open day route in Google Maps';
+      return `<a class="tp-maps-link dc-route-gm" href="${esc(l.href)}" target="_blank" rel="noopener"
+        title="One Google Maps route in ${l.mode === 'walking' ? 'walking' : 'driving'} mode. Legs that differ (walk vs taxi or transit) are shown per stop above and in Day route.${split}">
         <span class="tpm-label">${esc(label)}</span></a>`;
     }).join('');
-    const html = `<span class="dc-route-tot" title="Straight-line distances, summed over today's ${totals.legCount} leg${totals.legCount === 1 ? '' : 's'}. Today's travel.">${tot}</span>
+    const back = legs.find(l => l.id === 'return');
+    const backNote = (back ? ` Includes the way back to ${back.to}.` : '')
+      + (flights.length ? ' Flights are not ground travel and are not in the total.' : '')
+      + (transfers.length ? ' A transfer (⇄) is a transport whose mode is not set (a ferry, a train, a car): a straight line, never walked or driven here, and not in any Google Maps route.' : '');
+    const legCount = totals.legCount + transfers.filter(l => l.km > 0).length;
+    const html = `<span class="dc-route-tot" title="Straight-line distances, summed over today's ${legCount} leg${legCount === 1 ? '' : 's'}. Today's travel.${esc(backNote)}">${tot}</span>
       <span class="dc-route-acts">
         <button type="button" class="row-btn dc-route-btn" data-act="day-route" data-date="${cardEl.dataset.date}"
           title="Show today's stops in order on a map" aria-label="Show the ${esc(fmtDate(cardEl.dataset.date))} route on a map">🗺 Day route</button>
@@ -8758,12 +8978,21 @@
   // route draw the same numbered pin and the same dashed line, so a stop
   // reads the same wherever it appears.
   const ROUTE_LINE_OPTS = { color: '#4f8cff', weight: 3, opacity: 0.8, dashArray: '6 8' };
-  const stopPinIcon = n => L.divIcon({ className: '', html: `<div class="stop-pin">${n}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+  // A label longer than two characters is a place visited more than once on
+  // one route ("1·3": the day starts and ends at the same hotel), drawn as a
+  // pill so neither number hides under the other.
+  const stopPinIcon = n => {
+    const multi = String(n).length > 2;
+    const w = multi ? 18 + 8 * String(n).length : 26;
+    return L.divIcon({ className: '', html: `<div class="stop-pin${multi ? ' is-multi' : ''}">${n}</div>`, iconSize: [w, 26], iconAnchor: [w / 2, 13] });
+  };
 
-  function mapStops(trip) {
+  // The trip's places in visit order, one entry per run of items sharing a
+  // Location. `keep` decides which items count.
+  function locatedStops(trip, keep) {
     const stops = [];
     for (const it of sortedItems(trip)) {
-      if (it.status === 'cancelled') continue;
+      if (!keep(it)) continue;
       const loc = (it.location || '').trim();
       if (!loc || !isIsoDate(it.startDate)) continue;
       const last = stops[stops.length - 1];
@@ -8772,6 +9001,11 @@
     }
     return stops;
   }
+  // The ROUTE: the Map view's pins and line, and the GPX export. Only route
+  // stops (isRouteStop), so a note whose Location is spelled differently from
+  // the stay beside it ("Railay" beside "Railay Beach") no longer becomes a
+  // stop of its own, and is never geocoded for one.
+  function mapStops(trip) { return locatedStops(trip, isRouteStop); }
 
   // A12: everything the map draws comes from the stop list, so this string is
   // the whole map as data - trip, stop order, stop names, and every item that
@@ -8852,7 +9086,7 @@
     mapTripId = trip.id;
     if (!stops.length) {
       if (mapInstance) { mapInstance.remove(); mapInstance = null; }
-      mapFailed('🗺️', 'No places to map yet', 'Add items with a "Place" (Tokyo, Kyoto, ...) and they will show up here as a route.');
+      mapFailed('🗺️', 'No places to map yet', 'Add stays, activities or travel with a "Place" (Tokyo, Kyoto, ...) and they will show up here as a route. Notes are not stops.');
       return;
     }
     if (!navigator.onLine) { mapFailed('📡', 'The map is offline', 'The map needs an internet connection (tiles + place lookup).'); return; }
@@ -8936,32 +9170,63 @@
   // schedule order. A stop at the same spot as the pin before it (the same
   // dedupe rule the leg chain applies) would stack two markers on one point,
   // so it is folded into the previous pin rather than drawn on top of it.
+  // Read off the route's own path (dayRoute), so a FLIGHT appears in order as
+  // an entry of its own ({ flight: true }) between the two ground segments it
+  // separates, and never as a pin with a ground leg.
   function dayRoutePoints(chain) {
     const pts = [];
-    const anchor = chain.anchor;
-    if (anchor && anchor.lat !== undefined) pts.push({ lat: anchor.lat, lon: anchor.lon, key: anchor.key, label: anchor.label, leg: null });
-    const legById = new Map(chain.legs.map(l => [l.id, l]));
-    for (const s of chain.stops) {
-      if (s.lat === undefined) continue;
-      const prev = pts[pts.length - 1];
-      if (prev && sameSpot(prev, s)) continue;
-      pts.push({ lat: s.lat, lon: s.lon, key: s.key, label: s.label, leg: legById.get(s.id) || null });
+    let last = null;
+    for (const e of chain.path || []) {
+      if (e.kind === 'flight') {
+        pts.push({ flight: true, title: e.title, from: e.from, to: e.to, lands: e.lands, dep: e.dep, arr: e.arr, seg: e.seg });
+        last = null;
+        continue;
+      }
+      // the way back is a pin only when the chain measured it as a leg
+      if (e.implied && !e.leg) continue;
+      const p = e.point;
+      if (last && last.seg === e.seg && sameSpot(last, p)) continue;
+      last = { lat: p.lat, lon: p.lon, key: p.key, label: p.label, leg: e.leg || null, seg: e.seg, airport: !!e.airport, transfer: !!e.transfer };
+      pts.push(last);
     }
     return pts;
   }
+  const FLIGHT_LINE_OPTS = { color: '#f5a524', weight: 2, opacity: 0.9, dashArray: '2 10' };
+  // a transfer (transport of unknown mode): a grey line, never the ground blue
+  const TRANSFER_LINE_OPTS = { color: '#9aa3b2', weight: 2, opacity: 0.8, dashArray: '1 8' };
+  // a leg's label in the Day route list and popups: a transfer is a distance
+  // only, because its mode (and so its time) is not known
+  const dayRouteLegLabel = (leg, from) => (leg.transfer
+    ? `${distanceChipLabel(leg.km)} transfer, mode not set`
+    : assistDistanceChipLabel(leg.km, from));
 
   async function openDayRoute(date) {
     const cardEl = document.querySelector(`#daysList .day-card[data-date="${date}"]`);
     if (!cardEl) return;
     const chain = dayCardChain(cardEl, []);
     const pts = dayRoutePoints(chain);
-    if (pts.length < 2) return; // the button only paints on a card with legs
+    const pins = pts.filter(p => !p.flight);
+    if (pins.length < 2 && !pts.some(p => p.flight)) return; // the button only paints on a card with a route
     $('#dayRouteTitle').textContent = `Day route · ${fmtDate(date)}`;
-    $('#dayRouteStops').innerHTML = pts.map((p, i) => `<li>
-      <span class="drs-n" aria-hidden="true">${i + 1}</span>
+    // Pins are numbered; a flight is listed in its place, unnumbered and
+    // marked as a flight, so the list reads as the whole journey.
+    let n = 0;
+    $('#dayRouteStops').innerHTML = pts.map(p => {
+      if (p.flight) {
+        return `<li class="drs-flight">
+      <span class="drs-n drs-fly" aria-hidden="true">✈</span>
+      <span class="drs-body"><span class="drs-label">${esc(p.from && p.to ? `${p.from} to ${p.to}` : (p.title || 'Flight'))}</span>
+      <span class="drs-leg">Flight, not ground travel${p.lands ? `, lands ${esc(fmtDate(p.lands))}` : ''}</span></span>
+    </li>`;
+      }
+      n += 1;
+      p.n = n;
+      return `<li>
+      <span class="drs-n" aria-hidden="true">${n}</span>
       <span class="drs-body"><span class="drs-label">${esc(p.label || '(unnamed)')}</span>
-      ${p.leg ? `<span class="drs-leg">${esc(assistDistanceChipLabel(p.leg.km, ''))}</span>` : ''}</span>
-    </li>`).join('');
+      ${p.leg ? `<span class="drs-leg">${esc(dayRouteLegLabel(p.leg, ''))}</span>` : ''}</span>
+    </li>`;
+    }).join('');
     const note = $('#dayRouteNote');
     note.hidden = true;
     openOverlay('#dayRouteOverlay');
@@ -8981,14 +9246,50 @@
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(dayRouteMapInstance);
     const latlngs = [];
-    pts.forEach((p, i) => {
-      const ll = [p.lat, p.lon];
-      latlngs.push(ll);
-      L.marker(ll, { icon: stopPinIcon(i + 1) }).addTo(dayRouteMapInstance)
-        .bindPopup(`<b>${i + 1}. ${esc(p.label || '')}</b>${p.leg ? `<br><small>${esc(assistDistanceChipLabel(p.leg.km, p.leg.from))}</small>` : ''}`);
-    });
-    if (latlngs.length > 1) L.polyline(latlngs, ROUTE_LINE_OPTS).addTo(dayRouteMapInstance);
-    dayRouteMapInstance.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30] });
+    // One marker per PLACE: the way back to the hotel the day started at would
+    // otherwise be drawn exactly on top of pin 1 and hide it.
+    const markers = [];
+    // Ground travel is one dashed blue line per segment; a flight is its own
+    // dotted amber line between its two airports, so the two never read as
+    // one journey by road.
+    const segLines = new Map();
+    let lastPin = null;
+    let run = 0;
+    for (const p of pts) {
+      if (p.flight) {
+        lastPin = null;
+        if (p.dep && p.arr && !p.lands) {
+          L.polyline([[p.dep.lat, p.dep.lon], [p.arr.lat, p.arr.lon]], FLIGHT_LINE_OPTS)
+            .addTo(dayRouteMapInstance).bindPopup(`<b>✈ ${esc(p.from)} to ${esc(p.to)}</b><br><small>Flight, not ground travel</small>`);
+          latlngs.push([p.arr.lat, p.arr.lon]);
+        }
+        continue;
+      }
+      latlngs.push([p.lat, p.lon]);
+      if (p.transfer && lastPin) L.polyline([lastPin, [p.lat, p.lon]], TRANSFER_LINE_OPTS).addTo(dayRouteMapInstance);
+      lastPin = [p.lat, p.lon];
+      // a transfer leg is grey, never part of a blue ground line: the blue
+      // line restarts at the pin a transfer reached
+      if (p.transfer) run++;
+      const key = `${p.seg}:${run}`;
+      if (!segLines.has(key)) segLines.set(key, []);
+      segLines.get(key).push([p.lat, p.lon]);
+      const html = `<b>${p.n}. ${esc(p.label || '')}</b>${p.leg ? `<br><small>${esc(dayRouteLegLabel(p.leg, p.leg.from))}</small>` : ''}`;
+      const same = markers.find(m => sameSpot(m.p, p));
+      if (same) { same.nums.push(p.n); same.html.push(html); continue; }
+      markers.push({ p, nums: [p.n], html: [html] });
+    }
+    for (const m of markers) {
+      L.marker([m.p.lat, m.p.lon], { icon: stopPinIcon(m.nums.join('·')) }).addTo(dayRouteMapInstance)
+        .bindPopup(m.html.join('<br>'));
+    }
+    for (const line of segLines.values()) {
+      if (line.length > 1) L.polyline(line, ROUTE_LINE_OPTS).addTo(dayRouteMapInstance);
+    }
+    if (!latlngs.length) return;
+    // a day can now draw a single point (an overnight flight's airport), and an
+    // unbounded fit on one point zooms to street level
+    dayRouteMapInstance.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: MAP_FIT_MAX_ZOOM });
   }
 
   // ---------- visa requirements ----------
@@ -9137,8 +9438,11 @@
     }
     renderPassportGuess();
 
-    // destination countries from the itinerary, in visit order
-    const stops = mapStops(activeTrip());
+    // destination countries from the itinerary, in visit order. Not the route:
+    // every non-cancelled item's Location still counts here, notes included,
+    // exactly as before isRouteStop existed (a visa reminder note names its
+    // country on purpose).
+    const stops = locatedStops(activeTrip(), it => it.status !== 'cancelled');
     visaDests = [];
     visaUnlocated = [];
     visaUnconfirmed = [];
@@ -10790,10 +11094,12 @@
       if (!points.has(it)) points.set(it, cachedPointOf(it, trip));
       return points.get(it);
     };
-    const live = items.filter(it => it && it.status !== 'cancelled' && isIsoDate(it.startDate));
+    // Route stops only: a note has no travel time or distance to check, and a
+    // cancelled plan is not going to happen (see isRouteStop).
+    const live = items.filter(it => isRouteStop(it) && isIsoDate(it.startDate));
     const dates = [...new Set(built.map(it => it.startDate))];
     for (const d of dates) {
-      const day = live.filter(it => it.startDate === d && it.type !== 'stay' && it.type !== 'note' && /^\d{2}:\d{2}$/.test(it.startTime || ''));
+      const day = live.filter(it => it.startDate === d && it.type !== 'stay' && /^\d{2}:\d{2}$/.test(it.startTime || ''));
       // the whole point travels, precision and confidence included, so
       // impossibleHops can refuse a pair it cannot honestly measure
       const stops = day.map(it => { const p = pointOf(it); return p ? { ...p, time: it.startTime, label: `"${it.title}"`, item: it } : null; }).filter(Boolean);
@@ -10804,7 +11110,7 @@
       const travelling = live.some(it => (it.type === 'flight' || it.type === 'transport') && (it.startDate === d || it.endDate === d));
       const host = dayHostStay(live, d);
       const hp = host ? pointOf(host) : null;
-      for (const it of built.filter(x => x.startDate === d && x.type !== 'flight' && x.type !== 'transport')) {
+      for (const it of built.filter(x => x.startDate === d && isRouteStop(x) && x.type !== 'flight' && x.type !== 'transport')) {
         const p = pointOf(it);
         // no point, or a centroid the classifier did not vouch for: nothing
         // about this stop's travel or distance was measured, and that is said
@@ -12732,7 +13038,10 @@
   // ("where am I at 21:30"), not just about the day.
   function proposalDistAttrs(p, trip) {
     const f = p.fields;
-    if (!f) return '';
+    // A suggested note or a cancelled one is not a stop (isRouteStop), exactly
+    // as on the itinerary row it would become: no chip, and never the origin
+    // the next card measures from.
+    if (!f || !isRouteStop(f)) return '';
     // THE SAME canonical resolution the itinerary row will use once this card
     // is accepted (legDestinationStay). Before this round the two sides derived
     // a leg's location DIFFERENTLY - the card was offered the hotel rung and
