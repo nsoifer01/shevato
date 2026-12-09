@@ -401,6 +401,43 @@ test('dayRoute: a same-day round trip by air still comes home, judged by the air
   assert.equal(elsewhere.returnBlocked, 'Other Tokyo Hotel');
 });
 
+test('dayRoute: two airports of one city per the airports table (a shared metro code, a city inside another) still come home (review)', () => {
+  const HND = { ...ap('Tokyo (HND)', 35.5497, 139.7870, 'Tokyo'), alt: 'TYO' };
+  const NRT = { ...ap('Tokyo (NRT)', 35.7686, 140.3887, 'Narita'), alt: 'TYO Tokyo New' };
+  const ITM = { ...ap('Osaka (ITM)', 34.7855, 135.4382, 'Osaka'), alt: 'OSA' };
+  const TOKYO_HOTEL = pt('Tokyo Hotel', 35.6580, 139.7016);
+  const r = L.dayRoute(TOKYO_HOTEL, [fl(0, HND, ITM, { depTime: '07:00', arrTime: '08:15' }), fl(1, ITM, NRT, { depTime: '19:00', arrTime: '20:15' }), { ...TOKYO_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(legPairs(r).slice(-1), [['Tokyo (NRT)', 'Tokyo Hotel', 2]]);
+  assert.equal(r.returnBlocked, '');
+  const SAW = ap('Istanbul (SAW)', 40.8986, 29.3092, 'Pendik, Istanbul');
+  const IST = ap('Istanbul (IST)', 41.2749, 28.7321, 'Istanbul');
+  const ESB = ap('Ankara (ESB)', 40.1281, 32.9951, 'Ankara');
+  const IST_HOTEL = pt('Istanbul Hotel', 41.0369, 28.9850);
+  const r2 = L.dayRoute(IST_HOTEL, [fl(0, SAW, ESB, { depTime: '07:00', arrTime: '08:15' }), fl(1, ESB, IST, { depTime: '19:00', arrTime: '20:15' }), { ...IST_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(legPairs(r2).slice(-1), [['Istanbul (IST)', 'Istanbul Hotel', 2]]);
+});
+
+test('dayRoute: a way back that crosses a transfer is a transfer, with or without a flight that day (review)', () => {
+  // no flight: a ferry out and the way home to the same hotel
+  const BKK_PIER = pt('Samet Pier', 12.5660, 101.4500);
+  const BEACH = pt('Beach', 12.5550, 101.4560);
+  const r = L.dayRoute(BKK_HOTEL, [{ ...BKK_PIER, id: 0, transfer: true, title: 'Ferry' }, { ...BEACH, id: 1 }, { ...BKK_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(r.legs.map(l => [l.id, !!l.transfer]), [[0, true], [1, false], ['return', true]]);
+  // after a flight: the hotel was reached after landing, then a train out:
+  // no contradiction, and the way back is a transfer
+  const KIXc = ap('Osaka (KIX)', 34.4273, 135.2440, 'Osaka');
+  const BKKc = ap('Bangkok (BKK)', 13.6811, 100.7470, 'Bangkok');
+  const AYU = pt('Ayutthaya', 14.3532, 100.5689);
+  const r2 = L.dayRoute(KYOTO_HOTEL, [fl(0, KIXc, BKKc, { depTime: '09:00', arrTime: '13:00' }), { ...BKK_HOTEL, id: 1, checkin: true },
+    { ...AYU, id: 2, transfer: true, title: 'Train' }, { ...BKK_HOTEL, id: 'return', implied: true }]);
+  assert.equal(r2.returnBlocked, '');
+  assert.deepEqual(r2.legs.slice(-1).map(l => [l.id, l.to, !!l.transfer]), [['return', 'Sotetsu Grand Fresa Bangkok', true]]);
+  // a transfer with no point right before the way back: the leg keeps the
+  // way back's id, so the strip still knows it
+  const r3 = L.dayRoute(BKK_HOTEL, [{ ...AYU, id: 0 }, { id: 1, transfer: true, title: 'Bus' }, { ...BKK_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(r3.legs.map(l => [l.id, !!l.transfer]), [[0, false], ['return', true]]);
+});
+
 test('dayRoute: after landing, the way back to a hotel reached since landing is kept, known airport or not', () => {
   const DINNER = pt('Dinner', 13.7240, 100.5170);
   const unk = L.dayRoute(KYOTO_HOTEL, [fl(0, KIX, null, { depTime: '11:00', arrTime: '15:30' }), { ...BKK_HOTEL, id: 1, checkin: true },

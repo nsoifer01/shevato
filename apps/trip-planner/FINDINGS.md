@@ -85,8 +85,9 @@ or the airport did not exist either.
   a boat is only words in its title or details. The owner's Jan 26 ferry
   ("Railay Beach to Ko Phi Phi", no Location) was passed over, so the Railay
   hotel to the Phi Phi hotel became one Google Maps DRIVING route and
-  "🚕 19 mi". Now every transport that is not a leg back to a stay is a
-  transfer (`data-dist-transfer`): it starts a new segment, and the leg across
+  "🚕 19 mi". Now every transport is a transfer (`data-dist-transfer`), even
+  one that lands at a stay (a ferry to the new hotel is still a ferry): it
+  starts a new segment, and the leg across
   it (into its Location, or into the next stop when it has none) carries
   `transfer` and the transport's own id. It is printed as a distance
   (`~19 mi transfer`, `⇄ 19 mi transfer`), never walked or driven, and never
@@ -94,7 +95,11 @@ or the airport did not exist either.
   out of the text was not done: it would be a guess, and a train or a private
   car of unknown kind is just as unknown. A transfer with NO time (the
   owner's Jan 23 longtail) could sit between any two stops, so on its day
-  every leg is a transfer and there is no Google Maps route at all.
+  every leg is a transfer and there is no Google Maps route at all. A way
+  back to a bed last reached BEFORE a transfer crosses it, so it is a
+  transfer too (a ferry out to an island and the way home; a train out after
+  checking in on a flight day). It keeps the id `'return'`, so the strip
+  still says "Includes the way back".
 - **End.** `dayEndStay(items, date)` is tonight's bed. These are the stays
   covering the night that are not cancelled and have a Location. When several
   check in today, the one the day card lists last wins (the same
@@ -173,8 +178,12 @@ trip instead, and the owner rejected that. The model now:
   even with an unknown arrival airport or before the table loads), or on a
   same-day round trip by air: the bed is the point the day started at, and
   the last flight lands in the city the first one left from, as the airports
-  table's city column names it (HND and back to HND; GMP out and ICN back,
-  both "Seoul"). Otherwise the booking contradicts the flights (a Kyoto stay
+  table says (`sameCityAirports`): one city field contains the other's (GMP
+  and ICN are both "Seoul"; SAW is "Pendik, Istanbul"), or both list the same
+  metro code in `alt` (HND "TYO", NRT "TYO Tokyo New"). The table is not
+  complete here: LIN ("Segrate") and MXP ("Ferno", "MIL"), or TSA and TPE
+  ("Taoyuan"), share neither, so such a round trip gets no way back and the
+  contradiction note. Distance is deliberately not used to fill the gap. Otherwise the booking contradicts the flights (a Kyoto stay
   still covering a Bangkok night, a Phuket bed after a hop to Krabi) and
   nothing is drawn; `returnBlocked` names the bed and the strip says
   "Tonight's stay <name> is not where today's flights end". An earlier

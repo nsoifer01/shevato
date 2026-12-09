@@ -3003,9 +3003,8 @@
       : itemDistAttrs(it) + (ev.kind === 'checkin' ? ' data-dist-checkin="1"' : '')
         // a transport is a transfer of unknown mode (a ferry, a train, a car:
         // the item has no mode field), so its leg is a distance, never a walk
-        // or a drive. Not a leg back to a stay ("Return to hotel"), which is
-        // located by and counted as the way to that stay, as before.
-        + (it.type === 'transport' && !legDestinationStay(it, (trip || {}).items || []) ? ' data-dist-transfer="1"' : '')
+        // or a drive, even when it lands at a stay
+        + (it.type === 'transport' ? ' data-dist-transfer="1"' : '')
         // the row's explicit time, so the order around a flight with only an
         // arrival time can be read (see dayCardChain)
         + (ev.kind === 'item' && ev.time ? ` data-dist-time="${esc(ev.time)}"` : '');
@@ -7398,7 +7397,7 @@
     // `query` is what a Google Maps route can be pointed at: the airport's own
     // name and code, never the city around it
     return row && Number.isFinite(row.lat) && Number.isFinite(row.lon)
-      ? { key: 'a:' + code, lat: row.lat, lon: row.lon, precision: 'venue', city: row.city || '',
+      ? { key: 'a:' + code, lat: row.lat, lon: row.lon, precision: 'venue', city: row.city || '', alt: row.alt || '',
         query: `${row.name}${/\bairport\b/i.test(row.name) ? '' : ' Airport'} (${code})` } : null;
   }
 

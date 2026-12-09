@@ -6658,10 +6658,11 @@ const TripLogic = (() => {
   //   - after a flight, the way back (`implied`) is measured only when the
   //     bed was already reached in the current segment (checked into after
   //     landing), or on a same-day round trip by air: the bed is where the day
-  //     started and the last flight lands in the city (as the airports table
-  //     names it) the first one left from. Otherwise the booking contradicts
-  //     the flights and nothing is drawn; `returnBlocked` names the bed when
-  //     the arrival airport is known, for the caller to say so;
+  //     started and the last flight lands in the city the first one left
+  //     from (`sameCityAirports`). Otherwise the booking contradicts the
+  //     flights and nothing is drawn; `returnBlocked` names the bed when the
+  //     arrival airport is known, for the caller to say so. A way back that
+  //     crosses a transfer (the bed was last reached before it) is a transfer;
   //   - a flight marked `isolated` (the caller's: a flight it cannot order) is
   //     reached by no ground leg;
   //   - a `transfer` stop (a between-city transport whose mode is unknown: a
@@ -6669,6 +6670,18 @@ const TripLogic = (() => {
   //     (into its own landing point, or into the next stop when it has none)
   //     is marked `transfer` and carries the transfer's id: a distance, never
   //     a walk or a drive.
+  // Two airports serve one city when the airports table says so: one city
+  // field contains the other's ("Pendik, Istanbul" and "Istanbul"), or both
+  // list the same metropolitan code (HND "TYO" and NRT "TYO Tokyo New").
+  // Text the table holds, never distance.
+  function sameCityAirports(a, b) {
+    if (!a || !b) return false;
+    const parts = x => String(x.city || '').toLowerCase().split(',').map(t => t.trim()).filter(Boolean);
+    const metro = x => String(x.alt || '').match(/\b[A-Z]{3}\b/g) || [];
+    const pb = parts(b), mb = metro(b);
+    return parts(a).some(c => pb.includes(c)) || metro(a).some(m => mb.includes(m));
+  }
+
   function dayRoute(anchor, stops) {
     const list = Array.isArray(stops) ? stops.filter(Boolean) : [];
     let lastSameDay = -1;
@@ -6711,9 +6724,11 @@ const TripLogic = (() => {
     const path = [];
     let seg = 0;
     let lastFlight = null;
-    let firstDepCity = '';
+    let firstDep = null;
+    let flightSeg = 0;
+    let transferSeg = -1;
     let segStart = null;
-    let segStartCity = '';
+    let segStartAirport = null;
     let returnBlocked = '';
     let transfer = null;
     const start = distancePoint(anchor);
@@ -6753,7 +6768,7 @@ const TripLogic = (() => {
         // overlapping flights: no ground connection between them
         if (lastFlight && isClock(lastFlight.arrTime) && isClock(stop.depTime) && stop.depTime < lastFlight.arrTime) prev = null;
         if (stop.isolated) prev = null;
-        if (!lastFlight) firstDepCity = (stop.dep && stop.dep.city) || '';
+        if (!lastFlight) firstDep = stop.dep || null;
         lastFlight = stop;
         const via = transfer;
         transfer = null;
@@ -6771,12 +6786,14 @@ const TripLogic = (() => {
         // arrival airport, or nowhere when it is unknown or lands another day
         prev = stop.lands ? null : arr;
         segStart = prev;
-        segStartCity = prev ? ((stop.arr && stop.arr.city) || '') : '';
+        segStartAirport = prev ? stop.arr : null;
+        flightSeg = seg;
         if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, airport: true });
         continue;
       }
       if (stop.transfer) {
         seg++;
+        transferSeg = seg;
         transfer = stop;
         const here = distancePoint(stop);
         if (!here) continue;
@@ -6789,16 +6806,29 @@ const TripLogic = (() => {
       }
       const here = distancePoint(stop);
       if (!here) continue;
-      if (stop.implied && seg > 0 && lastFlight && !seen.some(v => v.seg === seg && sameSpot(v.point, here))) {
-        const roundTrip = !!start && sameSpot(start, here) && !!firstDepCity && firstDepCity === segStartCity;
-        if (!roundTrip) {
+      // THE WAY BACK: where was the bed last reached, since the last flight?
+      // Not at all after a flight means the booking contradicts the flights
+      // (unless the day is a round trip by air); reached before a transfer
+      // means the way back crosses it, so it is a transfer too.
+      let crosses = false;
+      if (stop.implied) {
+        const at = seen.filter(v => v.seg >= flightSeg && sameSpot(v.point, here)).map(v => v.seg);
+        let reached = at.length ? Math.max(...at) : -1;
+        if (reached < 0 && start && sameSpot(start, here)) {
+          if (!lastFlight) reached = 0;
+          else if (sameCityAirports(firstDep, segStartAirport)) reached = flightSeg;
+        }
+        if (reached < 0 && lastFlight) {
           if (segStart && !unplaced.some(u => { const q = distancePoint(u); return q && sameSpot(q, here); })) returnBlocked = here.label || '';
           continue;
         }
+        crosses = transferSeg > reached;
       }
       seen.push({ point: here, seg });
-      // the leg across a transfer belongs to the transfer's own row
-      const leg = transfer ? measure(here, transfer.id, { transfer: transfer.title || true }) : measure(here, stop.id, {});
+      // the leg across a transfer belongs to the transfer's own row (the way
+      // back keeps its own id, so the strip still knows it)
+      const via = transfer || (crosses ? { title: '' } : null);
+      const leg = via ? measure(here, stop.implied || !transfer ? stop.id : transfer.id, { transfer: via.title || true }) : measure(here, stop.id, {});
       transfer = null;
       path.push({ kind: 'pin', point: here, leg, seg, implied: stop.implied === true, transfer: !!(leg && leg.transfer) });
       prev = here;
