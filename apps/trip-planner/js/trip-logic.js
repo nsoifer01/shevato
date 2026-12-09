@@ -3030,7 +3030,9 @@ const TripLogic = (() => {
       .filter(l => l.arrival && l.time);
     if (!legs.length) return null;
     const last = legs.sort((a, b) => (a.time < b.time ? -1 : 1))[legs.length - 1];
-    const blocked = list.some(it => !isStay(it) && it.type !== 'flight' && it.type !== 'transport'
+    // Only a place the traveller actually went to before landing means the day
+    // did not start at the arrival; a timed note is not one (isRouteStop).
+    const blocked = list.some(it => isRouteStop(it) && !isStay(it) && it.type !== 'flight' && it.type !== 'transport'
       && it.startDate === date && it.startTime && it.startTime < last.time
       && !!(String(it.location || '').trim() || String(it.mapsQuery || '').trim()));
     // `time` rides along so a caller asking about a specific HOUR can tell
@@ -6657,8 +6659,9 @@ const TripLogic = (() => {
       return it.startDate === date ? String(it.startTime || '') : '';
     };
     if (isIsoDate(date) && at) {
+      // Route stops only: a timed note is not where the traveller is standing.
       const earlier = list
-        .filter(it => it && it.status !== 'cancelled' && !isStay(it))
+        .filter(it => isRouteStop(it) && !isStay(it))
         .map(it => ({ it, at: placedAt(it) }))
         .filter(x => isClockTime(x.at) && x.at < at)
         .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : bySortKey(a.it, b.it)));
@@ -7599,6 +7602,22 @@ const TripLogic = (() => {
   const isPlaceType = item => !!(item && PLACE_TYPES[item.type]);
   const TRAVEL_TYPES = { flight: 1, transport: 1, local: 1 };
   const isTravelLeg = item => !!(item && TRAVEL_TYPES[item.type]);
+
+  // IS THIS ITEM A STOP ON A ROUTE (owner report, 2026-12-08: a day footer
+  // said "Gym: Railay Bay Resort & Spa not located" about a NOTE listing gyms).
+  // The one rule every route surface asks: the Days-view chain (chips, the
+  // day's total, its "not located" list, the Google Maps day route and the Day
+  // route map), the trip Map view and its GPX export, the assistant's "where
+  // is the traveller at this hour" and the agenda import's distance check.
+  //
+  // A stop is somewhere the traveller goes: a stay, an activity, or a leg,
+  // which counts where it LANDS. A note is reference material, whatever its
+  // Location field says, and a cancelled plan is not happening. Listed
+  // positively, so a type added later is not a stop until someone decides it
+  // is. A note's Location still labels its row and the day; it just never
+  // places it on a route.
+  const ROUTE_STOP_TYPES = { stay: 1, activity: 1, flight: 1, transport: 1, local: 1 };
+  const isRouteStop = item => !!(item && ROUTE_STOP_TYPES[item.type] && item.status !== 'cancelled');
 
   // THE ONE CANONICAL LOCATION OF A "RETURN TO HOTEL" (owner report with the
   // Day Route map, 2026-09-05).
@@ -12445,7 +12464,7 @@ const TripLogic = (() => {
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,
     ROUTE_EXACT_MAX, shortestRoute, routeStops, setDistanceUnit, getDistanceUnit, fmtDist, distanceChipLabel, distanceChipTitle, routeFooterText,
     assistDistanceChipLabel, assistDistanceChipTitle, shortHopHint, hopTravel, fmtMins, WALKABLE_KM,
-    isPlaceType, isTravelLeg, legDestinationStay, distanceTargetFor, directionsUrl, legTravelMode,
+    isPlaceType, isTravelLeg, isRouteStop, legDestinationStay, distanceTargetFor, directionsUrl, legTravelMode,
     impossibleHops,
     dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     mapsSearchUrl, assistMapsLink, placeStateLabel, itemMapsQuery, displayTitle, showsCostBadge, isFoodOrDrink, isEstimatedCost, costDisplayParts, mealTitlePrefixes,

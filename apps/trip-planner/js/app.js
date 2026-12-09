@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 94;
+  const TP_BUILD = 95;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -158,7 +158,7 @@
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
-    isPlaceType, isTravelLeg, legDestinationStay, directionsUrl, legTravelMode, impossibleHops, warnablePair,
+    isPlaceType, isTravelLeg, isRouteStop, legDestinationStay, directionsUrl, legTravelMode, impossibleHops, warnablePair,
     setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     hasEstimate, displayCostOf, parseMoney, roundMoney, budgetVerdict, refundParts,
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
@@ -2989,8 +2989,12 @@
     // What the distance pass needs to place this row, on the row itself. A
     // check-out row carries none of it, so it can neither get a leg chip nor
     // become the origin of the next one: it is the same booking a second time,
-    // exactly as it is for the cost and Maps cells above.
-    const dist = ev.kind === 'checkout' ? '' : itemDistAttrs(it);
+    // exactly as it is for the cost and Maps cells above. Nor does a row that
+    // is not a route stop at all (a note, a cancelled plan; see isRouteStop):
+    // without these attributes it is not on the day's chain, so it gets no
+    // chip, adds no leg, is never "not located" and never reaches the Google
+    // Maps day route or the Day route map.
+    const dist = (ev.kind === 'checkout' || !isRouteStop(it)) ? '' : itemDistAttrs(it);
     // A check-OUT row repeats a booking that started earlier, exactly as its
     // cost and Maps cells are suppressed, so the warning belongs on the row
     // that OWNS the stay and not on both.
@@ -8760,10 +8764,12 @@
   const ROUTE_LINE_OPTS = { color: '#4f8cff', weight: 3, opacity: 0.8, dashArray: '6 8' };
   const stopPinIcon = n => L.divIcon({ className: '', html: `<div class="stop-pin">${n}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
 
-  function mapStops(trip) {
+  // The trip's places in visit order, one entry per run of items sharing a
+  // Location. `keep` decides which items count.
+  function locatedStops(trip, keep) {
     const stops = [];
     for (const it of sortedItems(trip)) {
-      if (it.status === 'cancelled') continue;
+      if (!keep(it)) continue;
       const loc = (it.location || '').trim();
       if (!loc || !isIsoDate(it.startDate)) continue;
       const last = stops[stops.length - 1];
@@ -8772,6 +8778,11 @@
     }
     return stops;
   }
+  // The ROUTE: the Map view's pins and line, and the GPX export. Only route
+  // stops (isRouteStop), so a note whose Location is spelled differently from
+  // the stay beside it ("Railay" beside "Railay Beach") no longer becomes a
+  // stop of its own, and is never geocoded for one.
+  function mapStops(trip) { return locatedStops(trip, isRouteStop); }
 
   // A12: everything the map draws comes from the stop list, so this string is
   // the whole map as data - trip, stop order, stop names, and every item that
@@ -9137,8 +9148,11 @@
     }
     renderPassportGuess();
 
-    // destination countries from the itinerary, in visit order
-    const stops = mapStops(activeTrip());
+    // destination countries from the itinerary, in visit order. Not the route:
+    // every non-cancelled item's Location still counts here, notes included,
+    // exactly as before isRouteStop existed (a visa reminder note names its
+    // country on purpose).
+    const stops = locatedStops(activeTrip(), it => it.status !== 'cancelled');
     visaDests = [];
     visaUnlocated = [];
     visaUnconfirmed = [];
@@ -10790,10 +10804,12 @@
       if (!points.has(it)) points.set(it, cachedPointOf(it, trip));
       return points.get(it);
     };
-    const live = items.filter(it => it && it.status !== 'cancelled' && isIsoDate(it.startDate));
+    // Route stops only: a note has no travel time or distance to check, and a
+    // cancelled plan is not going to happen (see isRouteStop).
+    const live = items.filter(it => isRouteStop(it) && isIsoDate(it.startDate));
     const dates = [...new Set(built.map(it => it.startDate))];
     for (const d of dates) {
-      const day = live.filter(it => it.startDate === d && it.type !== 'stay' && it.type !== 'note' && /^\d{2}:\d{2}$/.test(it.startTime || ''));
+      const day = live.filter(it => it.startDate === d && it.type !== 'stay' && /^\d{2}:\d{2}$/.test(it.startTime || ''));
       // the whole point travels, precision and confidence included, so
       // impossibleHops can refuse a pair it cannot honestly measure
       const stops = day.map(it => { const p = pointOf(it); return p ? { ...p, time: it.startTime, label: `"${it.title}"`, item: it } : null; }).filter(Boolean);
@@ -10804,7 +10820,7 @@
       const travelling = live.some(it => (it.type === 'flight' || it.type === 'transport') && (it.startDate === d || it.endDate === d));
       const host = dayHostStay(live, d);
       const hp = host ? pointOf(host) : null;
-      for (const it of built.filter(x => x.startDate === d && x.type !== 'flight' && x.type !== 'transport')) {
+      for (const it of built.filter(x => x.startDate === d && isRouteStop(x) && x.type !== 'flight' && x.type !== 'transport')) {
         const p = pointOf(it);
         // no point, or a centroid the classifier did not vouch for: nothing
         // about this stop's travel or distance was measured, and that is said

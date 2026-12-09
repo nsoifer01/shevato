@@ -57,6 +57,8 @@ const SUITES = [
   'apps/trip-planner/e2e/assistant.mjs',
   'apps/trip-planner/e2e/assistant-identity.mjs',
   'apps/trip-planner/e2e/canonical-coordinates.mjs',
+  // Which items are stops on a route: notes and cancelled plans are not (2026-12-08).
+  'apps/trip-planner/e2e/route-stops.mjs',
   'apps/trip-planner/e2e/schedule-slots.mjs',
   'apps/trip-planner/e2e/qa-fixes.mjs',
   'apps/trip-planner/e2e/audit-fixes.mjs',
@@ -301,6 +303,7 @@ const SUITE_SECONDS = {
   'tests/browser/suites/json-transfer.mjs': 111,
   'apps/trip-planner/e2e/qa-fixes.mjs': 52,
   'apps/trip-planner/e2e/canonical-coordinates.mjs': 56,
+  'apps/trip-planner/e2e/route-stops.mjs': 40,
   'apps/trip-planner/e2e/views.mjs': 50,
   'apps/trip-planner/e2e/schedule-slots.mjs': 47,
   'apps/trip-planner/e2e/core.mjs': 45,

@@ -33,7 +33,7 @@
  * feature rather than the page.
  */
 
-const CACHE_VERSION = '2.7.16';
+const CACHE_VERSION = '2.7.17';
 const PRECACHE = `trip-precache-${CACHE_VERSION}`;
 const RUNTIME = `trip-runtime-${CACHE_VERSION}`;
 
@@ -47,8 +47,8 @@ const ESSENTIAL_URLS = [
   './',
   './index.html',
   './css/styles.css?v=73',
-  './js/trip-logic.js?v=64',
-  './js/app.js?v=94',
+  './js/trip-logic.js?v=65',
+  './js/app.js?v=95',
   '../../assets/css/main.css',
   // The shared auth modal's stylesheet. index.html links it unconditionally,
   // so without it an offline load paints an unstyled auth card over the app.

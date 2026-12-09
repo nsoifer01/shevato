@@ -4,6 +4,63 @@ Living document. State the best current understanding; rewrite rather than
 append. Read together with `README.md` (what the app is) - this file is the
 why, the traps, and the invariants.
 
+## What is a stop on a route: `isRouteStop` (2026-12-08)
+
+**Report.** The Jan 23 day footer read "Gym: Railay Bay Resort & Spa not
+located". That item is a `note` listing gyms with Maps and directions links. It
+is not a visit.
+
+**Root cause.** Every Days-view row except a check-out row was stamped with
+`data-dist-*` (`dayEventHtml` -> `itemDistAttrs`), and `dayCardChain` makes a
+stop of every stamped row. `itemMapsQuery` correctly gives a note no query, but
+its Location ("Railay") still reached `placePoint`'s city-centroid rung. With
+the city not in the geocode cache the stop had no point, and `paintDayRoute`
+names any point-less stop with a query OR a city. With it cached, the note
+became a centroid stop: an extra leg in the chip and the total, an extra
+destination on the Google Maps day route, an extra Day route pin. The leg was
+visible whenever the note's spelling differed from the stop before it
+("Railay" after "Railay Beach", "Phi Phi" after "Ko Phi Phi"); with the same
+spelling `unmeasurableLeg`/`sameSpot` dropped it, so the defect hid. The trip
+Map view and GPX (`mapStops`, grouping by Location) made the same note a
+separate city stop, and the Map view geocoded it.
+
+**The audit, per type and status.** A stop is somewhere the traveller goes.
+
+| item | stop? | why |
+| --- | --- | --- |
+| stay, activity | yes | places you go to |
+| flight, transport, local | yes | legs; each counts where it lands (`legDestinationStay`, arrival anchors), unchanged |
+| note | no | reference material, whatever its Location says |
+| any type, `cancelled` | no | not happening. The Days chain was the one route surface still counting them: a cancelled activity got a chip, a leg and a Google Maps waypoint |
+| booked / to book / decide later | yes | still a plan |
+
+The rule is `TripLogic.isRouteStop`, a positive list, so a type added later is
+not a stop until someone decides it is (`tests/route-stops.test.mjs` fails if
+the stored type list changes).
+
+**Surfaces that ask it.** The Days-view row stamp (so chips, the total, the
+"not located" list, both day-route links and the Day route map all follow),
+`mapStops` (Map view, GPX, the GPX menu row's readiness), `dayArrival`'s "a
+stop happened before landing" check, `proposalOrigin`'s "where is the traveller
+at this hour", and `agendaDistanceChecks` (a pasted note no longer counts as
+an item whose distance went unchecked).
+
+**Deliberately NOT route questions, left as they were.** A note's Location
+still labels its row, still feeds `dayMorningCity`'s last rung (the day's city
+chip and weather on a day with nothing else located), and still counts for the
+visa destinations list (`locatedStops(trip, not cancelled)`, so a visa reminder
+note keeps naming its country). A stay row's own `Location not verified`
+warning is unchanged.
+
+**Evidence.** `e2e/route-stops.mjs` (54 checks: every surface, cold and
+populated geocode cache, matching and differing note cities, a cancelled plan,
+legitimate controls incl. an unlocatable activity that must still be named)
+failed 34 of 54 against unchanged code; `tests/route-stops.test.mjs` failed 5
+of 9. Both pass in full with the fix. On the owner's real trip (9 gym notes),
+only the 9 note days changed, all other 31 days and the stored data were
+identical, and the one legitimate warning ("growth club - ice bath & sauna not
+located", cold cache) stayed.
+
 ## A `?v=` pin now has to move when its file does (2026-09-16)
 
 The shell is versioned per FILE (`css/styles.css?v=69`, `js/trip-logic.js?v=54`,
