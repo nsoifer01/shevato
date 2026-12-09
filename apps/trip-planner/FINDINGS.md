@@ -38,6 +38,24 @@ raise. What a traveller actually writes is the leg: "X to <hotel>". So:
   (`legArrivalIata`, bundled table, no network).
 Flight days keep the 2026-12-08 placement rule below.
 
+**Explicit endpoints: `fromStay` / `toStay` on a leg.** The title match breaks
+on exactly what real titles do: a hotel renamed after the leg was written, an
+abbreviation ("IC Shinagawa" never contains the brand word
+"InterContinental"), and two stays with similar names ("Hilton Tokyo" and
+"Hilton Tokyo Bay" both contain every word of "Hilton Tokyo", so it names
+neither). So a `local` or `transport` leg may carry the id of the stay it
+leaves from and the one it arrives at, picked in the item form ("Leaves from
+stay", "Arrives at stay"). An id naming a live stay wins over the title and
+the Maps query (`legDestinationStay`, `legOriginStay`); a cancelled or deleted
+stay's id is ignored, and the title match is the fallback, which is how every
+record from before this field still reads. Ids are local to a trip, so every
+path that issues fresh ids moves them (`remapLegStayRefs`: JSON import, share
+link, trusted agenda restore, duplicate trip, template); an AI agenda cannot
+set them (listed as changed, like `place`), and the assistant is not sent
+them, because the share projection it is built on renumbers ids. Stays still
+need no time field: the leg's own time is when the traveller reaches the
+hotel.
+
 **Google Maps day route and Directions follow `seq`.** `dayRoute` now also
 returns `seq`: every stop in order with its query, place ID, whether it was
 located, whether its point is only a city centre, and `rseg`, the Google Maps

@@ -3903,6 +3903,7 @@ const TripLogic = (() => {
     // than no copy. normalizeTravelers runs again on the far side (import), so a
     // hand-edited link can never inject more than six or a junk name.
     if (Array.isArray(trip.travelers) && trip.travelers.length) slim.travelers = normalizeTravelers(trip.travelers);
+    const shareIds = new Map(trip.items.map((it, i) => [it && it.id, 'i' + (i + 1)]));
     slim.items = trip.items.map((it, i) => {
       const out = { id: 'i' + (i + 1) };
       // mapsQuery rides along because this is also the trip JSON the assistant
@@ -3954,6 +3955,11 @@ const TripLogic = (() => {
       // lost the payer answers "what did it cost us" and not "who owes whom",
       // which is the half of the settle-up block worth sharing
       if (keep(it.paidBy)) out.paidBy = it.paidBy;
+      // a leg's chosen stays, renumbered with the ids above; one naming no
+      // item of this trip is dropped
+      for (const f of ['fromStay', 'toStay']) {
+        if (legStayRef(it[f]) && shareIds.has(it[f])) out[f] = shareIds.get(it[f]);
+      }
       return out;
     });
     return slim;
@@ -3999,6 +4005,10 @@ const TripLogic = (() => {
       const next = { ...out };
       if (real && real.id != null && String(real.id).trim()) next.id = String(real.id);
       for (const k of ASSIST_OMITTED_FIELDS) delete next[k];
+      // a leg's chosen stays carry the share projection's i1..iN ids, which
+      // mean nothing against the real ids the model is given
+      delete next.fromStay;
+      delete next.toStay;
       return next;
     });
     return slim;
@@ -4214,7 +4224,7 @@ const TripLogic = (() => {
   // Every field an item can store. Anything else is reported as ignored.
   const AGENDA_FIELDS = ['id', 'type', 'title', 'location', 'startDate', 'endDate', 'startTime', 'endTime',
     'status', 'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'details', 'mapsQuery',
-    'meal', 'place', 'bookBy', 'confirmation', 'createdAt', 'payment', 'paidBy', 'travelers', 'splitAmounts', 'order'];
+    'meal', 'place', 'bookBy', 'confirmation', 'createdAt', 'payment', 'paidBy', 'travelers', 'splitAmounts', 'order', 'fromStay', 'toStay'];
   // The same caps the item form and sanitizeItem apply.
   // The same caps the item form, sanitizeItem and repairItemFields apply.
   // `details` was 500 until 2026-11-29 and is now DETAILS_MAX (5,000).
@@ -4589,6 +4599,7 @@ const TripLogic = (() => {
       raw.splitAmounts = amounts;
     }
     if (isPlainObject(input.place)) raw.place = input.place;
+    for (const k of ['fromStay', 'toStay']) if (legStayRef(input[k])) raw[k] = input[k];
     if (typeof input.id === 'string' && input.id.trim()) raw.id = input.id.trim();
 
     if (!trusted) {
@@ -4623,6 +4634,12 @@ const TripLogic = (() => {
       if (raw.place) {
         adjusted.push('carried a Google place ID; it is left out, because the app looks places up itself');
         delete raw.place;
+      }
+      for (const k of ['fromStay', 'toStay']) {
+        if (raw[k] !== undefined) {
+          adjusted.push(`carried "${k}", a link to a stay by id; it is left out, because only the traveller picks a leg's hotel`);
+          delete raw[k];
+        }
       }
       for (const k of ['payment', 'paidBy', 'splitAmounts']) {
         if (raw[k] !== undefined) {
@@ -8004,9 +8021,44 @@ const TripLogic = (() => {
     return code ? code[1].toUpperCase() : '';
   }
 
+  // EXPLICIT ENDPOINTS (2026-12-09). A `local` or `transport` leg may name the
+  // stay it leaves from (`fromStay`) and the stay it arrives at (`toStay`) by
+  // id, chosen in the item form. An id survives a renamed hotel, an
+  // abbreviation in the title and two hotels with similar names, none of which
+  // the title match can tell apart, so it wins over the title and the Maps
+  // query. An id naming no live stay (deleted, cancelled) is ignored and the
+  // leg falls back to the title, which is how every older record still reads.
+  const LEG_STAY_TYPES = { local: 1, transport: 1 };
+  const legStayRef = v => (typeof v === 'string' && v.trim() && v.length <= 100 ? v : '');
+  function explicitLegStay(item, items, field) {
+    if (!item || !LEG_STAY_TYPES[item.type]) return null;
+    const id = legStayRef(item[field]);
+    if (!id) return null;
+    return (Array.isArray(items) ? items : []).find(s => s && isStay(s) && s.id === id && s.status !== 'cancelled') || null;
+  }
+  function legOriginStay(item, items) {
+    return explicitLegStay(item, items, 'fromStay') || legTitleStay(item, items, 'from');
+  }
+  // Ids are local to one trip, so a copy that gives its items new ids carries
+  // the endpoints through `idMap` (old id to new id). `keepUnknown` keeps an id
+  // the map does not hold (an import into a trip that may already have it);
+  // otherwise it is dropped.
+  function remapLegStayRefs(items, idMap, keepUnknown) {
+    for (const it of Array.isArray(items) ? items : []) {
+      for (const f of ['fromStay', 'toStay']) {
+        if (!it || it[f] === undefined) continue;
+        const next = idMap.has(it[f]) ? idMap.get(it[f]) : (keepUnknown ? it[f] : '');
+        if (next) it[f] = next; else delete it[f];
+      }
+    }
+    return items;
+  }
+
   function legDestinationStay(item, items) {
     const list = Array.isArray(items) ? items : [];
     if (!item || isStay(item) || !isTravelLeg(item)) return null;
+    const chosen = explicitLegStay(item, list, 'toStay');
+    if (chosen) return chosen;
     const q = normalizeQueryText(itemMapsQuery(item));
     if (!q) return legTitleStay(item, list, 'to');
     const named = s => q === normalizeQueryText(displayTitle(s)) || q === normalizeQueryText(itemMapsQuery(s));
@@ -12841,7 +12893,7 @@ const TripLogic = (() => {
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,
     ROUTE_EXACT_MAX, shortestRoute, routeStops, setDistanceUnit, getDistanceUnit, fmtDist, distanceChipLabel, distanceChipTitle, routeFooterText,
     assistDistanceChipLabel, assistDistanceChipTitle, shortHopHint, hopTravel, fmtMins, WALKABLE_KM,
-    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legTitleStay, legArrivalIata, distanceTargetFor, directionsUrl, legTravelMode,
+    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legOriginStay, legStayRef, remapLegStayRefs, legTitleStay, legArrivalIata, distanceTargetFor, directionsUrl, legTravelMode,
     impossibleHops,
     dayTravelTotals, dayRouteMode, directionsRouteUrl, routeUrlChunks, candidateBadges,
     mapsSearchUrl, assistMapsLink, placeStateLabel, itemMapsQuery, displayTitle, showsCostBadge, isFoodOrDrink, isEstimatedCost, costDisplayParts, mealTitlePrefixes,

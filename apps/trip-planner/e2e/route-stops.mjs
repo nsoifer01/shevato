@@ -32,7 +32,7 @@
 import {
   recorder, freshIds, item, trip, dbOf, iso,
   openApp, tpErrors, closePage, evaluate, waitForExpr, clickSel,
-  switchView, menuAct, escape, pressKey, setValue,
+  switchView, menuAct, escape, pressKey, setValue, expandTimeline, saveItem, readDb,
 } from './helpers.mjs';
 import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 import TripLogic from '../js/trip-logic.js';
@@ -883,6 +883,69 @@ export async function run({ base, cdpPort }) {
         d4.gm.length === 1 && routeStops(d4.gm[0]).length === 7 && d4m.gm.length === 2
           && stopsOf(d4m.gm).every(st => st.length <= 5) && JSON.stringify(flat(d4m.gm)) === JSON.stringify(routeStops(d4.gm[0])),
         JSON.stringify({ desktop: stopsOf(d4.gm), touch: stopsOf(d4m.gm) }), s);
+    });
+  }
+
+  /* =====================================================================
+     J. A leg that names its hotel by id (2026-12-09). "Morning transfer"
+     names no hotel in its title, and the stay it arrives at has been renamed
+     since, so no title match can find it: `toStay` holds the stay's id. The
+     10:00 stop is measured from that stay. Clearing "Arrives at stay" in the
+     real item form falls back to the title, which names nothing, so the day
+     is measured from the hotel slept in. An activity's form has no such
+     fields.
+     ===================================================================== */
+  {
+    const L = 'tp-route J (leg endpoints by id)';
+    const J = { LODGE: { lat: 35.6467, lon: 139.7101 }, PLAZA: { lat: 35.6286, lon: 139.7387 }, AQUA: { lat: 35.6283, lon: 139.7352 } };
+    const J0 = iso(120), J1 = iso(121), J3 = iso(123), J5 = iso(125), J6 = iso(126);
+    freshIds();
+    const lodge = item({ type: 'stay', title: 'Sakura Lodge', location: 'Harbourtown', startDate: J0, endDate: J1, status: 'booked', place: place('PID_JLODGE', J.LODGE, 'Harbourtown') });
+    const plaza = item({ type: 'stay', title: 'Seafront Plaza', location: 'Harbourtown', startDate: J1, endDate: J3, status: 'booked', place: place('PID_JPLAZA', J.PLAZA, 'Harbourtown') });
+    const later = item({ type: 'stay', title: 'Far Hills Inn', location: 'Hillcrest', startDate: J5, endDate: J6, status: 'booked' });
+    const legRow = item({ type: 'local', title: 'Morning transfer', location: '', startDate: J1, startTime: '09:00', status: 'to-book', toStay: plaza.id });
+    const aqua = item({ type: 'activity', title: 'Aqua Park', location: 'Harbourtown', startDate: J1, startTime: '10:00', mapsQuery: 'Aqua Park Harbourtown', place: place('PID_JAQUA', J.AQUA, 'Harbourtown') });
+    const fx = trip({ name: 'Endpoints', items: [lodge, legRow, plaza, aqua, later] });
+    await withPage(L, { db: dbOf([fx]) }, async (s) => {
+      const sel = `#daysList .day-card[data-date="${J1}"]`;
+      const aquaChip = async () => {
+        await switchView(s, 'days');
+        await waitForExpr(s, `!!document.querySelector('${sel} .dc-route')`, { timeout: 8000 }).catch(() => false);
+        const chip = await evaluate(s, `(() => { const r = [...document.querySelectorAll('${sel} .dc-event')].find(r => /Aqua Park/.test((r.querySelector('.dc-title') || {}).textContent || ''));
+          const d = r && r.querySelector('.dc-dist'); return d ? d.textContent.trim() : '' })()`);
+        return Number((chip.match(/~([\d.]+) mi/) || [])[1]);
+      };
+      const fromPlaza = km(J.PLAZA, J.AQUA) / MI;
+      const linked = await aquaChip();
+      await t(`${L}: the 10:00 stop is measured from the stay the leg names by id (${fromPlaza.toFixed(2)} mi)`,
+        Math.abs(linked - fromPlaza) <= 0.06, String(linked), s);
+
+      await switchView(s, 'timeline');
+      await expandTimeline(s);
+      await clickSel(s, `.tp-row[data-id="${legRow.id}"] [data-act="edit"]`, { settle: 500 });
+      const form = await evaluate(s, `(() => { const f = document.getElementById('fLegStays'), to = document.getElementById('inToStay'), from = document.getElementById('inFromStay');
+        return { shown: !!f.offsetParent, to: to.value, from: from.value, opts: [...to.options].map(o => [o.value, o.textContent]) } })()`);
+      await t(`${L}: the leg's form shows both selects, "Arrives at stay" preselected`,
+        form.shown && form.to === plaza.id && form.from === '' && form.opts[0][0] === '' && form.opts[0][1] === 'Not a hotel / read from the title'
+          && form.opts.length === 4 && form.opts[3][0] === later.id && /^Seafront Plaza \(/.test((form.opts.find(o => o[0] === plaza.id) || [])[1] || ''),
+        JSON.stringify(form), s);
+      await setValue(s, '#inToStay', '');
+      await saveItem(s);
+      const saved = (await readDb(s)).trips[0].items.find(x => x.id === legRow.id);
+      await t(`${L}: saving an empty "Arrives at stay" deletes the field`,
+        saved && !('toStay' in saved) && !('fromStay' in saved), JSON.stringify(saved), s);
+
+      const fromLodge = km(J.LODGE, J.AQUA) / MI;
+      const fallback = await aquaChip();
+      await t(`${L}: with the link gone the title names no hotel, so the stop is measured from the hotel slept in (${fromLodge.toFixed(2)} mi)`,
+        Math.abs(fallback - fromLodge) <= 0.06, String(fallback), s);
+
+      await switchView(s, 'timeline');
+      await expandTimeline(s);
+      await clickSel(s, `.tp-row[data-id="${aqua.id}"] [data-act="edit"]`, { settle: 500 });
+      const hidden = await evaluate(s, `!document.getElementById('fLegStays').offsetParent && getComputedStyle(document.getElementById('fLegStays')).display === 'none'`);
+      await t(`${L}: an activity's form has no stay selects`, hidden === true, String(hidden), s);
+      await escape(s);
     });
   }
 

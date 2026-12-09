@@ -71,7 +71,7 @@
   <link rel="stylesheet" href="../../assets/css/main.css">
   <link rel="stylesheet" href="../../assets/css/sync-status.css">
   <link rel="stylesheet" href="/assets/css/back-to-top.css">
-  <link rel="stylesheet" href="css/styles.css?v=75">
+  <link rel="stylesheet" href="css/styles.css?v=76">
 
   <!-- Google Analytics. Loaded async + defer so it never blocks first paint;
        all tracking goes through the shared helper in analytics.js, which
@@ -349,6 +349,23 @@
         <div class="field">
           <label for="inLocation">Place <small>(optional)</small></label>
           <input id="inLocation" maxlength="80" placeholder="e.g. Tokyo" autocomplete="off">
+        </div>
+        <!-- Shown for Transport and Local travel alone (setModalType): the
+             hotels this leg leaves from and arrives at, by id, so a renamed or
+             abbreviated hotel stays linked (legDestinationStay). -->
+        <div class="m-row" id="fLegStays">
+          <div class="field">
+            <label for="inFromStay">Leaves from stay <small>(optional)</small></label>
+            <div class="sel-wrap">
+              <select id="inFromStay"></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="inToStay">Arrives at stay <small>(optional)</small></label>
+            <div class="sel-wrap">
+              <select id="inToStay"></select>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1003,8 +1020,8 @@
   </script>
 
   <script src="../../assets/js/json-file.js"></script>
-  <script src="js/trip-logic.js?v=66"></script>
-  <script src="js/app.js?v=96"></script>
+  <script src="js/trip-logic.js?v=67"></script>
+  <script src="js/app.js?v=97"></script>
   <script src="/assets/js/back-to-top.js" defer></script>
 </body>
 </html>

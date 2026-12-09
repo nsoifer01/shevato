@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 96;
+  const TP_BUILD = 97;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -158,7 +158,7 @@
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
-    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legTitleStay, legArrivalIata, parseTravelArrival, directionsUrl, legTravelMode, impossibleHops, warnablePair,
+    isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legOriginStay, legStayRef, remapLegStayRefs, legArrivalIata, parseTravelArrival, directionsUrl, legTravelMode, impossibleHops, warnablePair,
     setDistanceUnit, setTempUnit, fmtDist, dayTravelTotals, dayRouteMode, WALKABLE_KM, directionsRouteUrl, ROUTE_URL_MAX_WAYPOINTS_MOBILE, placeCoordsExpired, candidateBadges,
     hasEstimate, displayCostOf, parseMoney, roundMoney, budgetVerdict, refundParts,
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
@@ -477,6 +477,7 @@
     if (it.travelers !== undefined && !Array.isArray(it.travelers)) delete it.travelers;
     // a split is keyed BY traveller name, so an array or a primitive is not one
     if (it.splitAmounts !== undefined && (typeof it.splitAmounts !== 'object' || it.splitAmounts === null || Array.isArray(it.splitAmounts))) delete it.splitAmounts;
+    for (const f of ['fromStay', 'toStay']) if (it[f] !== undefined && !legStayRef(it[f])) delete it[f];
   }
 
   // Repair anything structurally broken (hand-edited storage, partial imports)
@@ -4336,6 +4337,7 @@
     autoFilled.clear();
     $('#inLocation').value = it ? (it.location || '') : (pre.location || auto.location);
     $('#inStart').value = it ? (it.startDate || '') : (pre.startDate || auto.startDate);
+    renderLegStayOptions(it ? it.fromStay : '', it ? it.toStay : '');
     // Everything a NEW form opened with came from the app, not from a person.
     if (!it) {
       if ($('#inLocation').value) autoFilled.add('location');
@@ -4664,6 +4666,7 @@
     // other type sees no trace of it (the form reveals what is useful for the
     // item in hand and nothing else).
     $('#fMeal').style.display = food ? '' : 'none';
+    $('#fLegStays').style.display = t === 'local' || t === 'transport' ? '' : 'none';
     // The rating belongs to a hotel that was picked from the dropdown, so
     // switching the type away from Stay retires it with the picker.
     if (!stay) clearStayRating();
@@ -4676,6 +4679,24 @@
       hint.textContent = food
         ? 'Type the venue name to look up the real place - just the name, like "Saba".'
         : 'Type the venue or attraction name to look up the real place.';
+    }
+  }
+
+  // The stays a leg can name as its ends, the ones booked around the leg's own
+  // date first. A chosen id the list does not offer (a stay since cancelled or
+  // deleted) is not kept, so the select shows exactly what saving stores.
+  function renderLegStayOptions(from, to) {
+    const d = $('#inStart').value;
+    const covers = s => isIsoDate(d) && s.startDate <= d && d <= s.endDate;
+    const stays = ((activeTrip() || {}).items || []).filter(s => isStay(s) && s.status !== 'cancelled');
+    stays.sort((a, b) => (covers(b) - covers(a)) || String(a.startDate || '').localeCompare(String(b.startDate || '')));
+    const opts = '<option value="">Not a hotel / read from the title</option>' + stays.map(s => {
+      const when = isIsoDate(s.startDate) && isIsoDate(s.endDate) ? ` (${fmtRange(s.startDate, s.endDate)})` : '';
+      return `<option value="${esc(s.id)}">${esc(displayTitle(s) + when)}</option>`;
+    }).join('');
+    for (const [sel, v] of [['#inFromStay', from], ['#inToStay', to]]) {
+      $(sel).innerHTML = opts;
+      $(sel).value = stays.some(s => s.id === v) ? v : '';
     }
   }
 
@@ -4843,6 +4864,12 @@
     // an empty string every item would then carry
     const payment = $('#inPayment').value;
     if (PAYMENT_METHODS.includes(payment)) it.payment = payment;
+    // a leg's chosen hotels; an empty select stores nothing (the title is read)
+    if (modalType === 'local' || modalType === 'transport') {
+      for (const [f, sel] of [['fromStay', '#inFromStay'], ['toStay', '#inToStay']]) {
+        if ($(sel).value) it[f] = $(sel).value;
+      }
+    }
     if (it.costCurrency === undefined) delete it.costCurrency;
     // the Maps field is not user-editable, so carry it across an edit instead
     // of silently dropping it
@@ -5459,7 +5486,9 @@
     const copy = JSON.parse(JSON.stringify(t));
     copy.id = uid();
     copy.name = `${t.name} (copy)`;
-    copy.items.forEach(it => { it.id = uid(); });
+    const ids = new Map();
+    copy.items.forEach(it => { const id = uid(); ids.set(it.id, id); it.id = id; });
+    remapLegStayRefs(copy.items, ids, false);
     db.trips.push(copy);
     setActiveTrip(copy.id);
     save('Trip duplicated'); render();
@@ -5476,7 +5505,9 @@
     const copy = tripAsTemplate(t);
     copy.id = uid();
     copy.name = `${t.name} (template)`;
-    copy.items.forEach(it => { it.id = uid(); });
+    const ids = new Map();
+    copy.items.forEach(it => { const id = uid(); ids.set(it.id, id); it.id = id; });
+    remapLegStayRefs(copy.items, ids, false);
     db.trips.push(copy);
     setActiveTrip(copy.id);
     save('Template created');
@@ -5930,7 +5961,12 @@
       }
       return out;
     };
-    try { return JSON.stringify(strip(buildImportedTrip(JSON.parse(JSON.stringify(trip)), []))); }
+    try {
+      const nt = buildImportedTrip(JSON.parse(JSON.stringify(trip)), []);
+      // a leg's chosen stay by its position, since the ids are regenerated
+      remapLegStayRefs(nt.items, new Map(nt.items.map((it, i) => [it.id, '#' + i])), false);
+      return JSON.stringify(strip(nt));
+    }
     catch { return `unreadable:${trip && trip.id}`; }
   }
 
@@ -5960,8 +5996,16 @@
       currency: /^[A-Z]{3}$/.test(t.currency || '') ? t.currency : 'USD',
       budget: budget.value,
       visaExtras: (Array.isArray(t.visaExtras) ? t.visaExtras : []).filter(c => typeof c === 'string' && /^[A-Z]{2}$/.test(c)),
-      items: t.items.map(raw => sanitizeItem(raw, notes, travelers)).filter(Boolean),
+      items: [],
     };
+    const newIds = new Map();
+    for (const raw of t.items) {
+      const out = sanitizeItem(raw, notes, travelers);
+      if (!out) continue;
+      if (raw.id != null) newIds.set(raw.id, out.id);
+      nt.items.push(out);
+    }
+    remapLegStayRefs(nt.items, newIds, false);
     // an incoming file's numbering is trusted as an ORDER and never as the exact
     // numbers: each ordered group is renumbered 0..n-1 here, and a number left
     // on an item that ties with nobody is dropped
@@ -6067,6 +6111,9 @@
     if (isMealKind(raw.meal)) out.meal = raw.meal;
     normalizeMealItem(out);
     if (PAYMENT_METHODS.includes(raw.payment)) out.payment = raw.payment;
+    // a leg's chosen stays, still the SOURCE's ids: the caller maps them onto
+    // the fresh ids (remapLegStayRefs)
+    for (const f of ['fromStay', 'toStay']) if (legStayRef(raw[f])) out[f] = raw[f];
     // A hand-set same-day order round-trips: an export or a share link that
     // reshuffled the day it describes would be a worse copy than none. Anything
     // that is not a small whole number is dropped, and the group it lands in is
@@ -7358,7 +7405,7 @@
       const iata = legArrivalIata(it);
       if (iata) out += ` data-dist-iata="${esc(iata)}"`;
     }
-    const from = legTitleStay(it, items, 'from');
+    const from = legOriginStay(it, items);
     if (from && from.id !== (legDestStay(it, trip) || {}).id) {
       const lookup = placeFor(from, trip);
       const rec = canonicalPointFor(from, lookup);
@@ -11201,7 +11248,7 @@
   // checks below. Built through sanitizeItem exactly as the import builds it.
   function agendaTrialItems(trip, plan) {
     const gone = new Set(plan.removeIds);
-    const built = plan.add.map(c => ({ ...sanitizeItem(c.raw, [], trip.travelers), __new: true }));
+    const built = agendaBuild(plan, [], trip.travelers).map(it => ({ ...it, __new: true }));
     return { built, items: (trip.items || []).filter(it => !gone.has(it.id)).concat(built) };
   }
 
@@ -11490,6 +11537,20 @@
     renderAgendaPreview();
   }
 
+  // A trusted restore's legs name their stays by the pasted ids; those of the
+  // stays added alongside are moved onto the fresh ids, any other is kept (it
+  // may be a stay this trip already holds, and is ignored if not).
+  function agendaBuild(plan, notes, travelers) {
+    const ids = new Map();
+    const built = plan.add.map(c => {
+      const out = sanitizeItem(c.raw, notes, travelers);
+      if (c.raw.createdAt) out.createdAt = c.raw.createdAt;
+      if (c.raw.id != null) ids.set(c.raw.id, out.id);
+      return out;
+    });
+    return remapLegStayRefs(built, ids, true);
+  }
+
   // The import itself: every item is built through sanitizeItem, the same
   // gate a JSON file import uses, and the trip changes in ONE save, so it is
   // one undo step and a failed write leaves the trip exactly as it was.
@@ -11497,11 +11558,7 @@
     const trip = activeTrip();
     if (!trip) return false;
     const notes = [];
-    const built = plan.add.map(c => {
-      const out = sanitizeItem(c.raw, notes, trip.travelers);
-      if (c.raw.createdAt) out.createdAt = c.raw.createdAt;
-      return out;
-    });
+    const built = agendaBuild(plan, notes, trip.travelers);
     const before = trip.items;
     const remove = new Set(plan.removeIds);
     trip.items = before.filter(it => !remove.has(it.id)).concat(built);
@@ -14780,6 +14837,7 @@
   // could answer it - the toolbar's Add opens on the trip's first day, so
   // anyone adding to a later one hit exactly that.
   $('#inStart').addEventListener('change', syncDerivedCity);
+  $('#inStart').addEventListener('change', () => renderLegStayOptions($('#inFromStay').value, $('#inToStay').value));
   $('#inStatus').addEventListener('change', syncBookByRow);
   $('#inCostCurrency').addEventListener('change', syncCostPrefix);
   // clearing the cost takes the split control with it, and a cost appearing

@@ -171,3 +171,102 @@ test('directionsRouteUrl: place IDs ride along; waypoint IDs only when every way
   assert.equal(partial.searchParams.get('travelmode'), 'walking');
   assert.equal(new URL(L.directionsRouteUrl('Inn', [], 'Cafe', '', { origin: 'not an id' })).searchParams.get('origin_place_id'), null);
 });
+
+// EXPLICIT ENDPOINTS (2026-12-09). A `local` or `transport` leg may name its
+// hotels by id (`fromStay`, `toStay`, picked in the item form). The id wins
+// over the title and the Maps query; an id naming no live stay is ignored and
+// the title match below it answers, as it does for every older record.
+test('toStay: an explicit stay beats a title that names another hotel', () => {
+  const l = leg('l', 'Sakura Lodge to Bayview Grand Hotel Harbourtown', { toStay: 's1' });
+  assert.equal(L.legDestinationStay(l, [OLD, NEW, l]), OLD);
+  const q = leg('q', 'Ferry to the pier', { toStay: 's2', mapsQuery: 'Harbourtown Ferry Pier' });
+  assert.equal(L.legDestinationStay(q, [OLD, NEW, q]), NEW, 'and beats a Maps query too');
+});
+
+test('toStay: a stay renamed since is still the leg\'s end, while the title no longer reaches it', () => {
+  const renamed = { ...NEW, title: 'Seafront Plaza Harbourtown' };
+  const titled = leg('t', 'Sakura Lodge to Bayview Grand Hotel Harbourtown');
+  assert.equal(L.legDestinationStay(titled, [OLD, renamed, titled]), null, 'the title names a hotel that is not there any more');
+  const linked = { ...titled, toStay: 's2' };
+  assert.equal(L.legDestinationStay(linked, [OLD, renamed, linked]), renamed);
+});
+
+test('toStay: two hotels with similar names are told apart by id, where the title matches neither', () => {
+  const a = stay('h1', 'Crestmoor Harbourtown', 'Harbourtown', DAY, '2027-03-12');
+  const b = stay('h2', 'Crestmoor Harbourtown Bay', 'Harbourtown', DAY, '2027-03-12');
+  const l = leg('l', 'Station to Crestmoor Harbourtown');
+  assert.equal(L.legDestinationStay(l, [a, b, l]), null, 'both hotels contain every word of the half: no guess');
+  assert.equal(L.legDestinationStay({ ...l, toStay: 'h2' }, [a, b, l]), b);
+  assert.equal(L.legDestinationStay({ ...l, toStay: 'h1' }, [a, b, l]), a);
+});
+
+test('toStay: a cancelled or deleted stay falls back to the title; only local and transport read it', () => {
+  const l = leg('l', 'Sakura Lodge to Bayview Grand Hotel Harbourtown', { toStay: 's1' });
+  assert.equal(L.legDestinationStay(l, [{ ...OLD, status: 'cancelled' }, NEW, l]), NEW, 'cancelled: the title answers');
+  assert.equal(L.legDestinationStay(l, [NEW, l]), NEW, 'deleted: the title answers');
+  assert.equal(L.legDestinationStay({ ...l, toStay: 'nope' }, [OLD, NEW, l]), NEW, 'an id naming nothing');
+  assert.equal(L.legDestinationStay({ ...l, toStay: 'x'.repeat(101) }, [OLD, NEW, l]), NEW, 'an id past 100 characters is not one');
+  const train = { ...l, type: 'transport' };
+  assert.equal(L.legDestinationStay(train, [OLD, NEW, train]), OLD, 'transport reads it like local');
+  const act = { ...l, type: 'activity' };
+  assert.equal(L.legDestinationStay(act, [OLD, NEW, act]), null, 'an activity is not a leg');
+});
+
+test('fromStay: legOriginStay names the chosen stay, and falls back to the title the same way', () => {
+  const l = leg('l', 'Morning transfer', { fromStay: 's1' });
+  assert.equal(L.legOriginStay(l, [OLD, NEW, l]), OLD, 'the title names no hotel at all');
+  const titled = leg('t', 'Sakura Lodge to Bayview Grand Hotel Harbourtown', { fromStay: 's2' });
+  assert.equal(L.legOriginStay(titled, [OLD, NEW, titled]), NEW, 'the id beats the title');
+  assert.equal(L.legOriginStay(titled, [OLD, { ...NEW, status: 'cancelled' }, titled]), OLD, 'cancelled: the title answers');
+  assert.equal(L.legOriginStay(titled, [OLD, titled]), OLD, 'deleted: the title answers');
+  assert.equal(L.legOriginStay(leg('n', 'Morning transfer'), [OLD, NEW]), null, 'no id, no hotel in the title');
+});
+
+// What the title match CANNOT do, which is why the explicit fields exist.
+test('title fallback limits: an abbreviation does not match, and two similar names give null', () => {
+  const ic = stay('ic', 'Grandcrest Harbourtown Shinagawa', 'Harbourtown', DAY, '2027-03-12');
+  const abbr = leg('a', 'Sakura Lodge to GC Shinagawa');
+  assert.equal(L.legTitleStay(abbr, [OLD, ic, abbr], 'to'), null, '"GC" is not the brand word "grandcrest"');
+  assert.equal(L.legDestinationStay(abbr, [OLD, ic, abbr]), null);
+  const a = stay('h1', 'Crestmoor Harbourtown', 'Harbourtown', DAY, '2027-03-12');
+  const b = stay('h2', 'Crestmoor Harbourtown Bay', 'Harbourtown', DAY, '2027-03-12');
+  const l = leg('l', 'Sakura Lodge to Crestmoor Harbourtown');
+  assert.equal(L.legTitleStay(l, [OLD, a, b, l], 'to'), null);
+});
+
+test('share and assistant projections: a leg\'s stays follow the renumbered ids, and never reach the model', () => {
+  const l = leg('l', 'Morning transfer', { fromStay: 's1', toStay: 's2' });
+  const gone = leg('g', 'Evening transfer', { toStay: 'deleted-stay' });
+  const trip = { id: 't', name: 'T', currency: 'USD', items: [OLD, NEW, l, gone] };
+  const slim = L.slimTripForShare(trip);
+  assert.equal(slim.items[2].fromStay, 'i1');
+  assert.equal(slim.items[2].toStay, 'i2');
+  assert.equal('toStay' in slim.items[3], false, 'a dangling id is not shared');
+  const ai = L.slimTripForAssistant(trip);
+  assert.equal('fromStay' in ai.items[2] || 'toStay' in ai.items[2], false);
+});
+
+test('agenda import: an AI agenda cannot set a leg\'s stays; a trusted restore keeps them', () => {
+  const entry = { type: 'local', title: 'Morning transfer', startDate: DAY, fromStay: 's1', toStay: 's2' };
+  const ai = L.validateAgendaItem(entry, 'USD');
+  assert.equal(ai.ok, true);
+  assert.equal('fromStay' in ai.raw || 'toStay' in ai.raw, false);
+  assert.equal(ai.adjusted.filter(t => /fromStay|toStay/.test(t)).length, 2, 'each is listed as changed');
+  assert.deepEqual(ai.ignored, []);
+  const own = L.validateAgendaItem(entry, 'USD', { trusted: true });
+  assert.equal(own.raw.fromStay, 's1');
+  assert.equal(own.raw.toStay, 's2');
+  const junk = L.validateAgendaItem({ ...entry, toStay: 42 }, 'USD', { trusted: true });
+  assert.equal('toStay' in junk.raw, false, 'not a string: dropped');
+});
+
+test('remapLegStayRefs: a copy with fresh ids keeps its legs on its own stays', () => {
+  const items = [{ id: 'n1', type: 'stay' }, { id: 'n2', type: 'local', toStay: 'old1', fromStay: 'elsewhere' }];
+  const ids = new Map([['old1', 'n1']]);
+  L.remapLegStayRefs(items, ids, false);
+  assert.equal(items[1].toStay, 'n1');
+  assert.equal('fromStay' in items[1], false, 'an id the copy does not hold is dropped');
+  const kept = [{ id: 'n2', type: 'local', toStay: 'existing' }];
+  L.remapLegStayRefs(kept, ids, true);
+  assert.equal(kept[0].toStay, 'existing', 'keepUnknown keeps it');
+});
