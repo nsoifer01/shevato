@@ -6640,55 +6640,68 @@ const TripLogic = (() => {
   //   - a leg between two identical points (both ends fell back to the same
   //     city centroid, or to the same cached venue) is dropped, because
   //     "0.0 km" is a fake fact, not a distance;
-  //   - a check-in sorts at an ASSUMED 15:00, so on a day with flights it can
-  //     sit before a flight it really follows. It is taken after the same-day
-  //     flight whose arrival airport is nearest the hotel, when that flight
-  //     comes later on the card (never moved earlier), so a hotel at the
-  //     destination is never a ground leg from the departure side (a hotel
-  //     nearer the next flight's departure airport stays where it sorts); when the
-  //     hotel or a later flight's arrival airport is unknown, after the day's
-  //     last same-day flight;
+  //   - a check-in sorts at an ASSUMED 15:00 (a stay has no time field, so
+  //     this is never explicit; timed rows are never reordered), so on a day
+  //     with flights it can sit before a flight it really follows. It is
+  //     placed by the airports of the day: after the same-day flight whose
+  //     arrival airport is nearest the hotel, or where it sorts when the next
+  //     flight's departure airport (or an earlier arrival) is nearest, and
+  //     never earlier than it sorts. When the hotel or any later flight's
+  //     arrival airport is unknown, after the day's last same-day flight. When
+  //     the nearest airport and the nearest one implying a DIFFERENT place in
+  //     the day are both within the hotel's area (PLACE_AREA_MAX_KM: a short
+  //     hop, or close airports), the side is unclear: the check-in is not
+  //     placed at all (`unplaced`), and no way back to it is drawn;
   //   - two flights that overlap in time (the later one leaves before the
   //     earlier one lands: alternatives both left live) cannot both be flown,
   //     so no ground leg joins them;
   //   - after a flight, the way back (`implied`) is measured only when the
   //     bed was already reached in the current segment (checked into after
-  //     landing), or when the bed's nearest airport of the day is in the same
-  //     area (PLACE_AREA_MAX_KM) as the one the segment started at (a round
-  //     trip by air, a city with two airports); otherwise the day flew away
-  //     from it (a hotel checked into before a later flight, or a bed booked
-  //     on the far side) and a ground leg back would cross a flight;
-  //   - a flight marked `isolated` (the caller's: a day whose flights cannot
-  //     be ordered) is reached by no ground leg.
+  //     landing), or on a same-day round trip by air: the bed is where the day
+  //     started and the last flight lands in the city (as the airports table
+  //     names it) the first one left from. Otherwise the booking contradicts
+  //     the flights and nothing is drawn; `returnBlocked` names the bed when
+  //     the arrival airport is known, for the caller to say so;
+  //   - a flight marked `isolated` (the caller's: a flight it cannot order) is
+  //     reached by no ground leg;
+  //   - a `transfer` stop (a between-city transport whose mode is unknown: a
+  //     ferry, a train, a car) starts a new segment, and the leg that spans it
+  //     (into its own landing point, or into the next stop when it has none)
+  //     is marked `transfer` and carries the transfer's id: a distance, never
+  //     a walk or a drive.
   function dayRoute(anchor, stops) {
     const list = Array.isArray(stops) ? stops.filter(Boolean) : [];
-    // When the hotel or any same-day flight LATER than the check-in has an
-    // unknown arrival airport (an unknown code, or the airports table not
-    // loaded yet), the hotel could be at that destination, so the check-in
-    // goes after the LAST same-day flight: a ground leg must never cross a
-    // flight just because its airport is unknown.
     let lastSameDay = -1;
     list.forEach((f, j) => { if (f.flight && !f.lands) lastSameDay = j; });
+    const UNPLACED = -2;
     const target = (st, i) => {
-      if (!st.checkin) return -1;
+      if (!st.checkin || lastSameDay < 0) return -1;
       const p = distancePoint(st);
       const unknownLater = list.some((f, j) => j > i && f.flight && !f.lands && !distancePoint(f.arr));
       if (!p || unknownLater) return lastSameDay;
-      let best = -1, bestKm = Infinity;
+      // every airport of the day that says where in the day this hotel sits:
+      // an arrival puts it after that flight (or where it sorts, for a flight
+      // already behind it), the next departure keeps it where it sorts
+      const cands = [];
       list.forEach((f, j) => {
         const a = f.flight && !f.lands && distancePoint(f.arr);
-        if (a && distKm(a, p) < bestKm) { best = j; bestKm = distKm(a, p); }
+        if (a) cands.push({ pos: j > i ? j : -1, km: distKm(a, p) });
       });
-      // a departure-side hotel (a day-use room before the flight) stays put
       const next = list.find((f, j) => j > i && f.flight);
       const nextDep = next && distancePoint(next.dep);
-      if (nextDep && distKm(nextDep, p) < bestKm) return -1;
-      return best;
+      if (nextDep) cands.push({ pos: -1, km: distKm(nextDep, p) });
+      if (!cands.length) return lastSameDay > i ? lastSameDay : -1;
+      cands.sort((a, b) => a.km - b.km);
+      const rival = cands.find(c => c.pos !== cands[0].pos);
+      if (rival && rival.km <= PLACE_AREA_MAX_KM && cands[0].km <= PLACE_AREA_MAX_KM) return UNPLACED;
+      return cands[0].pos;
     };
     const ordered = [];
     const held = new Map();
+    const unplaced = [];
     list.forEach((st, i) => {
       const t = target(st, i);
+      if (t === UNPLACED) { unplaced.push(st); return; }
       if (t > i) { held.set(t, [...(held.get(t) || []), st]); return; }
       ordered.push(st);
       if (held.has(i)) ordered.push(...held.get(i));
@@ -6698,14 +6711,14 @@ const TripLogic = (() => {
     const path = [];
     let seg = 0;
     let lastFlight = null;
+    let firstDepCity = '';
     let segStart = null;
-    const airports = [];
-    for (const st of ordered) {
-      if (!st.flight) continue;
-      for (const a of [distancePoint(st.dep), st.lands ? null : distancePoint(st.arr)]) if (a) airports.push(a);
-    }
+    let segStartCity = '';
+    let returnBlocked = '';
+    let transfer = null;
+    const start = distancePoint(anchor);
     const seen = [];
-    let prev = distancePoint(anchor);
+    let prev = start;
     if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, anchor: true });
     const measure = (here, id, extra) => {
       if (!prev || sameSpot(prev, here) || unmeasurableLeg(prev, here)) return null;
@@ -6740,9 +6753,14 @@ const TripLogic = (() => {
         // overlapping flights: no ground connection between them
         if (lastFlight && isClock(lastFlight.arrTime) && isClock(stop.depTime) && stop.depTime < lastFlight.arrTime) prev = null;
         if (stop.isolated) prev = null;
+        if (!lastFlight) firstDepCity = (stop.dep && stop.dep.city) || '';
         lastFlight = stop;
+        const via = transfer;
+        transfer = null;
         if (dep) {
-          const leg = measure(dep, stop.id, { toAirport: true });
+          // reached across a transport of unknown mode ("Kyoto to Kansai
+          // Airport"): the leg to the airport is that transfer, not a drive
+          const leg = via ? measure(dep, via.id, { toAirport: true, transfer: via.title || true }) : measure(dep, stop.id, { toAirport: true });
           path.push({ kind: 'pin', point: dep, leg, seg, airport: true });
           prev = dep;
         }
@@ -6753,21 +6771,39 @@ const TripLogic = (() => {
         // arrival airport, or nowhere when it is unknown or lands another day
         prev = stop.lands ? null : arr;
         segStart = prev;
+        segStartCity = prev ? ((stop.arr && stop.arr.city) || '') : '';
         if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, airport: true });
+        continue;
+      }
+      if (stop.transfer) {
+        seg++;
+        transfer = stop;
+        const here = distancePoint(stop);
+        if (!here) continue;
+        const leg = measure(here, stop.id, { transfer: stop.title || true });
+        transfer = null;
+        seen.push({ point: here, seg });
+        path.push({ kind: 'pin', point: here, leg, seg, transfer: !!leg });
+        prev = here;
         continue;
       }
       const here = distancePoint(stop);
       if (!here) continue;
-      if (stop.implied && seg > 0 && !seen.some(v => v.seg === seg && sameSpot(v.point, here))) {
-        const nearest = airports.reduce((b, a) => (!b || distKm(a, here) < distKm(b, here) ? a : b), null);
-        if (!segStart || !nearest || distKm(nearest, segStart) > PLACE_AREA_MAX_KM) continue;
+      if (stop.implied && seg > 0 && lastFlight && !seen.some(v => v.seg === seg && sameSpot(v.point, here))) {
+        const roundTrip = !!start && sameSpot(start, here) && !!firstDepCity && firstDepCity === segStartCity;
+        if (!roundTrip) {
+          if (segStart && !unplaced.some(u => { const q = distancePoint(u); return q && sameSpot(q, here); })) returnBlocked = here.label || '';
+          continue;
+        }
       }
       seen.push({ point: here, seg });
-      const leg = measure(here, stop.id, {});
-      path.push({ kind: 'pin', point: here, leg, seg, implied: stop.implied === true });
+      // the leg across a transfer belongs to the transfer's own row
+      const leg = transfer ? measure(here, transfer.id, { transfer: transfer.title || true }) : measure(here, stop.id, {});
+      transfer = null;
+      path.push({ kind: 'pin', point: here, leg, seg, implied: stop.implied === true, transfer: !!(leg && leg.transfer) });
       prev = here;
     }
-    return { legs, path };
+    return { legs, path, unplaced: unplaced.map(u => u.id), returnBlocked };
   }
 
   // The ground legs alone: what every chip, total and directions link reads.

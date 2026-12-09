@@ -88,9 +88,11 @@ function returnsFixture() {
   });
 }
 const RETURNS = {
+  // the transport between the towns has no mode: its leg is a transfer on its
+  // own row, and the Google Maps route starts after it
   [E2]: { why: 'hotel change, activity after check-in: old hotel to new, out, and back to the new one',
-    legs: [[E.P, E.Q], [E.Q, E.MARKET], [E.MARKET, E.Q]], chips: ['Bay Hotel', 'Night Market'],
-    stops: ['Old Town Hotel', 'Bay Hotel Bay Town', 'Night Market Bay Town', 'Bay Hotel Bay Town'],
+    legs: [[E.P, E.Q], [E.Q, E.MARKET], [E.MARKET, E.Q]], chips: ['Old Town to Bay Town', 'Night Market'],
+    stops: ['Bay Hotel Bay Town', 'Night Market Bay Town', 'Bay Hotel Bay Town'],
     pins: ['Old Town Hotel', 'Bay Hotel', 'Night Market', 'Bay Hotel'] },
   [E3]: { why: 'two check-ins: the day ends at the later one',
     legs: [[E.Q, E.R], [E.R, E.S], [E.S, E.SUNSET], [E.SUNSET, E.S]], chips: ['Harbour Inn', 'Cliff Lodge', 'Sunset Point'],
@@ -118,8 +120,9 @@ const AP = code => { const r = AIRPORT_ROWS.find(x => x[0] === code); return { l
 const F = { INN: { lat: 35.0060, lon: 135.7690 }, TEMPLE: { lat: 34.9949, lon: 135.7850 }, RIVER: { lat: 13.7300, lon: 100.5150 },
   ROOF: { lat: 13.7240, lon: 100.5170 }, MARKET: { lat: 13.7450, lon: 100.5340 }, SHIBUYA: { lat: 35.6580, lon: 139.7016 },
   TAIPEI: { lat: 25.0330, lon: 121.5654 }, HARBOUR: { lat: 25.1000, lon: 121.4500 }, FLAT: { lat: 38.7110, lon: -9.1390 },
-  PORTO: { lat: 41.1496, lon: -8.6110 } };
-const F1 = iso(80), F3 = iso(82), F4 = iso(83), F5 = iso(84), F6 = iso(85), F7 = iso(86), F8 = iso(87), F9 = iso(89);
+  PORTO: { lat: 41.1496, lon: -8.6110 }, GUEST: { lat: 41.1450, lon: -8.6150 }, CELLAR: { lat: 41.1370, lon: -8.6130 },
+  LUNCH: { lat: 38.7100, lon: -9.1360 }, LODGE: { lat: 41.1920, lon: -7.5460 } };
+const F1 = iso(80), F3 = iso(82), F4 = iso(83), F5 = iso(84), F6 = iso(85), F7 = iso(86), F8 = iso(87), F9 = iso(89), F10 = iso(92), F11 = iso(93), F12 = iso(94);
 function flightsFixture() {
   freshIds();
   return trip({
@@ -157,17 +160,34 @@ function flightsFixture() {
       item({ type: 'flight', title: 'Lisbon (LIS) to Paris (CDG)', startDate: F9, startTime: '10:00', endTime: '13:00', status: 'booked' }),
       item({ type: 'flight', title: 'Lisbon (LIS) to Paris (ORY)', startDate: F9, startTime: '10:30', endTime: '13:30', status: 'booked' }),
       item({ type: 'activity', title: 'Porto Cafe', location: 'Porto', startDate: F8, startTime: '19:00', mapsQuery: 'Porto Cafe', place: place('PID_PCF', F.PORTO, 'Porto') }),
+      item({ type: 'stay', title: 'Porto Guesthouse', location: 'Porto', startDate: iso(91), endDate: iso(94), status: 'booked', place: place('PID_GST', F.GUEST, 'Porto') }),
+      // F10: the booking contradicts the flight (tonight's bed is in Porto, the
+      // only flight ends in Madrid): no way back is invented, and it is said
+      item({ type: 'flight', title: 'Porto (OPO) to Madrid (MAD)', startDate: F10, startTime: '09:00', endTime: '11:15', status: 'booked' }),
+      // F11: a same-day round trip by air whose way home has an arrival time
+      // only: from its landing on the order is known, before it nothing is
+      item({ type: 'flight', title: 'Porto (OPO) to Lisbon (LIS)', startDate: F11, startTime: '07:00', endTime: '08:00', status: 'booked' }),
+      item({ type: 'activity', title: 'Lisbon Lunch', location: 'Lisbon', startDate: F11, startTime: '12:00', mapsQuery: 'Lisbon Lunch', place: place('PID_LNC', F.LUNCH, 'Lisbon') }),
+      item({ type: 'flight', title: 'Lisbon (LIS) to Porto (OPO)', startDate: F11, endTime: '18:00', status: 'booked' }),
+      item({ type: 'activity', title: 'Port Cellar', location: 'Porto', startDate: F11, startTime: '19:00', mapsQuery: 'Port Cellar Porto', place: place('PID_CEL', F.CELLAR, 'Porto') }),
+      // F12: a hotel change by a transfer with no time and no mode (the owner's
+      // Jan 23 longtail boat): the move is a distance, never a drive
+      item({ type: 'transport', title: 'Porto to Pinhao', location: '', startDate: F12, status: 'to-book' }),
+      item({ type: 'stay', title: 'Douro Lodge', location: 'Pinhao', startDate: F12, endDate: iso(95), status: 'booked', place: place('PID_LDG', F.LODGE, 'Pinhao') }),
     ],
   });
 }
-const KIX = AP('KIX'), BKK = AP('BKK'), HND = AP('HND'), GMP = AP('GMP'), ICN = AP('ICN'), TPE = AP('TPE');
+const KIX = AP('KIX'), BKK = AP('BKK'), HND = AP('HND'), GMP = AP('GMP'), ICN = AP('ICN'), TPE = AP('TPE'), OPO = AP('OPO');
 const FLIGHTS = {
   [F1]: { why: 'hotel, temple, flight, new hotel, a bar and back',
     legs: [[F.INN, F.TEMPLE], [F.TEMPLE, KIX], [BKK, F.RIVER], [F.RIVER, F.ROOF], [F.ROOF, F.RIVER]],
-    // card order: the check-in sorts at an assumed 15:00, before the 16:00 flight
-    chips: ['Old Temple', 'River Hotel', 'Osaka (KIX) to Bangkok (BKK)', 'Rooftop Bar'],
-    airportChip: 'to KIX', flightsShown: ['✈ KIX → BKK'],
-    gm: [['Kyoto Inn', 'Old Temple Kyoto', KIX.q], [BKK.q, 'River Hotel Bangkok', 'Rooftop Bar Bangkok', 'River Hotel Bangkok']],
+    // card order: the check-in sorts at an assumed 15:00, before the 16:00
+    // flight. The temple-to-airport leg crosses "Kyoto to Kansai Airport", a
+    // transport with no mode, so it is a transfer on that row: not driven,
+    // not on the flight row, and not in the Google Maps route
+    chips: ['Old Temple', 'Kyoto to Kansai Airport', 'River Hotel', 'Rooftop Bar'],
+    airportChip: '', transferChip: 'Kyoto to Kansai Airport', flightsShown: ['✈ KIX → BKK'],
+    gm: [['Kyoto Inn', 'Old Temple Kyoto'], [BKK.q, 'River Hotel Bangkok', 'Rooftop Bar Bangkok', 'River Hotel Bangkok']],
     list: ['Kyoto Inn', 'Old Temple', 'Osaka (KIX)', '✈', 'Bangkok (BKK)', 'River Hotel', 'Rooftop Bar', 'River Hotel'],
     marks: ['1', '2', '3', '4', '5·7', '6'], flightLines: 1, unlocated: '', unordered: 'No time set: Souvenir Shop not on the route' },
   [F3]: { why: 'an overnight flight: ground route to the airport, no way back',
@@ -235,12 +255,14 @@ const expectFor = cache => ({
   // A hotel-change day starts where the traveller WOKE UP (hotel A) and ends
   // at tonight's bed (hotel B): the way back from the bar is derived from the
   // stays, never stored, and the late note plays no part. The boat has no
-  // Location of its own, so nothing places it in either cache and the chain
-  // passes over it (the hotel it lands at is the next stop anyway).
+  // Location and no mode, so the leg across it (hotel A to hotel B, where it
+  // lands) is a TRANSFER on the boat's own row: a distance, never walked or
+  // driven, and never in the Google Maps route, which starts on the island.
   [D3]: {
     legs: [[HOTEL_A, HOTEL_B], [HOTEL_B, REGGAE], [REGGAE, HOTEL_B]],
-    chips: ['Tonsai Bay Hotel', 'Reggae Bar'],
-    stops: ['Cliffside Resort Railay Beach', 'Tonsai Bay Hotel Ko Phi Phi', 'Reggae Bar Ko Phi Phi', 'Tonsai Bay Hotel Ko Phi Phi'],
+    chips: ['Railay Beach to Ko Phi Phi', 'Reggae Bar'],
+    stops: ['Tonsai Bay Hotel Ko Phi Phi', 'Reggae Bar Ko Phi Phi', 'Tonsai Bay Hotel Ko Phi Phi'],
+    transfer: [HOTEL_A, HOTEL_B],
     pins: ['Cliffside Resort', 'Tonsai Bay Hotel', 'Reggae Bar', 'Tonsai Bay Hotel'],
   },
 });
@@ -328,6 +350,12 @@ export async function run({ base, cdpPort }) {
           Math.abs(gotMi - wantMi) <= Math.max(0.06, wantMi * 0.05), `footer "${day && day.tot}"`, s);
         await t(`${tag}: nothing is reported as not located`,
           day && !/not located/.test(day.tot), day && day.tot, s);
+        if (exp.transfer) {
+          const want = km(...exp.transfer) / MI;
+          const got = Number((day.tot.match(/⇄ ([\d.]+) mi transfer/) || [])[1]);
+          await t(`${tag}: the boat is a transfer of ${want.toFixed(1)} mi, not a walk or a ride`,
+            Math.abs(got - want) <= Math.max(0.06, want * 0.05) && !day.tot.includes(`🚕 ${(want).toFixed(0)} mi`), day.tot, s);
+        }
         await t(`${tag}: the Google Maps route is exactly the real stops`,
           day && day.gm.length === 1 && JSON.stringify(routeStops(day.gm[0])) === JSON.stringify(exp.stops),
           JSON.stringify(day && day.gm.map(routeStops)), s);
@@ -499,7 +527,12 @@ export async function run({ base, cdpPort }) {
         const airportChip = await evaluate(s, `(() => { const r = [...document.querySelectorAll('#daysList .day-card[data-date="${date}"] .dc-event[data-flight]')].find(r => r.querySelector('.dc-dist'));
           return r ? r.querySelector('.dc-dist').textContent.trim() : ''; })()`);
         await t(`${tag}: the flight row's chip is the ground trip to its airport`,
-          new RegExp(`^~[\\d.,]+ mi ${exp.airportChip}$`).test(airportChip), airportChip, s);
+          exp.airportChip ? new RegExp(`^~[\\d.,]+ mi ${exp.airportChip}$`).test(airportChip) : airportChip === '', airportChip, s);
+        if (exp.transferChip) {
+          const chip = await evaluate(s, `(() => { const r = [...document.querySelectorAll('#daysList .day-card[data-date="${date}"] .dc-event[data-dist-transfer]')].find(r => r.querySelector('.dc-dist'));
+            return r ? r.querySelector('.dc-dist').textContent.trim() : ''; })()`);
+          await t(`${tag}: the transfer row's chip is a distance, not a walk or a ride`, /^~[\d.,]+ mi transfer$/.test(chip), chip, s);
+        }
         await t(`${tag}: ${exp.legs.length} ground leg(s) in the total`,
           day && new RegExp(`over today's ${exp.legs.length} leg${exp.legs.length === 1 ? '' : 's'}\\b`).test(day.legTitle), day && day.legTitle, s);
         const wantMi = exp.legs.reduce((a, [p, q]) => a + km(p, q), 0) / MI;
@@ -540,6 +573,28 @@ export async function run({ base, cdpPort }) {
       await t(`${L} overlapping alternative flights: no ground leg between them`,
         f9 && f9.chips.length === 0 && f9.gm.length === 0 && /✈ LIS → CDG/.test(f9.tot) && /✈ LIS → ORY/.test(f9.tot) && !/mi\b/.test(f9.tot),
         JSON.stringify(f9), s);
+      // F10: tonight's bed is in Porto, the day's only flight ends in Madrid
+      const f10 = await readDay(s, F10);
+      await t(`${L} a bed the flights contradict: no way back across the flight, and it says so`,
+        f10 && JSON.stringify(f10.gm.map(routeStops)) === JSON.stringify([['Porto Guesthouse Porto', OPO.q]])
+          && /Tonight's stay Porto Guesthouse is not where today's flights end/.test(f10.tot),
+        JSON.stringify(f10), s);
+      // F11: the way home has only an arrival time: the route runs from that
+      // landing, the lunch before it is named, and the round trip comes home
+      const f11 = await readDay(s, F11);
+      await t(`${L} a flight with only an arrival time: the ground route from its landing, home again`,
+        f11 && JSON.stringify(f11.gm.map(routeStops)) === JSON.stringify([[OPO.q, 'Port Cellar Porto', 'Porto Guesthouse Porto']])
+          && /Before the flight lands: Lisbon Lunch not on the route/.test(f11.tot) && !/Set the flight time/.test(f11.tot)
+          && !/not where today's flights end/.test(f11.tot),
+        JSON.stringify(f11), s);
+      // F12: no time on the transfer, so no leg of the day is a walk or a drive
+      const f12 = await readDay(s, F12);
+      const lodgeMi = km(F.GUEST, F.LODGE) / MI;
+      await t(`${L} a transfer with no time: the day's legs are distances only, with no Google Maps route`,
+        f12 && f12.gm.length === 0 && !/🚕|🚶/.test(f12.tot)
+          && Math.abs(Number((f12.tot.match(/⇄ ([\d.]+) mi transfer/) || [])[1]) - lodgeMi) <= lodgeMi * 0.05
+          && /No time set: Porto to Pinhao, so today's legs are distances only/.test(f12.tot),
+        JSON.stringify(f12), s);
       // F4: the morning after an overnight flight still opens at the airport it landed at
       const f4 = await readDay(s, F4);
       await t(`${L} the day an overnight flight lands opens at its arrival airport`,
