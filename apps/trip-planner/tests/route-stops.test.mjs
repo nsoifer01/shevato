@@ -358,6 +358,20 @@ test('dayRoute: the way back after a flight only to a bed on the side the day en
   const TOKYO_HOTEL = pt('Tokyo Hotel', 35.6580, 139.7016);
   const rt = L.dayRoute(TOKYO_HOTEL, [fl(0, HND, ITM, { depTime: '07:00', arrTime: '08:15' }), fl(1, ITM, HND, { depTime: '19:00', arrTime: '20:15' }), { ...TOKYO_HOTEL, id: 'return', implied: true }]);
   assert.deepEqual(legPairs(rt), [['Tokyo Hotel', 'Tokyo (HND)', 0], ['Tokyo (HND)', 'Tokyo Hotel', 2]]);
+  // an unknown arrival airport (or before the table loads): an evening out
+  // after checking in still comes back to the hotel
+  const DINNER = pt('Dinner', 13.7240, 100.5170);
+  const unk = L.dayRoute(KYOTO_HOTEL, [fl(0, KIX, null, { depTime: '11:00', arrTime: '15:30' }), { ...BKK_HOTEL, id: 1, checkin: true },
+    { ...DINNER, id: 2 }, { ...BKK_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(legPairs(unk), [['Cross Hotel Kyoto', 'Osaka (KIX)', 0], ['Sotetsu Grand Fresa Bangkok', 'Dinner', 1], ['Dinner', 'Sotetsu Grand Fresa Bangkok', 1]]);
+  // a city with two airports: out from Gimpo, back into Incheon, home by road
+  const GMP = pt('Seoul (GMP)', 37.5583, 126.7910);
+  const ICN = pt('Seoul (ICN)', 37.4691, 126.4510);
+  const CJU = pt('Jeju (CJU)', 33.5113, 126.4930);
+  const SEOUL_HOTEL = pt('Seoul Hotel', 37.5600, 126.8200);
+  const two = L.dayRoute(SEOUL_HOTEL, [fl(0, GMP, CJU, { depTime: '07:00', arrTime: '08:10' }), fl(1, CJU, ICN, { depTime: '19:00', arrTime: '20:10' }),
+    { ...SEOUL_HOTEL, id: 'return', implied: true }]);
+  assert.deepEqual(legPairs(two).slice(-1), [['Seoul (ICN)', 'Seoul Hotel', 2]]);
 });
 
 test('dayRoute: an isolated flight (one the caller cannot order) is reached by no ground leg (review)', () => {

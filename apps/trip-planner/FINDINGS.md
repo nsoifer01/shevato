@@ -148,8 +148,12 @@ trip instead, and the owner rejected that. The model now:
   every check-in after the LAST flight, and the review found an
   "Osaka (KIX) -> Seoul hotel 821 km" leg. On the card the check-in row still
   sits where it sorts; its chip is the leg from the arrival airport.
-- After a flight, the way back is measured only when the bed's nearest
-  airport of the day is the one the current segment started at. Otherwise
+- After a flight, the way back is measured only when the bed was already
+  reached in the current segment (checked into after landing, which holds
+  even with an unknown arrival airport or before the table loads), or when
+  the bed's nearest airport of the day is in the same area
+  (`PLACE_AREA_MAX_KM`) as the one the segment started at (a round trip by
+  air; out from Gimpo and back into Incheon). Otherwise
   the day flew away from it (a hotel checked into before a later flight, or
   a bed booked on the far side, such as a Kyoto stay still covering a
   Bangkok night) and a ground leg back would cross a flight. A same-day

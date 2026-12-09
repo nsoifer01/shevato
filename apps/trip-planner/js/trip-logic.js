@@ -6651,10 +6651,12 @@ const TripLogic = (() => {
   //     earlier one lands: alternatives both left live) cannot both be flown,
   //     so no ground leg joins them;
   //   - after a flight, the way back (`implied`) is measured only when the
-  //     bed's nearest airport of the day is the one the current segment
-  //     started at; otherwise the day flew away from it (a hotel checked into
-  //     before a later flight, or a bed booked on the far side) and a ground
-  //     leg back would cross a flight;
+  //     bed was already reached in the current segment (checked into after
+  //     landing), or when the bed's nearest airport of the day is in the same
+  //     area (PLACE_AREA_MAX_KM) as the one the segment started at (a round
+  //     trip by air, a city with two airports); otherwise the day flew away
+  //     from it (a hotel checked into before a later flight, or a bed booked
+  //     on the far side) and a ground leg back would cross a flight;
   //   - a flight marked `isolated` (the caller's: a day whose flights cannot
   //     be ordered) is reached by no ground leg.
   function dayRoute(anchor, stops) {
@@ -6697,6 +6699,7 @@ const TripLogic = (() => {
       if (!st.flight) continue;
       for (const a of [distancePoint(st.dep), st.lands ? null : distancePoint(st.arr)]) if (a) airports.push(a);
     }
+    const seen = [];
     let prev = distancePoint(anchor);
     if (prev) path.push({ kind: 'pin', point: prev, leg: null, seg, anchor: true });
     const measure = (here, id, extra) => {
@@ -6750,11 +6753,11 @@ const TripLogic = (() => {
       }
       const here = distancePoint(stop);
       if (!here) continue;
-      if (stop.implied && seg > 0) {
-        if (!segStart) continue;
+      if (stop.implied && seg > 0 && !seen.some(v => v.seg === seg && sameSpot(v.point, here))) {
         const nearest = airports.reduce((b, a) => (!b || distKm(a, here) < distKm(b, here) ? a : b), null);
-        if (!nearest || !sameSpot(nearest, segStart)) continue;
+        if (!segStart || !nearest || distKm(nearest, segStart) > PLACE_AREA_MAX_KM) continue;
       }
+      seen.push({ point: here, seg });
       const leg = measure(here, stop.id, {});
       path.push({ kind: 'pin', point: here, leg, seg, implied: stop.implied === true });
       prev = here;
