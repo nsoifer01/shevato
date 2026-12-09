@@ -681,7 +681,7 @@ export async function run({ base, cdpPort }) {
      "Sakura Lodge to Bayview Grand Hotel" lands AT the new hotel, so the
      10:00 stop is measured from there; a stop nobody has located is still
      handed to Google Maps by name and named on the strip; every Directions
-     link starts at the stop before it; "Check ratings for this day" looks
+     link starts at the stop before it; "Locate this day's places" looks
      up this card's places only, after a confirmation with the count.
      ===================================================================== */
   {
@@ -754,7 +754,7 @@ export async function run({ base, cdpPort }) {
       await t(`${L}: Directions after the unlocated stop start at it, by name`,
         dirOrigin(row('Harbour Dinner').dir) === 'Unmapped Gallery Harbourtown', JSON.stringify(row('Harbour Dinner')), s);
 
-      // ---- Check ratings for this day ----
+      // ---- Locate this day's places ----
       await clickSel(s, `${sel} [data-act="day-menu"]`, { settle: 250 });
       await clickSel(s, `${sel} [data-act="day-places"]`, { settle: 400 });
       const dlg = await evaluate(s, `(() => { const o = document.getElementById('confirmOverlay'); return o && o.classList.contains('open')

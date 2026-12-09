@@ -69,18 +69,43 @@ phone's position under the same "Directions" label. Now each Directions link
 starts at the previous `seq` entry (by place ID or by name), and only a
 first-of-day stop with nothing before it says `From my location`.
 
-**The strip's words.** 🚕 claimed a taxi nobody booked. The split is by
-length (`WALKABLE_KM`), so the long figure is `🚆/🚕`, and the strip says the
-figures are straight-line, whether the way back or tonight's new stay is
-included, and when a leg touches a city-centre stand-in. Stand-ins are named
+**The strip's words.** 🚕 claimed a taxi nobody booked, and `🚆/🚕` still
+implied modes the app does not know. The strip is now one `📏` straight-line
+total; the tooltip gives the short/long split (`WALKABLE_KM`) and says it is
+not routed. The strip says whether the way back or tonight's new stay is
+included and when a leg touches a city-centre stand-in. Stand-ins are named
 as not located beside the totals, because a centroid is not a position.
 
-**Day-level "Check ratings for this day".** The tooltip told the traveller
-that "Check rating" makes a route complete (it persists the place's position
-for 29 days), but the only bulk action covered the whole view. The `⋯` menu
-now runs the same confirmed bulk load on one card: same queue, same quota
-note, no automatic lookups, and one toast when the batch settles (loaded, no
-rating, quota, failed).
+**Route mode is the traveller's, not ours.** The day's Google Maps link used
+to say `travelmode=driving` whenever a hop was too long to walk. Google's Maps
+URLs page: "If no travelmode is specified, the Google Map shows one or more of
+the most relevant modes". So `dayRouteMode` returns `''` and the link omits
+the mode unless every hop is walkable. Transit takes no waypoints, so the
+tooltip points to the per-row `Directions` links for trains. The same page
+allows "up to three waypoints supported on mobile browsers, and a maximum of
+nine waypoints supported otherwise", so a coarse pointer chunks at 3
+(`ROUTE_URL_MAX_WAYPOINTS_MOBILE`). Links pass `origin_place_id`,
+`destination_place_id` and `waypoint_place_ids` (only when every waypoint has
+one) so Maps opens the exact venue, not a text match.
+
+**Saved locations expire; place IDs do not.** Google's Places policies: you
+may cache latitude/longitude "for up to 30 consecutive calendar days", while
+"The place ID ... is exempt from the caching restrictions". So
+`PLACE_RECORD_TTL_MS` is 29 days and `normalizePlaceRecord` drops aged
+coordinates but keeps the place ID and now records `stale: true`, so the app
+can say "saved location expired" (`placeCoordsExpired`, `data-dist-expired`)
+instead of silently falling back to a city centre. Nothing re-looks them up
+in the background: the day's `⋯` menu has "📍 Locate this day's places", the
+same confirmed, quota-counted bulk load scoped to one card. The real trip's
+19 place records lapse between 2026-12-10 and 2027-01-07, before the trip.
+The Service Specific Terms page could not be read; the two quotes above are
+from the Places policies and Maps URLs pages.
+
+**Per-day batches.** One pending summary was overwritten when a second day's
+lookup started, and a repeated click said "already been checked". Each
+batch now carries its own day, trip and keys: each settles into its own
+toast, one for a trip the traveller has left is dropped, and rows still
+loading are counted as "still being looked up", not "already checked".
 
 **Found on the way, fixed.**
 - `normalizePlaceRecord` dropped `verified` on every read, although
@@ -1867,8 +1892,9 @@ new surface that re-derives a leg; read the chain.
   clear `location` too, not just the venue entry.
 - **External day route**: Google's URL API takes one travelmode for the whole
   waypoint route and transit supports no waypoints at all, so `dayRouteMode`
-  is walking only when EVERY leg is walkable, else driving, and the link's
-  tooltip says so. `routeUrlChunks` splits past 9 waypoints into consecutive
+  is walking only when EVERY leg is walkable, else no mode at all (Google then
+  picks the relevant modes; see "Route mode is the traveller's" above), and
+  the link's tooltip says so. `routeUrlChunks` splits past 9 waypoints into consecutive
   parts (each starting where the previous ended); stops are never dropped.
 - **Distance unit** is `trip-planner:distunit` ('mi' default | 'km'), the
   exact TIMEFMT architecture: device key, synced (app-sync-init.js allowlist,
