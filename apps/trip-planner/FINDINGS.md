@@ -135,7 +135,11 @@ trip instead, and the owner rejected that. The model now:
   Bangkok lists the Bangkok check-in above it), and can fall between two
   flights. `dayRoute` places each check-in after the same-day flight whose
   arrival airport is nearest the hotel (coordinates the app already holds),
-  when that flight is later on the card; it never moves one earlier. So a
+  when that flight is later on the card; it never moves one earlier. With no
+  arrival airport to compare (an unknown code, or the card's first paint
+  before `airports.json` loads) it goes after the day's last same-day
+  flight; the third review pass found the nearest-airport rule alone put
+  "Temple -> Bangkok hotel 4,244 km" back on such a day. So a
   destination hotel is never a ground leg from the departure side, and a
   check-in genuinely between two flights stays there. The first version took
   every check-in after the LAST flight, and the review found an

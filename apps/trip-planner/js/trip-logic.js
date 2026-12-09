@@ -6644,7 +6644,8 @@ const TripLogic = (() => {
   //     sit before a flight it really follows. It is taken after the same-day
   //     flight whose arrival airport is nearest the hotel, when that flight
   //     comes later on the card (never moved earlier), so a hotel at the
-  //     destination is never a ground leg from the departure side;
+  //     destination is never a ground leg from the departure side; with no
+  //     arrival airport known, after the day's last same-day flight;
   //   - two flights that overlap in time (the later one leaves before the
   //     earlier one lands: alternatives both left live) cannot both be flown,
   //     so no ground leg joins them;
@@ -6653,15 +6654,23 @@ const TripLogic = (() => {
   //     would cross that flight.
   function dayRoute(anchor, stops) {
     const list = Array.isArray(stops) ? stops.filter(Boolean) : [];
+    // With no arrival airport to compare against (an unknown code, or the
+    // airports table not loaded yet) a check-in goes after the LAST same-day
+    // flight: a ground leg must never cross a flight just because its airport
+    // is unknown.
+    let lastSameDay = -1;
+    list.forEach((f, j) => { if (f.flight && !f.lands) lastSameDay = j; });
     const target = st => {
-      const p = st.checkin && distancePoint(st);
-      if (!p) return -1;
+      if (!st.checkin) return -1;
+      const p = distancePoint(st);
       let best = -1, bestKm = Infinity;
-      list.forEach((f, j) => {
-        const a = f.flight && !f.lands && distancePoint(f.arr);
-        if (a && distKm(a, p) < bestKm) { best = j; bestKm = distKm(a, p); }
-      });
-      return best;
+      if (p) {
+        list.forEach((f, j) => {
+          const a = f.flight && !f.lands && distancePoint(f.arr);
+          if (a && distKm(a, p) < bestKm) { best = j; bestKm = distKm(a, p); }
+        });
+      }
+      return best >= 0 ? best : lastSameDay;
     };
     const ordered = [];
     const held = new Map();
