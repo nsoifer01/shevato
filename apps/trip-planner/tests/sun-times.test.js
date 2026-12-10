@@ -110,3 +110,42 @@ test('every day of a year at mid-latitudes yields one rise before one set, a day
     prev = len;
   }
 });
+
+// ---------- the zone, without any weather answer (2026-12-10) ----------
+// countryZone is the IANA database's own country table: checked here against
+// the zone.tab this machine's tzdata ships (an independent copy of the same
+// source), so a hand-edited or stale entry fails. Skipped only where the file
+// does not exist.
+test('countryZone: every single-zone country of zone.tab, and no country with several', (t) => {
+  const fs = require('node:fs');
+  const file = '/usr/share/zoneinfo/zone.tab';
+  if (!fs.existsSync(file)) { t.skip('no system zone.tab'); return; }
+  const byCc = new Map();
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (!line || line.startsWith('#')) continue;
+    const [cc, , zone] = line.split('\t');
+    byCc.set(cc, [...(byCc.get(cc) || []), zone]);
+  }
+  let checked = 0;
+  for (const [cc, zones] of byCc) {
+    if (zones.length === 1) {
+      // a zone this tzdata has and the table lacks is a newer release, not an error
+      const z = L.countryZone(cc);
+      if (z) { assert.equal(z, zones[0], cc); checked++; }
+    } else {
+      assert.equal(L.countryZone(cc), '', `${cc} has ${zones.length} zones and must not be guessed`);
+    }
+  }
+  assert.ok(checked >= 200, `checked ${checked}`);
+  assert.equal(L.countryZone('jp'), 'Asia/Tokyo');
+  assert.equal(L.countryZone('TH'), 'Asia/Bangkok');
+  assert.equal(L.countryZone(''), '');
+  assert.equal(L.countryZone('XX'), '');
+});
+
+test('with the country zone, Kyoto and Bangkok times need no weather answer (USNO 2027-01-14 and 2027-01-23)', () => {
+  const kyoto = L.sunTimes('2027-01-14', 35.0116, 135.7681, L.countryZone('JP'));
+  assert.deepEqual([kyoto.rise.hm, kyoto.set.hm], ['07:05', '17:07']);
+  const bkk = L.sunTimes('2027-01-23', 13.7563, 100.5018, L.countryZone('TH'));
+  assert.deepEqual([bkk.rise.hm, bkk.set.hm], ['06:46', '18:14']);
+});

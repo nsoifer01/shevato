@@ -1,14 +1,14 @@
 {
   "css/styles.css": {
-    "pin": 80,
-    "sha256": "1bd44d964286db3b"
+    "pin": 81,
+    "sha256": "b2e8db1d0330a789"
   },
   "js/trip-logic.js": {
-    "pin": 71,
-    "sha256": "ce4da97dd547d7e5"
+    "pin": 73,
+    "sha256": "1ef1ea003aa96df0"
   },
   "js/app.js": {
-    "pin": 103,
-    "sha256": "dfc11820a9deba11"
+    "pin": 106,
+    "sha256": "7dab678bda4681a7"
   }
 }

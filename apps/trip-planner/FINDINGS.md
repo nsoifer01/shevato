@@ -26,76 +26,178 @@ address. PR #723 EXPOSED it rather than caused it: it started naming
 city-centre stand-ins as "not located" (before, they were drawn at the
 centre and skipped without a word), so every unrated row became visible.
 
-**Decision: Nominatim by name and city, stored on the item.** The app already
-used Nominatim for cities. Asked for the place NAME with the city
-("Kinkaku-ji, Kyoto") it finds landmarks, museums, stations and many
-restaurants; asked for a Japanese street address it finds nothing. So
-`osmQueriesFor` sends the head of the Maps query (before its first comma)
-with the city, then alone, then the title's first named place (quoted
-sub-venues, floors and notes stripped; "A + B/C" anchored at A), at most three
-searches. Its answers are ODbL data that may be kept with attribution, so the
-point is stored on the item as `geo` (`src: 'osm'`, lat/lon to 6 places, the
-place key it was found for, when) and syncs with the trip; a place is looked
-up once, ever, not once a month per device. `geo` is a separate field from
-`place` on purpose: Google's record keeps its own 29-day rule, and nothing in
-the OpenStreetMap pass writes or overwrites it. The key is `query@city`, so
-editing the Maps query or the city retires the point by itself.
+**Decision: Nominatim by name and city, started by the traveller, answers
+stored on the item (2026-12-09, revised 2026-12-10).** The app already used
+Nominatim for cities. Asked for the place NAME with the city ("Kinkaku-ji,
+Kyoto") it finds landmarks, museums, stations and many restaurants; asked
+for a Japanese street address it finds nothing. `osmQueriesFor` sends the
+head of the Maps query with the city, then alone, then the title's first
+named place only when the query is a bare name (an address already says
+which place it is, and a one-word title like "Ramen" would find any ramen
+shop), and last the building a venue is inside when the query's second part
+names one ("Name, Grand Store, Tokyo"; a segment that is a street is not a
+building). Each request carries `countrycodes` (the city's country) and
+`namedetails=1` (the local-script, English and alternative names, which is
+what lets "Kinkakuji" match a temple mapped as 鹿苑寺). Answers are ODbL data
+that may be kept with attribution, so they are stored on the item as `geo`
+and sync with the trip: a point (`status: 'ok'`), up to three candidates
+(`ambiguous`), or `notfound`; a typed point is `src: 'manual'`, and "Not a
+place" is `{ src: 'manual', status: 'none' }`. `geo` is separate from
+`place` on purpose: Google's record keeps its own 29-day rule, and nothing
+automatic writes or overwrites it. The key is `query@city`, so editing the
+Maps query or the city makes it a new question.
 
-**What counts as the place (`pickOsmPoint`).** A name search is global: a
-restaurant's name also answered with a namesake 95 km away, which a
-metropolis-sized radius alone lets through, and an answer for a landmark is
-sometimes addressed to the neighbouring town. The rule: the names match word
-for word in either direction (order and hyphens aside; a searched word that is
-the answer's address rather than its name is set aside); the address names
-the item's city and the point is within `PLACE_AREA_MAX_KM` of a position the
-app trusts, or the address does not name it and the point is within 40 km of
-that position; never a city, district, boundary or an answer named only after
-the city. With no city nothing can be checked, so nothing is asked.
+**Why it no longer runs by itself (review, 2026-12-10).** The first version
+searched every unlocated place after each render. The policy accepts use
+"directly triggered by the end-user", says "periodic requests from apps are
+considered bulk geocoding and as such are strongly discouraged", and
+measures the limit "per website/application" summed over all users. A pass
+on render is neither a user's search nor obviously periodic, so it was the
+ambiguous case; a button the traveller presses is the clear one. Misses also
+moved from a device-local list to the item, so another device does not
+repeat them (the old `trip-planner:osm-miss:v1` key is removed on boot).
+
+**What counts as the place (`classifyOsmRows`).** A distance is never the
+proof. A row must be the NAMED place (some name it is known by matches the
+search word for word in either direction, or in compact form) and must not be
+a city, district, boundary, road or river. Then: a different country
+(`address.country_code`) is refused; a postcode differing from the Maps
+query's is refused; farther than `PLACE_AREA_MAX_KM` (150 km) from a position
+the app trusts is refused unless the postcode matched; a stay must be
+lodging. A row is accepted on its own only with ADDRESS evidence: the
+postcode matches, a district word of the Maps query's address names the row's
+area, the search's own branch words are in its address, or the address names
+the city AND the name is exactly the one searched. The city alone does not
+vouch for a partial name: on the 40-day run (2026-12-10) a chain's other
+hotel, 30 km from the branch the search named, and a residential estate
+across the city whose name merely contained the host building's were both
+accepted that way; both are now offered to choose. A district word counts only
+when it is not part of the row's own name or of the searched name (the estate
+"matched" its own name), and never when it is one many unrelated places share
+(`OSM_ADDR_NOISE`: Thai khlong, nuea, ban, moo; Japanese kita, minami;
+compass words), which is how one "Khlong ..." subdistrict vouched for
+another. An
+exact name with none of these
+(Disneyland Paris is addressed to Chessy; a hotel of the same name sits in
+Nara, 35 km from Kyoto) is a candidate to CONFIRM, never accepted on
+distance: the first version accepted any exact name within 40 km, which is
+how a namesake in the next town could pass. Rows within 300 m are one place.
+Among supported candidates the best wins (postcode, then a branch word of the
+search found in the address, then a district, the city, the exact name);
+tied candidates (two branches of one chain with nothing to tell them apart)
+are `ambiguous`, and the traveller chooses.
 
 **Rejected.** Google Place Details with a location-only field mask: an
 Essentials SKU, free only up to a monthly cap and billed past it, and the
-owner forbids any new paid usage or silently spending a paid quota. Text
-Search IDs Only is free but returns no coordinates. Photon as the main source:
-down, and not offered for this volume. Scraping anything: never.
+owner forbids any new paid usage or silently spending a paid quota; a
+trip-wide Google lookup was also refused explicitly on 2026-12-10. Text
+Search IDs Only is free but returns no coordinates. Photon as the main
+source: down, and not offered for this volume. Scraping anything: never.
+Copying a point out of Google Maps by hand: Google's terms do not let the
+app keep Google's coordinates beyond 29 days, so a Google Maps link is
+refused in the typed-point field (`parseManualPoint`).
+
+**Other free sources, evaluated for venue coordinates (2026-12-10).**
+- Overture Maps Places (docs.overturemaps.org/guides/places, read
+  2026-12-10): CDLA Permissive 2.0 and Apache 2.0 "depending on the source",
+  no OSM data; "tens of millions" of places (about 88 million in the November
+  2026 release); distributed only as monthly bulk files on S3 and Azure read
+  with tools like DuckDB, with no hosted search API; the page itself warns of
+  duplicates, "a high junk rate, and low property completeness". Using it
+  means downloading and indexing a release on our side, which this static
+  site has no place for. Not used.
+- OSM extracts (Geofabrik, read 2026-12-10): ODbL 1.0, the same data
+  Nominatim searches, no rate limit, but japan-latest.osm.pbf is 2.4 GB and
+  thailand-latest.osm.pbf 316 MB, and searching them needs a geocoder of our
+  own (a Nominatim or Photon install). Not used for a one-person app.
+- Wikidata: coordinates for landmarks and larger temples and museums, rarely
+  for restaurants or small hotels, so it would mostly duplicate what OSM
+  finds by name. Its query service limits each client to 60 seconds of
+  processing a minute and 5 parallel queries, and its v1 service is announced
+  to degrade from February 2027 (mediawiki.org, Wikidata Query Service user
+  manual, read through a summary of the page, not verbatim). Not used.
+- Official venue sites: no common format, and reading them means scraping.
+  Never.
+- The traveller's own coordinates: supported (Place locations, typed or an
+  openstreetmap.org link), stored on the item, never replaced automatically.
 
 **Nominatim's usage policy, classified (zero-cost rule; policy at
-operations.osmfoundation.org/policies/nominatim/, read 2026-12-09, paraphrased
-here, not quoted).**
-- Explicit: at most one request per second; a valid HTTP Referer or
-  User-Agent identifying the application; attribution displayed; results are
-  ODbL; no autocomplete against the public instance; systematic or bulk
-  geocoding is restricted, with small one-off tasks tolerated when they run
-  single-threaded at the rate limit and cache their results.
-  How we comply: one shared queue, one request in flight, 1.1 s apart
-  (`pumpGeo`); the browser sends the page as Referer; the OpenStreetMap credit
-  is in the page footer; results are stored, misses remembered for 14 days on
-  the device, so a trip is one small job and then silent; no typeahead here
-  (place-field suggestions use Open-Meteo's geocoder; Photon serves venue
-  typeahead).
-- Our conservative interpretation: a session stops after 400 requests (a
-  bound on a bug, not on a trip) and a failed request pauses the whole pass
-  for a minute rather than trying each place in turn.
+operations.osmfoundation.org/policies/nominatim/, read 2026-12-10).**
+- Explicit, quoted: "an absolute maximum of 1 request per second"; "Provide
+  a valid HTTP Referer or User-Agent identifying the application";
+  attribution "as suitable for your medium"; data under the ODbL "which
+  requires to share alike"; "the usage limits above apply per
+  website/application" and "the sum of traffic by all your users should not
+  exceed the limits"; "Apps must make sure that they can switch the service
+  at our request at any time (in particular, switching should be possible
+  without requiring a software update)"; "periodic requests from apps are
+  considered bulk geocoding and as such are strongly discouraged"; bulk:
+  "Smaller one-time bulk tasks may be permissible" with "a single thread",
+  "1 machine only", "Results must be cached on your side", and "Scripts
+  running longer than a day and scripts that are run at regular intervals
+  are restricted to 4 requests per minute"; "Clients sending repeatedly the
+  same query may be classified as faulty and blocked"; auto-complete "must
+  not" be implemented client side; "Please do not submit personal data or
+  other confidential material".
+- Not in the policy: HTTP 429 or `Retry-After`. Honouring them is ordinary
+  HTTP practice, not a policy term.
+- How we comply: one queue, one request in flight, at least 1.1 s apart
+  (`pumpGeo`; the provider file cannot lower it); the browser sends the page's
+  origin as Referer (`Referrer-Policy: strict-origin-when-cross-origin` in
+  netlify.toml, so `https://shevato.com/`), which identifies the site; the
+  app does not set a User-Agent;
+  the OpenStreetMap / ODbL credit is in the page footer and the Place
+  locations dialog; venue lookups only when the traveller starts one; every
+  answer, misses included, stored on the item, so the same query is not sent
+  twice by any device; a lease on the trip (`trip.geoJob`, three minutes,
+  renewed with each save) stops a second device starting a job; the job is
+  one-off and minutes long, so the 4-per-minute clause (for scripts running
+  over a day or at regular intervals) does not apply; `data/geo-provider.json`
+  is read with no-store when a job starts and can turn lookups off
+  (`enabled: false`) or point them elsewhere with a deploy of that file and
+  no app update; only names, the city and a country code are sent.
+- Our conservative interpretation: at most 400 requests per job; a failed
+  request or a 429/503 stops the job and holds the queue for a minute, or for
+  `Retry-After` when the browser can read it. It usually cannot: Nominatim
+  sends `Access-Control-Allow-Origin: *` but no
+  `Access-Control-Expose-Headers` (checked 2026-12-10), so a script never sees
+  `Retry-After` and the minute floor applies.
+- Ambiguous: whether a lease in a synced document fully prevents two devices
+  overlapping. Sync is eventual, so two devices pressing the button within
+  the same few seconds could both start; the cost would be one duplicated
+  job, still single-threaded per device.
 
-**The strip says which case a missing stop is.** `Locating N places...` while
-the pass runs (and "Distances need located stops" is held back meanwhile),
-`X not found on the map` (asked, no matching place), `X not located (map
-search unavailable)` (the service did not answer), `X: saved location
-expired` (a Google point past 29 days), plain `X not located` (no city to
-search in). Optional, alternative, untimed, flight, transfer, hotel and route
-rules are untouched: the pass reads the same `isRouteStop` / `isTravelLeg` /
-`isPlaceType` predicates the route uses.
+**The strip says which case a missing stop is**, and a day with one gets
+**📍 Fix locations**: `Locating N places...` while a job runs, `X not found on
+the map`, `X: check the map match` (candidates to choose from), `X not
+located (map search unavailable)`, `X: saved location expired`, plain `X not
+located` (not looked up). Optional, alternative, untimed, flight, transfer and
+hotel rules are untouched: the job reads the same `isRouteStop` /
+`isTravelLeg` / `isPlaceType` predicates the route uses, and "Not a place"
+leaves `isRouteStop`.
+
+**Distances across a gap (2026-12-10).** An unlocated stop used to be
+skipped and the stops either side measured to each other: a leg nobody
+travels, summed into the total. Now nothing is measured across it (the next
+located stop starts a new stretch), the total reads `partial` while any stop
+is missing, and a city centre standing in for a venue is never an end of a
+leg, between cities included. The day's own start at its city's centre (no
+located stay) is unchanged: it is labelled with the city, a decision of
+2026-09-05 kept on purpose.
 
 **What it does not solve.** A venue OpenStreetMap does not have, or has only
-under a local-language name, stays "not found on the map"; small restaurants
-are the usual case. A hotel whose Google point expired is re-anchored by the
-existing stay lookup (billed, one per stay, as before). For those,
-`Locate this day's places` and Check rating remain.
+under a name the search cannot reach, stays "not found on the map"; small
+restaurants are the usual case, and the typed point is the answer. A hotel
+whose Google point expired is re-anchored by the existing stay lookup
+(billed, one per stay, as before).
 
-**Test traps.** The browser suites refuse Nominatim by default, so a cold
-cache now reads "map search unavailable", not "not located"; and a strip read
-while the pass runs sees "Locating", so e2e reads wait for it to finish
-(`routesSettled` in `e2e/helpers.mjs`). The node harness (`app-harness.mjs`)
-takes `online: true` plus a stub `fetch` to drive the pass.
+**Test traps.** The browser suites refuse Nominatim by default and nothing
+is searched until a test presses the lookup button, so a cold cache reads
+plain "not located". The node harness (`app-harness.mjs`) takes
+`online: true` plus a stub `fetch`, and `clickPlaces` in
+`tests/osm-locate-app.test.mjs` drives the dialog's delegated handler. A
+harness test must not leave a queue held after a 429 with more jobs queued:
+`runTimers` runs a re-armed timer at once, so a hold would loop.
 
 ## Sunrise and sunset are calculated, not fetched (2026-12-09)
 
@@ -111,14 +213,20 @@ largest difference was one minute; the tests allow two.
   midnight belongs to that evening and is marked `+1` instead of being
   swapped for the previous evening's.
 - **Time zone.** The times must be the destination's clock, never the
-  browser's. The zone is Open-Meteo's `timezone` field, which the climate and
-  forecast requests already return (`timezone=auto`): kept per city in
-  `trip-planner:tz:v1`, so no request is added and it still works offline. A
-  city whose climate was cached before this existed has no zone; its climate
-  is asked once more per session to learn it (`zoneAsked`), never on every
-  render. Open-Meteo answers a point at sea with a nautical `Etc/GMT+2`, a
-  real offset but not anyone's civil time, so `validTimeZone` accepts
-  Area/City zones only.
+  browser's. FIRST from the city's country (`countryZone`): the IANA tz
+  database's zone.tab lists one zone for 216 of its 247 country codes
+  (release 2026f, generated into trip-logic, checked in the tests against the
+  system's own zone.tab), and for those the country IS the answer, offline,
+  with no weather request; Japan and Thailand are both single-zone. A country
+  with several zones is absent from the table on purpose (no nearest-city
+  guess near a zone border), and uses Open-Meteo's `timezone` field from the
+  climate and forecast requests already made (`timezone=auto`), kept per
+  city in `trip-planner:tz:v1`. Open-Meteo answers a point at sea with a
+  nautical `Etc/GMT+2`, a real offset but not anyone's civil time, so
+  `validTimeZone` accepts Area/City zones only. A coordinate-to-zone library
+  (tz boundary polygons) was not added: it would ship a boundary dataset for
+  a question the country already answers for every single-zone country,
+  Japan and Thailand included.
 - **SunCalc, evaluated and not used.** mourner/suncalc 2.1.4 (npm, released
   2026-11-10; 2.0.0 in June 2026 after four years at 1.9.0), BSD-2-Clause
   text in its LICENSE though its package.json names no licence, `index.js`
@@ -127,7 +235,20 @@ largest difference was one minute; the tests allow two.
   cases, so it needed the same wrapper; the repo takes no runtime
   dependencies, and the equations are about seventy lines.
 - **Never guessed.** No point or no usable zone hides the slot; polar days say
-  `Sun up all day` / `No sunrise` with no times.
+  `Sun up all day` / `No sunrise` with no times. The point must be one the app
+  TRUSTS (`conf: 'confident'`, the bar matching uses as an anchor): on the
+  40-day run two destinations were geocoded, with low confidence, to a
+  namesake islet on the opposite coast (about 600 km away) and to a namesake
+  peak in another province, so their times were wrong by up to about 15
+  minutes while agreeing with SunCalc for the wrong point. Picking the city
+  from the location suggestions stores a confident point. The climate line
+  still uses such a point (unchanged here).
+- **Painted when the point arrives, not when the weather does.** The slot was
+  repainted only after a climate or forecast answer, so with an empty geocode
+  cache and a failed weather request the sun never appeared although the
+  point (and, in a single-zone country, the zone) was known. Fixed by
+  painting right after the city is geocoded; `tp-views S4` (cold cache,
+  weather refused) failed on the old order.
 
 ## Planning state is not booking status (2026-12-09)
 

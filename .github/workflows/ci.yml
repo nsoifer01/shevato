@@ -96,6 +96,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+        with:
+          # a pull request's whole range, for the private data guard below
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
       - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'
@@ -104,6 +107,23 @@ jobs:
       # globals package); nothing else in this workflow installs anything.
       - run: scripts/retry.sh npm ci
       - run: npm run lint
+      # PRIVATE DATA GUARD (2026-12-10): what a pull request adds, its commit
+      # messages, title and body, against the owner's denylist. The list is
+      # the repository secret PRIVATE_DENYLIST, never the tree, and the script
+      # prints paths and counts only. Without the secret it is skipped.
+      - name: Private data guard
+        if: github.event_name == 'pull_request'
+        env:
+          DENYLIST: ${{ secrets.PRIVATE_DENYLIST }}
+          PR_TEXT: |
+            ${{ github.event.pull_request.title }}
+            ${{ github.event.pull_request.body }}
+          RANGE: ${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$DENYLIST" ]; then echo "PRIVATE_DENYLIST is not set: skipped"; exit 0; fi
+          list=$(mktemp)
+          printf '%s\n' "$DENYLIST" > "$list"
+          SHEVATO_PRIVATE_DENYLIST="$list" sh scripts/hooks/private-data-guard.sh --range "$RANGE"
 
   # TWO HALVES (2026-10-17). One job was 414 s median and 649 s at worst over
   # the 25 PR runs to 2026-10-17, second only to the browser shards on the

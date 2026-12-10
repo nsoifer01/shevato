@@ -1,0 +1,6 @@
+{
+  "note": "Read by the app whenever a place lookup starts, so the lookup service can be switched off (enabled: false) or replaced without an app update, as the Nominatim usage policy requires. minIntervalMs below 1100 is ignored.",
+  "enabled": true,
+  "endpoint": "https://nominatim.openstreetmap.org/search",
+  "minIntervalMs": 1100
+}

@@ -11,8 +11,11 @@
 //   O3. Food & Drink as a real type + category (migration, form, filters,
 //       icon-only cards with an accessible category name)
 //   R. large-trip smoke: ~340 items render and stay interactive
-//   S3. sunrise and sunset on the day banner (zone from the weather answer,
-//      no weather, no zone, polar day, phone width)
+//   S3. sunrise and sunset on the day banner (zone from the country, or from
+//      the weather answer where a country has several; no weather, no zone,
+//      polar day, phone width)
+//   S4. the sun from a cold geo cache when the weather request fails
+//   S5. no sun from a low-confidence city point
 import {
   LS_KEY, APP, recorder, freshIds, iso, item, trip, dbOf,
   openApp, readDb, rowCount, tpErrors,
@@ -868,6 +871,76 @@ export async function run({ base, cdpPort }) {
     await t('tp-views S3: midnight sun says so instead of inventing times', p && !p.hidden && /Sun up all day/.test(p.text) && !/\d\d:\d\d/.test(p.text), JSON.stringify(p), s);
     const k = await readSun(s, '2027-06-22');
     await t('tp-views S3: with no weather loaded the times still show', k && !k.hidden && !k.temp && /\d\d:\d\d/.test(k.rise), JSON.stringify(k), s);
+  });
+
+  // NO WEATHER SERVICE AT ALL, and no zone ever learned: a city in a
+  // one-zone country takes its zone from the country (the IANA table built
+  // into trip-logic), so Kyoto's times are USNO's with every request refused
+  freshIds();
+  const jpTrip = trip({ name: 'Japan trip', items: [item({ title: 'Temple morning', location: 'Kyoto', startDate: '2027-01-14', startTime: '09:00' })] });
+  const refused = [];
+  await withPage('tp-views S3 no weather', {
+    db: dbOf([jpTrip]),
+    stores: { 'trip-planner:geo:v3': { kyoto: { ...geoRow(35.0116, 135.7681, 'Kyoto'), cc: 'JP', country: 'Japan' } } },
+    net: (url) => { if (/^https?:\/\/(localhost|127\.)/.test(url)) return null; refused.push(url); return 'fail'; },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="2027-01-14"] .dc-chip-sun:not([hidden])')`, { timeout: 10000 }).catch(() => false);
+    const k = await readSun(s, '2027-01-14');
+    await t('tp-views S3: with the weather service refused, Kyoto still shows USNO\'s 07:05 / 17:07 (+/- 2 min)',
+      k && !k.hidden && Math.abs(hmMin(k.rise) - (7 * 60 + 5)) <= 2 && Math.abs(hmMin(k.set) - (17 * 60 + 7)) <= 2, JSON.stringify(k), s);
+    const zone = await evaluate(s, `JSON.parse(localStorage.getItem('trip-planner:tz:v1') || '{}')`);
+    await t('tp-views S3: and no zone had to be learned from any service', !('kyoto' in zone), JSON.stringify(zone), s);
+  });
+
+  // S4: the same, from a COLD geo cache. The city's point comes from Nominatim
+  // and the weather request then fails: the sun used to be repainted only after
+  // a weather answer, so here it never appeared (found on a 40-day run).
+  const asked = [];
+  await withPage('tp-views S4 cold, no weather', {
+    db: dbOf([jpTrip]),
+    net: (url) => {
+      if (/^https?:\/\/(localhost|127\.)/.test(url)) return null;
+      if (/nominatim/.test(url)) {
+        asked.push(url);
+        return { body: JSON.stringify([{ lat: '35.0116', lon: '135.7681', name: 'Kyoto', display_name: 'Kyoto, Kyoto Prefecture, Japan', importance: 0.7,
+          class: 'boundary', type: 'administrative', addresstype: 'city', address: { city: 'Kyoto', country: 'Japan', country_code: 'jp' } }]), contentType: 'application/json' };
+      }
+      return 'fail';
+    },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="2027-01-14"] .dc-chip-sun:not([hidden])')`, { timeout: 15000 }).catch(() => false);
+    const k = await readSun(s, '2027-01-14');
+    await t('tp-views S4: the city located by Nominatim and the weather refused, Kyoto still shows 07:05 / 17:07 (+/- 2 min)',
+      asked.length > 0 && k && !k.hidden && Math.abs(hmMin(k.rise) - (7 * 60 + 5)) <= 2 && Math.abs(hmMin(k.set) - (17 * 60 + 7)) <= 2,
+      JSON.stringify({ k, asked: asked.length }), s);
+  });
+
+  // S5: a city name Nominatim answers only with a small namesake (an islet,
+  // low confidence) shows NO sun: that point can be hundreds of km from the
+  // place meant, and its times wrong by many minutes. The weather service is
+  // refused so nothing else can paint the slot.
+  const islet = [];
+  await withPage('tp-views S5 low-confidence city', {
+    db: dbOf([trip({ name: 'Islet trip', items: [item({ title: 'Snorkel morning', location: 'Isla Ejemplo', startDate: '2027-01-14', startTime: '09:00' })] })]),
+    net: (url) => {
+      if (/^https?:\/\/(localhost|127\.)/.test(url)) return null;
+      if (/nominatim/.test(url)) {
+        islet.push(url);
+        return { body: JSON.stringify([{ lat: '11.82', lon: '102.45', name: 'Isla', display_name: 'Isla, Somewhere District, Thailand', importance: 0.12,
+          class: 'place', type: 'islet', addresstype: 'islet', address: { country: 'Thailand', country_code: 'th' } }]), contentType: 'application/json' };
+      }
+      return 'fail';
+    },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `(JSON.parse(localStorage.getItem('trip-planner:geo:v3') || '{}')['isla ejemplo'] || {}).conf === 'low'`, { timeout: 15000 }).catch(() => false);
+    await waitForExpr(s, 'false', { timeout: 1500 }).catch(() => false);
+    const k = await readSun(s, '2027-01-14');
+    const conf = await evaluate(s, `(JSON.parse(localStorage.getItem('trip-planner:geo:v3') || '{}')['isla ejemplo'] || {}).conf || ''`);
+    await t('tp-views S5: a city located only with low confidence shows no sunrise or sunset', islet.length > 0 && conf === 'low' && k && k.hidden,
+      JSON.stringify({ k, conf, asked: islet.length }), s);
   });
 
   return R;

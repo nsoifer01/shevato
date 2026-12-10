@@ -70,7 +70,7 @@ const CURRENT = {
   // (synced and exported, not shared); Open-Meteo's answers name each city's
   // time zone, kept on the device for sunrise and sunset.
   date: '10 December 2026',
-  digest: 'f0cab592173de87dfbc68930ec703170899df9e25b68edef86b50d73741873e4',
+  digest: 'fcfa609508f55e3e5373e4c5d9b6bc13694bd5c2f01a1bbff47b6d990effaa5d',
 };
 
 /**

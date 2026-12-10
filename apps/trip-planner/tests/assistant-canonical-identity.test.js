@@ -176,10 +176,20 @@ test('a leg ENDING on a centroid inside its own city is still refused', () => {
   assert.equal(L.unmeasurableLeg(venue, centroid), true);
 });
 
-test('two centroids in DIFFERENT cities are a real intercity measurement', () => {
-  const a = pt(7.9366, 98.3529, { precision: 'city', standin: true, cityKey: 'c:phuket' });
+test('two city centres in DIFFERENT cities are a real intercity measurement', () => {
+  const a = pt(7.9366, 98.3529, { precision: 'city', cityKey: 'c:phuket' });
   const b = pt(8.0863, 98.9063, { precision: 'city', cityKey: 'c:krabi' });
   assert.equal(L.unmeasurableLeg(a, b), false);
+});
+
+test('a centre STANDING IN for a venue is never measured, not even to another city', () => {
+  const standin = pt(7.9366, 98.3529, { precision: 'city', standin: true, cityKey: 'c:phuket' });
+  const krabi = pt(8.0863, 98.9063, { precision: 'city', cityKey: 'c:krabi' });
+  const venue = pt(8.0300, 98.8200, { key: 'v:krabi-venue', cityKey: 'c:krabi' });
+  assert.equal(L.unmeasurableLeg(standin, krabi), true);
+  assert.equal(L.unmeasurableLeg(krabi, standin), true);
+  assert.equal(L.unmeasurableLeg(venue, standin), true);
+  assert.equal(L.unmeasurableLeg(standin, venue), true);
 });
 
 // ---------- INVARIANT 2: identity survives proposal -> add -> reload ----------

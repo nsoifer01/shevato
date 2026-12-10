@@ -23,6 +23,37 @@ trap 'rm -f "$patterns"' EXIT
 grep -v -e '^#' -e '^[[:space:]]*$' "$list" > "$patterns"
 [ -s "$patterns" ] || exit 0
 
+# CI (ci.yml, lint job): --range <base>...<head> checks what a pull request
+# ADDS, its commit messages, and its title and body (PR_TEXT), against a
+# denylist the workflow writes from a repository secret. Same output rule:
+# paths and counts only, never a value, because a CI log is public and a
+# secret is masked only as a whole, not line by line. The airports table is a
+# public dataset that names every city and airport, so it is not checked.
+if [ "$1" = "--range" ] && [ -n "$2" ]; then
+  range=$2
+  base=${range%%...*}
+  head=${range##*...}
+  report=$(git diff --name-only --diff-filter=ACMR "$range" | while IFS= read -r f; do
+    case "$f" in apps/trip-planner/data/airports.json) continue ;; esac
+    n=$(git diff -U0 --no-color "$range" -- "$f" | grep '^+' | grep -v '^+++ ' | grep -c -i -F -f "$patterns")
+    [ "$n" -gt 0 ] && echo "private-data-guard: $f adds $n line(s) matching the private denylist"
+  done)
+  n=$(git log --format=%B "$base..$head" | grep -c -i -F -f "$patterns")
+  [ "$n" -gt 0 ] && report="$report
+private-data-guard: the commit messages have $n line(s) matching the private denylist"
+  if [ -n "$PR_TEXT" ]; then
+    n=$(printf '%s\n' "$PR_TEXT" | grep -c -i -F -f "$patterns")
+    [ "$n" -gt 0 ] && report="$report
+private-data-guard: the pull request title or body has $n line(s) matching the private denylist"
+  fi
+  if [ -n "$(printf '%s' "$report" | tr -d '[:space:]')" ]; then
+    printf '%s\n' "$report" | sed '/^$/d' >&2
+    exit 1
+  fi
+  echo "private-data-guard: nothing in $range matches the private denylist"
+  exit 0
+fi
+
 # As a commit-msg hook git passes the message file: check the message instead.
 if [ -n "$1" ] && [ -f "$1" ]; then
   n=$(grep -v '^#' "$1" | grep -c -i -F -f "$patterns")

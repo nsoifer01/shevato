@@ -71,7 +71,7 @@
   <link rel="stylesheet" href="../../assets/css/main.css">
   <link rel="stylesheet" href="../../assets/css/sync-status.css">
   <link rel="stylesheet" href="/assets/css/back-to-top.css">
-  <link rel="stylesheet" href="css/styles.css?v=80">
+  <link rel="stylesheet" href="css/styles.css?v=81">
 
   <!-- Google Analytics. Loaded async + defer so it never blocks first paint;
        all tracking goes through the shared helper in analytics.js, which
@@ -126,6 +126,7 @@
           <button data-act="duplicate-template">🧩 Duplicate as template</button>
           <button data-act="essentials">🆘 Trip essentials</button>
           <button data-act="packing">🎒 Packing list</button>
+          <button data-act="places" title="Find, choose or enter the locations that distances and the day route need">📍 Place locations</button>
           <div class="sep"></div>
           <div class="tp-menu-cap">Import &amp; export</div>
           <button data-act="export-trip" title="Download this trip as a JSON file">⬇️ Export trip (JSON)</button>
@@ -748,6 +749,29 @@
   </div>
 </div>
 
+<!-- place locations: look places up on OpenStreetMap when asked, choose
+     between places with the same name, enter a point by hand (renderPlacesDialog) -->
+<div class="overlay" id="placesOverlay" hidden>
+  <div class="modal small" role="dialog" aria-modal="true" aria-labelledby="placesTitle" tabindex="-1">
+    <div class="m-head">
+      <span class="m-icon" aria-hidden="true">📍</span>
+      <h2 id="placesTitle">Place locations</h2>
+      <span class="pk-count" id="placesCount" aria-live="polite"></span>
+    </div>
+    <div class="m-body" data-back-to-top>
+      <section class="m-section tp-places">
+        <p class="hint">Distances and the day route use only places this app has located. A place is located from Google when you check its rating, from OpenStreetMap when you look it up here, or from a point you enter yourself, which nothing replaces.</p>
+        <div class="pl-job" id="placesJob" aria-live="polite"></div>
+        <div class="pl-list" id="placesList"></div>
+        <p class="hint">Place data &copy; <a class="da-link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors, <a class="da-link" href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener noreferrer">ODbL</a>. A point copied from Google Maps cannot be kept here (Google's terms), so a Google Maps link is not accepted.</p>
+      </section>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn ghost" data-close>Close</button>
+    </div>
+  </div>
+</div>
+
 <!-- trip essentials modal (emergency contact, insurance, medical notes) -->
 <div class="overlay" id="essentialsOverlay" hidden>
   <form class="modal small" id="essentialsForm" role="dialog" aria-modal="true" aria-labelledby="essentialsTitle" tabindex="-1">
@@ -1082,8 +1106,8 @@
   </script>
 
   <script src="../../assets/js/json-file.js"></script>
-  <script src="js/trip-logic.js?v=71"></script>
-  <script src="js/app.js?v=103"></script>
+  <script src="js/trip-logic.js?v=73"></script>
+  <script src="js/app.js?v=106"></script>
   <script src="/assets/js/back-to-top.js" defer></script>
 </body>
 </html>
