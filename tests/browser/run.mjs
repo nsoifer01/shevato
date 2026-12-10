@@ -320,8 +320,9 @@ const SUITE_SECONDS = {
   // 89.9 s locally on 2026-11-29 after its third round (76 checks, a
   // 2,000-item paste, four widths); no CI timing table holds it yet.
   'apps/trip-planner/e2e/agenda-import.mjs': 90,
-  // Added 2026-12-09: 35.3 s locally (eight blocks, a 320-card reply).
-  'apps/trip-planner/e2e/bulk-proposals.mjs': 36,
+  // Added 2026-12-09: 35.3 s locally (eight blocks, a 320-card reply); 59.8 s
+  // once block L filled Chromium's real quota for two 40-update batches.
+  'apps/trip-planner/e2e/bulk-proposals.mjs': 60,
   // Added 2026-12-09: 36.5 s locally (five blocks, 1280 and 390).
   'apps/trip-planner/e2e/plan-states.mjs': 37,
   'tests/browser/suites/pwa-gym.mjs': 12,

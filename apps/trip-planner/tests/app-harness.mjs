@@ -101,6 +101,8 @@ function makeElement(key = '') {
       const ev = event(type, el, init);
       return (listeners[type] || []).slice().map((fn) => fn(ev));
     },
+    // what the app's own code dispatches (a combobox echoes `input` after a pick)
+    dispatchEvent(ev) { el.dispatch(ev.type, ev); return true; },
   };
   return el;
 }
@@ -130,7 +132,7 @@ export function legacySources() {
   return { logic: gz('trip-logic-build88.js.gz'), app: gz('app-build88.js.gz') };
 }
 
-export function bootApp({ storage = makeStorage(), hash = '', sources = null, fetch: fetchImpl = null, online = false } = {}) {
+export function bootApp({ storage = makeStorage(), hash = '', sources = null, fetch: fetchImpl = null, online = false, clock = null } = {}) {
   const elements = new Map();
   const $ = (sel) => { if (!elements.has(sel)) elements.set(sel, makeElement(sel)); return elements.get(sel); };
   // index.html ships the panel hidden; the fake has no markup to read it from
@@ -202,8 +204,16 @@ export function bootApp({ storage = makeStorage(), hash = '', sources = null, fe
     getComputedStyle: () => ({}),
     crypto: globalThis.crypto, Intl, URL, URLSearchParams, TextEncoder, TextDecoder, AbortController,
     Blob, Response, atob, btoa, structuredClone, CompressionStream, DecompressionStream,
-    File, FileReader: FakeFileReader,
+    File, FileReader: FakeFileReader, Event,
   };
+  // `clock` ({ now }): the page's Date reads it, so a test can keep a page open
+  // for days without waiting for them
+  if (clock) {
+    globals.Date = class extends Date {
+      constructor(...a) { if (a.length) super(...a); else super(clock.now); }
+      static now() { return clock.now; }
+    };
+  }
   Object.assign(window, globals);
   const ctx = vm.createContext(globals);
   vm.runInContext(JSON_FILE_SRC, ctx, { filename: 'json-file.js' });

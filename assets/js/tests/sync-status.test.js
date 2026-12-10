@@ -371,3 +371,76 @@ test('no engine on the page, no download button', () => {
   w.fire('syncConflict', { key: 'k', resolution: 'remote-wins', copies: [COPY('c1', 'k')] });
   assert.equal(action(w), undefined);
 });
+
+// ---- recovery copies the browser would not store (2026-12-10) ----
+// The engine marks them `stored: false`, with `failure` ('quota' or the
+// error's name). They live only in the page, so the offer must last until the
+// copy is downloaded or the notice dismissed, and a later conflict must not
+// take it away.
+const UNSTORED = (id, key, failure = 'quota') => ({ ...COPY(id, key), stored: false, failure });
+// this fake banner keeps every paint's children (textContent = '' does not
+// clear them), so read only the latest paint: what follows the previous close
+const lastAction = (w) => w.banner.children.filter((c) => c.className === 'sync-banner__action').pop();
+const bannerWords = (w) => {
+  const kids = w.banner.children;
+  const closes = kids.map((c, i) => (c.className === 'sync-banner__close' ? i : -1)).filter((i) => i >= 0);
+  const from = closes.length > 1 ? closes[closes.length - 2] + 1 : 0;
+  return kids.slice(from, closes[closes.length - 1]).map((c) => c.textContent).join(' | ');
+};
+
+test('a copy the quota refused is not called saved; the button offers it', () => {
+  const w = load({ status: HEALTHY, signedIn: true });
+  const asked = [];
+  w.window.__shevatoDownloadConflictCopies = (ids) => { asked.push(ids); return true; };
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'remote-wins', copies: [UNSTORED('u1', 'trip-planner:v1')] });
+  assert.equal(bannerWords(w), 'This was edited in another session too. The newer version is in use. This device\'s storage is full, so the other version could not be kept: download it before closing this page. | Download the copy');
+  lastAction(w).listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(asked)), [['u1']]);
+});
+
+test('a copy refused for another reason names it instead of blaming a full storage', () => {
+  const w = load({ status: HEALTHY, signedIn: true });
+  w.window.__shevatoDownloadConflictCopies = () => true;
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'remote-wins', copies: [UNSTORED('u1', 'trip-planner:v1', 'SecurityError')] });
+  assert.match(bannerWords(w), /This device would not store the other version \(SecurityError\): download it before closing this page\./);
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'merged', conflictedRecordIds: ['trips'], copies: [UNSTORED('u2', 'trip-planner:v1', 'SecurityError')] });
+  assert.match(bannerWords(w), /1 item differed\. This device would not store your copy \(SecurityError\): download it before closing this page/);
+});
+
+test('a later conflict keeps an earlier unstored copy on offer, and the download hands over both', () => {
+  const w = load({ status: HEALTHY, signedIn: true });
+  const asked = [];
+  w.window.__shevatoDownloadConflictCopies = (ids) => { asked.push(ids); return true; };
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'remote-wins', copies: [UNSTORED('u1', 'trip-planner:v1')] });
+  // a second conflict on another value, whose copy WAS stored, arrives; the
+  // engine's list still carries u1, but so would a list that had moved past it
+  w.fire('syncConflict', { key: 'gymTrackerSessions', resolution: 'remote-wins', copies: [COPY('s2', 'gymTrackerSessions')] });
+  assert.equal(bannerWords(w), 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device. An earlier version from this page could not be kept either: download it before closing this page. | Download the copies');
+  // ordinary status updates do not take it away
+  w.tick(); w.tick();
+  assert.match(bannerWords(w), /An earlier version from this page could not be kept either/);
+  lastAction(w).listeners.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(asked)), [['s2', 'u1']]);
+  // downloaded: the next conflict no longer mentions it, even if the engine's list still carries it
+  w.fire('syncConflict', { key: 'gymTrackerSessions', resolution: 'remote-wins', copies: [UNSTORED('u1', 'trip-planner:v1'), COPY('s3', 'gymTrackerSessions')] });
+  assert.doesNotMatch(bannerWords(w), /earlier version/);
+  assert.equal(lastAction(w).textContent, 'Download the saved copy');
+});
+
+test('dismissing the notice lets an unstored copy go; it does not come back with a later list', () => {
+  const w = load({ status: HEALTHY, signedIn: true });
+  w.window.__shevatoDownloadConflictCopies = () => true;
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'remote-wins', copies: [UNSTORED('u1', 'trip-planner:v1')] });
+  w.banner.children.find((c) => c.className === 'sync-banner__close').listeners.click();
+  w.fire('syncConflict', { key: 'gymTrackerSessions', resolution: 'remote-wins', copies: [UNSTORED('u1', 'trip-planner:v1'), COPY('s2', 'gymTrackerSessions')] });
+  assert.doesNotMatch(bannerWords(w), /earlier version/);
+});
+
+test('a download the engine could not make keeps the offer', () => {
+  const w = load({ status: HEALTHY, signedIn: true });
+  w.window.__shevatoDownloadConflictCopies = () => false;
+  w.fire('syncConflict', { key: 'trip-planner:v1', resolution: 'remote-wins', copies: [UNSTORED('u1', 'trip-planner:v1')] });
+  lastAction(w).listeners.click();
+  w.fire('syncConflict', { key: 'gymTrackerSessions', resolution: 'remote-wins', copies: [COPY('s2', 'gymTrackerSessions')] });
+  assert.match(bannerWords(w), /An earlier version from this page could not be kept either/);
+});
