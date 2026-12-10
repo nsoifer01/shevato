@@ -3146,8 +3146,8 @@ city anchor - and Nominatim answers **"Phuket" with the PROVINCE**, centroid
 
 | stop                | point                | identity                          | source                       |
 | ------------------- | -------------------- | --------------------------------- | ---------------------------- |
-| 1 Coral Lagoon      | 7.8203, 98.2988      | `c:coral lagoon hotel -seaside...`| hotel-picker rung            |
-| 2 Kata On Fire      | 7.8180, 98.2980      | `v:kata on fire...@phuket`        | Google Place Details         |
+| 1 Coral Lagoon      | 7.8233, 98.3008      | `c:coral lagoon hotel -seaside...`| hotel-picker rung            |
+| 2 Kata Ember Grill      | 7.8210, 98.3000      | `v:kata ember grill...@phuket`        | Google Place Details         |
 | 3 Return to hotel   | **7.9366, 98.3529**  | **`c:phuket`**                    | **city anchor (province)**   |
 
 The two rows did not even share a place key: the stay's `itemMapsQuery` appends
@@ -3214,7 +3214,7 @@ A DIFFERENT hotel, of the same chain, 350 m up the same beach. Four of the
 place's five distinctive words really are in the query, so the name gate was
 not being unreasonable - and geography cannot help at all here, because the two
 buildings are neighbours. Chains name properties exactly like this: `-SUN-`,
-`-SEASIDE-`, `-SURF-`, `-ART-`, one word apart, and that word is the whole
+`-SEASIDE-`, `-REEF-`, `-PALM-`, one word apart, and that word is the whole
 identity.
 
 **The signal is MUTUAL disagreement.** When the place carries a distinctive word
