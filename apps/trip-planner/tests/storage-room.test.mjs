@@ -100,7 +100,7 @@ test('isQuotaError: every engine\'s quota refusal, and nothing else', () => {
 test('a write that fits gives nothing up', () => {
   const st = budgetStorage(1e6, { ...KEEP, ...CACHES });
   const r = TL.setItemMakingRoom(st, LS_KEY, 'x'.repeat(1000));
-  assert.deepEqual(r, { ok: true, quota: false, error: null, evicted: [] });
+  assert.deepEqual(r, { ok: true, quota: false, error: null, evicted: [], thinned: [] });
   assert.equal(st.map.size, Object.keys(KEEP).length + Object.keys(CACHES).length + 1);
 });
 

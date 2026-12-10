@@ -37,7 +37,7 @@
     "./js/utils/rest-cues.js": "98872a94853f22d7",
     "./js/utils/session-merge.js": "fabc568b0242d564",
     "./js/utils/paginator.js": "81446f236c15b20b",
-    "./js/utils/sync-status.js": "88b00154a9777954",
+    "./js/utils/sync-status.js": "123a67bce7362fc3",
     "./js/utils/active-workout.js": "3dacfac7189e065c",
     "./js/utils/data-migrations.js": "cb40ba6ff898cd04",
     "./js/utils/exercise-search.js": "bddaca3253bb9789",

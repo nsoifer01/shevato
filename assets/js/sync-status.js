@@ -168,6 +168,13 @@
     // by the next status change - and the most common moment for a conflict
     // is a device coming back online, whose "Back online" flash then hid it.
     let standingConflict = null;
+    // Recovery copies the engine could not store (`stored: false`) live only
+    // in this page. Each is held here, by id, until it is downloaded or its
+    // notice is dismissed, so a later conflict cannot take the offer away;
+    // `doneCopyIds` keeps a handled one from coming back with the engine's
+    // next list of recent copies.
+    const heldCopies = new Map();
+    const doneCopyIds = new Set();
 
     function showBanner(state, text, extra) {
         bannerEl.hidden = false;
@@ -184,7 +191,11 @@
         close.addEventListener('click', function () {
             clearTimeout(recoveryTimer);
             recoveryTimer = null;
-            if (state === 'conflict') standingConflict = null;
+            if (state === 'conflict') {
+                standingConflict = null;
+                heldCopies.forEach(function (_, id) { doneCopyIds.add(id); });
+                heldCopies.clear();
+            }
             bannerEl.hidden = true;
             bannerEl.dataset.fading = 'false';
         });
@@ -276,22 +287,42 @@
         const ofKey = (detail && Array.isArray(detail.copies) ? detail.copies : [])
             .filter(function (c) { return c && c.id && (!detail.key || c.key === detail.key); });
         const copies = (!merged || conflicted) && ofKey.length ? [ofKey[ofKey.length - 1]] : [];
-        // The engine marks a copy the browser refused to store (`stored:
-        // false`): it is held only until this page closes, and saying it was
-        // "saved on this device" would be false.
-        const unstored = copies.length === 1 && copies[0].stored === false;
-        const text = merged
-            ? (conflicted
-                ? 'Changes from another session were merged; ' + conflicted
-                  + ' item' + (conflicted === 1 ? '' : 's') + (unstored
-                    ? ' differed. This device\'s storage is full, so your copy could not be kept: download it before closing this page'
-                    : ' differed and a copy of yours was saved on this device')
-                : 'Changes from another session were merged in')
-            : (unstored
-                ? 'This was edited in another session too. The newer version is in use. This device\'s storage is full, so the other version could not be kept: download it before closing this page.'
-                : 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.');
-        standingConflict = { text: text, copies: copies, unstored: unstored };
+        // Every copy the engine could not store, this one's and any earlier
+        // one's still in its list, is held until downloaded or dismissed.
+        (detail && Array.isArray(detail.copies) ? detail.copies : []).forEach(function (x) {
+            if (x && x.id && x.stored === false && !doneCopyIds.has(x.id)) heldCopies.set(x.id, x);
+        });
+        const own = copies.length === 1 ? copies[0] : null;
+        const text = conflictText(merged, conflicted, own) + earlierHeldText(own);
+        standingConflict = { text: text, copies: copies };
         paintConflict();
+    }
+
+    // The engine marks a copy the browser refused to store (`stored: false`,
+    // with `failure`: 'quota' or the error's name): it is held only until this
+    // page closes, and saying it was "saved on this device" would be false.
+    function conflictText(merged, conflicted, own) {
+        const unstored = !!own && own.stored === false;
+        const quota = unstored && (own.failure === 'quota' || !own.failure);
+        if (merged) {
+            if (!conflicted) return 'Changes from another session were merged in';
+            const head = 'Changes from another session were merged; ' + conflicted + ' item' + (conflicted === 1 ? '' : 's');
+            if (!unstored) return head + ' differed and a copy of yours was saved on this device';
+            return head + (quota
+                ? ' differed. This device\'s storage is full, so your copy could not be kept: download it before closing this page'
+                : ' differed. This device would not store your copy (' + own.failure + '): download it before closing this page');
+        }
+        if (!unstored) return 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.';
+        return 'This was edited in another session too. The newer version is in use. ' + (quota
+            ? 'This device\'s storage is full, so the other version could not be kept: download it before closing this page.'
+            : 'This device would not store the other version (' + own.failure + '): download it before closing this page.');
+    }
+    function earlierHeldText(own) {
+        let n = 0;
+        heldCopies.forEach(function (_, id) { if (!own || id !== own.id) n++; });
+        if (!n) return '';
+        return ' ' + (n === 1 ? 'An earlier version' : n + ' earlier versions')
+            + ' from this page could not be kept either: download ' + (n === 1 ? 'it' : 'them') + ' before closing this page.';
     }
 
     function paintConflict() {
@@ -299,13 +330,19 @@
         let action = null;
         // The copies live in this browser; the engine hands them over as a
         // file (downloadConflictCopies). No engine on the page, no button.
-        if (c.copies.length && typeof window.__shevatoDownloadConflictCopies === 'function') {
+        const ids = c.copies.map(function (x) { return x.id; });
+        heldCopies.forEach(function (_, id) { if (ids.indexOf(id) === -1) ids.push(id); });
+        if (ids.length && typeof window.__shevatoDownloadConflictCopies === 'function') {
+            const anyHeld = c.copies.some(function (x) { return x.stored === false; })
+                || ids.some(function (id) { return heldCopies.has(id); });
             action = document.createElement('button');
             action.type = 'button';
             action.className = 'sync-banner__action';
-            action.textContent = c.unstored ? 'Download the copy' : 'Download the saved copy';
+            action.textContent = anyHeld ? (ids.length > 1 ? 'Download the copies' : 'Download the copy') : 'Download the saved copy';
             action.addEventListener('click', function () {
-                window.__shevatoDownloadConflictCopies(c.copies.map(function (x) { return x.id; }));
+                if (window.__shevatoDownloadConflictCopies(ids)) {
+                    ids.forEach(function (id) { if (heldCopies.delete(id)) doneCopyIds.add(id); });
+                }
             });
         }
         showBanner('conflict', c.text, action);

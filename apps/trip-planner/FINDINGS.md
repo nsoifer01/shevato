@@ -79,38 +79,86 @@ all of it the visa dataset.
 
 **Picked places are data, not cache (2026-12-10).** Two stores mix the
 traveller's choices with automatic lookups under the same keys every reader
-uses. `geo:v3` holds the free geocoder's answers AND the hotels and places
-picked from the Stay and Place lists (`rememberPickedHotel`,
-`rememberPickedPlace`); `venuegeo:v2` holds Google's and Photon's venue points
-AND venues picked from the activity title list (`rememberPickedVenue`, stored
-when the item is saved). Before, a pick was just another line: the geocode
-cap's 500 (oldest inserted first) and the venue cap's 300 could drop it, the
-venue store's 29-day expiry did, a Google answer for the same venue
-overwrote it, and both stores were candidates for the trip's quota reclaim.
-Now:
+uses. `geo:v3` holds the free geocoder's answers (Nominatim) AND the hotels
+and places picked from the Stay and Place lists (`rememberPickedHotel`,
+`rememberPickedPlace`, Photon and Open-Meteo points); it holds no Google
+coordinate, its only writers are those three. `venuegeo:v2` holds Google's
+and Photon's venue points AND venues picked from the activity title list
+(`rememberPickedVenue`, stored when the item is saved). Before, a pick was
+just another line: a cap could drop it, the venue expiry did, a Google answer
+overwrote it, both stores were reclaim candidates, and four more ways lost or
+ignored it (below). Now:
 - a pick is written with `picked: true`;
 - only entries KNOWN to be automatic are trimmed: a geocode entry carrying
   `kind` (every Nominatim answer since 2026-08-23, never a pick;
   `trimGeoCache`, used by every write), a venue entry without the marker
   (`rememberVenue`, `normalizeVenueCache`);
 - a picked venue never expires and an automatic answer never replaces it;
-- a pick is persisted with `setItemMakingRoom`, so a full origin gives up a
-  cache rather than the pick, and a failure is logged;
-- neither store is a reclaim candidate at all.
+- **a lookup already in flight cannot overwrite a pick.** `pumpGeo` re-reads
+  the entry when Nominatim answers and keeps a non-automatic one (a refresh
+  only adds `admin` where it was missing). Before, a pick made while the
+  place's own lookup was out was replaced by it seconds later, and a route
+  measured from the prefecture instead of the pick;
+- **a write merges with what another tab stored.** Both stores are written by
+  `writeGeoStore` / `writeVenueStore`, which read the stored object and merge
+  it with this page's per key (`mergeLocationStore`): keys this page changed
+  win unless the stored entry ranks higher (pick 2, unknown 1, automatic 0),
+  and every other key keeps the stored entry unless this page's ranks higher.
+  Before, each write was the whole in-memory object, so a stale tab's next
+  write erased the other tab's picks. Last write still wins between two
+  picks of the same key, which is the later choice;
+- **a pick the browser refuses is said, kept, and retried.** It is written
+  with `setItemMakingRoom`; on failure a toast names the place and the cause
+  (the site's shared storage being full, or the browser's error name), says
+  it is still used on this page, and the pick is held in `unsavedGeoPicks` /
+  `unsavedVenuePicks`. Every later write of the store, and every successful
+  trip save (`retryUnsavedPicks`), tries again; success says so once. Before,
+  a refusal was one console line;
+- **a pick outranks the trip's stored place for position.** `placePoint` asks
+  for a picked venue (`pickedVenuePoint`) and a picked hotel by name
+  (`pickedNamedPoint`) BEFORE `item.place`, each only when plausible for the
+  day (`plausiblePlacePoint`, and the doorstep rung's same-spot check). A
+  record's `place` is filled by a background lookup checked only against the
+  area, so it can be another branch tens of km away; a pick is what the
+  traveller chose. Only the position changes: the record's place id still
+  builds the links and the travel lookups;
+- **expired automatic venue points leave storage and open pages.** Boot
+  rewrites the store without them; `venueRec` refuses one that expired while
+  the page stayed open and sweeps the store. Before, an expired entry stayed
+  in storage until some later write, and `venuePoint` used it at any age;
+- **a full origin thins the two stores before giving anything else up.**
+  `setItemMakingRoom`, after dead stores and whole caches, rewrites each
+  store keeping only non-automatic entries (`keepNotAutomatic`), geo first;
+  picks and unmarked entries are never dropped. Neither store is a whole-key
+  reclaim candidate.
 
 What could not be settled, and how it is handled: picks are OLDER than `kind`
 (the pickers date from 2026-07-26/27), so a geocode entry with neither `kind`
 nor `picked` may be an old pick or an old lookup. It is never trimmed or
-given up; there is a finite number of them and every new entry carries one
-marker or the other. An unmarked VENUE entry cannot be told from Google's
+given up, and since the store holds no Google data, keeping it carries no
+licensing term. An unmarked VENUE entry cannot be told from Google's
 coordinates, which Service Specific Terms 14.3 lets us keep only 30 days, so
 unmarked venue entries keep the 29-day expiry they always had; a venue picked
 before this change therefore still lapses on that schedule, and the row falls
 back to its normal lookup. A pick is Photon's (OpenStreetMap) point, not
-Google's, which is why a marked pick may be kept. Guards:
-`tests/picked-places.test.mjs` (9 of its 11 fail on the code before; the other
-two pin behaviour that was already right), and `e2e/ui.mjs` blocks H and V
-assert a real pick is stored marked.
+Google's, which is why a marked pick may be kept.
+
+Where a pick survives: a reload in the same browser, yes. Another device,
+cloud sync, Export JSON and import, and a share link: no. Picks live only in
+the two device stores, which are not synced (the sync keys are `trip-planner:v1`
+and the three unit settings) and not part of an item (`CANONICAL_ITEM_FIELDS`
+carries `place`, the Google record, not a pick). What does travel everywhere
+is `item.place`. The smallest way to carry a pick would be an optional item
+field holding the pick's coordinate; that sends an OpenStreetMap point to
+Firestore and into exports and shares, which needs a privacy.html change and
+an attribution line, so it is the owner's decision and is not built.
+
+Guards: `tests/picked-places.test.mjs` (20 behavioural tests through the
+booted app: the held-lookup race, two tabs, refusal for quota and for another
+error with retry and reload, precedence shown by the route and the agenda's
+warnings, venue expiry with a moving clock, the thinning order; 13 of the 20
+fail on the code before round 5, two of them only because the helpers are
+new), and `e2e/ui.mjs` blocks H and V assert a real pick is stored marked.
 
 **What the retired World Cup tools left goes at boot too.** `wcf-players`,
 `wcf-squads`, `wcf-rounds`, `sp-wc-cache` (0.84M on the owner's device) and,

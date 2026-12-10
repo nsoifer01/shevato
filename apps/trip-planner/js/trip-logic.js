@@ -4416,6 +4416,12 @@ const TripLogic = (() => {
   // js/data/api.js CACHE_PREFIX ("large, identical for every user and fully
   // derivable", outside its sync namespace); a test holds the two together.
   const SHARED_CACHE_PREFIXES = ['fpl-planner:cache:'];
+  // The two stores that mix picks with automatic lookups give up only their
+  // automatic entries, and only after every whole cache above: the free
+  // geocoder's answers first, then venue points, which may be Google's (a
+  // re-lookup is a billed call). Picks, and geocode entries that may be old
+  // picks, are kept (see geoEntryRank).
+  const MIXED_LOCATION_STORES = [['trip-planner:geo:v3', 'geo'], ['trip-planner:venuegeo:v2', 'venue']];
 
   // The newest `max` entries of a cache object keyed by anything, by their `at`
   // stamp (an entry without one counts as oldest). A new object; the input is
@@ -4465,17 +4471,43 @@ const TripLogic = (() => {
       catch (err) { return err || new Error('setItem failed'); }
     };
     let err = attempt();
-    if (!err) return { ok: true, quota: false, error: null, evicted: [] };
-    if (!isQuotaError(err)) return { ok: false, quota: false, error: err, evicted: [] };
+    if (!err) return { ok: true, quota: false, error: null, evicted: [], thinned: [] };
+    if (!isQuotaError(err)) return { ok: false, quota: false, error: err, evicted: [], thinned: [] };
     const evicted = [];
+    const thinned = [];
     for (const k of reclaimableKeys(storage, key)) {
       try { storage.removeItem(k); } catch { continue; }
       evicted.push(k);
       err = attempt();
-      if (!err) return { ok: true, quota: false, error: null, evicted };
-      if (!isQuotaError(err)) return { ok: false, quota: false, error: err, evicted };
+      if (!err) return { ok: true, quota: false, error: null, evicted, thinned };
+      if (!isQuotaError(err)) return { ok: false, quota: false, error: err, evicted, thinned };
     }
-    return { ok: false, quota: true, error: err, evicted };
+    for (const [k, kind] of MIXED_LOCATION_STORES) {
+      if (k === key) continue;
+      const kept = keepNotAutomatic(storage.getItem(k), kind);
+      if (kept == null) continue;
+      try { storage.setItem(k, kept); } catch { continue; }
+      thinned.push(k);
+      err = attempt();
+      if (!err) return { ok: true, quota: false, error: null, evicted, thinned };
+      if (!isQuotaError(err)) return { ok: false, quota: false, error: err, evicted, thinned };
+    }
+    return { ok: false, quota: true, error: err, evicted, thinned };
+  }
+  // A mixed store's JSON without its automatic entries, or null when there is
+  // nothing to drop or it does not parse (an unreadable store is left alone).
+  function keepNotAutomatic(raw, kind) {
+    if (raw == null) return null;
+    let obj;
+    try { obj = JSON.parse(raw); } catch { return null; }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const rank = kind === 'venue' ? venueEntryRank : geoEntryRank;
+    const out = {};
+    let dropped = 0;
+    for (const k of Object.keys(obj)) {
+      if (rank(obj[k]) > 0) out[k] = obj[k]; else dropped++;
+    }
+    return dropped ? JSON.stringify(out) : null;
   }
 
   // ---------- canonical JSON order (2026-12-09) ----------
@@ -6906,6 +6938,42 @@ const TripLogic = (() => {
     const auto = Object.keys(cache).filter(k => isAutoGeoEntry(cache[k]));
     for (const k of auto.slice(0, Math.max(0, auto.length - max))) delete cache[k];
     return cache;
+  }
+
+  // How much an entry of a location store is worth keeping: 2 a pick, 1 a
+  // geocode entry with neither marker (it may be an old pick), 0 automatic.
+  function geoEntryRank(rec) {
+    if (!rec || typeof rec !== 'object') return -1;
+    if (rec.picked === true) return 2;
+    return isAutoGeoEntry(rec) ? 0 : 1;
+  }
+  function venueEntryRank(rec) {
+    if (!rec || typeof rec !== 'object') return -1;
+    return isPickedVenue(rec) ? 2 : 0;
+  }
+
+  // Every open tab holds a whole location store in memory and writes it back
+  // whole, so a tab that read the store earlier would write over whatever
+  // another tab added since, a pick included. So every write merges with what
+  // is stored NOW: the stored entry wins, except for the keys this write is
+  // about (`changed`), and an entry never gives way to one of lower `rank`
+  // (pick > possible pick > automatic) either way. A new object, stored
+  // entries first in their stored order (the geocode trim reads that order).
+  function mergeLocationStore(stored, mine, changed, rank) {
+    const s = stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+    const m = mine && typeof mine === 'object' ? mine : {};
+    const ch = changed instanceof Set ? changed : new Set(changed || []);
+    const out = {};
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    for (const k of [...Object.keys(s), ...Object.keys(m)]) {
+      if (has(out, k)) continue;
+      const a = has(s, k) ? s[k] : null, b = has(m, k) ? m[k] : null;
+      if (a == null) out[k] = b;
+      else if (b == null) out[k] = a;
+      else if (ch.has(k)) out[k] = rank(b) >= rank(a) ? b : a;
+      else out[k] = rank(a) >= rank(b) ? a : b;
+    }
+    return out;
   }
 
   // tp-places returns the resolved place's coordinates alongside its rating
@@ -13732,7 +13800,7 @@ const TripLogic = (() => {
     scheduleEligibility, candidateScheduleTier, SCHEDULE_REASONS, SCHEDULE_TIER_ORDER,
     PLACES_BATCH_MAX, PLACES_CONCURRENCY, PLACES_DEFER_MS, PLACES_MAX_ATTEMPTS,
     VENUE_TTL_MS, VENUE_CACHE_MAX, venueFresh, normalizeVenueCache, rememberVenue, isPickedVenue,
-    GEO_AUTO_MAX, isAutoGeoEntry, trimGeoCache,
+    GEO_AUTO_MAX, isAutoGeoEntry, trimGeoCache, geoEntryRank, venueEntryRank, mergeLocationStore, MIXED_LOCATION_STORES,
     placesLocationUpdates, pickVenueFeature, validCoord, resultKey,
     placeUnresolved, unlocatedSummary, legsBoundToStay,
     SAME_SPOT_KM, sameSpot, unmeasurableLeg, warnablePair, distancePoint, dayAnchor, dayDistanceChain, contradictoryPair,

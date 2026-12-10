@@ -87,17 +87,45 @@ synced key beyond it. With it, enforced caches (1.2M) plus conflict copies
 of conflicts on one big value (the 12-06 hour) keeps roughly six full trips
 instead of up to twenty versions.
 
-The policy runs only when a new copy is written, so the copies already on a
-device stay as they are until then (the owner's 20, 0.62M, fit it anyway).
+The policy runs only when a new copy is written, never at start, so the
+copies already on a device stay as they are until then (the owner's 20, 0.62M,
+fit it anyway).
+
+**The copies on the device are the truth, not the index.** The index
+(`shevato:sync-conflicts`) is a list kept beside the copies, and it can be
+wrong: an interrupted write or a hand-cleared key leaves it naming a copy that
+is gone, and a failed index write or another tab leaves a stored copy out of
+it. Every copy carries its own key, reason and time, so the engine rebuilds
+the list from storage instead (`conflictCopiesOnDevice`: the
+`shevato:sync-conflict:` keys themselves, plus the index's ids and this page's
+own copies for a storage that cannot list its keys), reads each copy back,
+and decides retention, protection and listing (`listConflictCopies`) from the
+copies that parse and name their key. So the newest copy of a value is
+protected only if it is really there; a copy whose index write failed is
+still listed, downloadable and counted; a copy that cannot be read is never
+counted, protected or removed; a removal that fails leaves the copy listed;
+and the index is rewritten from the result after every write, best effort.
+Copies are ordered by their own `at`, then by id, and ids carry a per-page
+counter, so copies written in the same millisecond keep their order.
+
 When the browser refuses the new copy, the engine first removes unprotected
 copies oldest-first, retrying after each; if that is not enough, the copy is
-kept in memory for the page, still readable and downloadable, the conflict's
-record says `stored: false`, and both notices (`assets/js/sync-status.js`,
-the Gym Tracker's own) say storage is full and the version could not be kept,
-and offer "Download the copy" instead of claiming it was saved. Guards: the
-RETENTION cases in `sync-system/tests/storage-sync-conflicts.test.mjs` (four
-fail on the engine before) and the unstored-copy case in
-`apps/gym-tracker/tests/sync-status.test.mjs`.
+kept in memory for the page, still readable and downloadable, and the
+conflict's record says `stored: false` with `failure` (`quota`, or the error's
+name). Both notices (`assets/js/sync-status.js`, the Gym Tracker's own) then
+say so without claiming it was saved: storage is full for a quota refusal,
+"this device would not store it (<name>)" otherwise, and "Download the copy".
+Such a copy stays on offer across later conflicts until it is downloaded or
+the notice is dismissed: each notice holds every unstored copy it has seen,
+adds "an earlier version from this page could not be kept either" to the next
+conflict's text, and its button hands the engine all of them. A download the
+engine could not make keeps the offer. A copy not downloaded is gone when the
+page closes (owner-accepted). Guards: the RETENTION and DEVICE TRUTH cases in
+`sync-system/tests/storage-sync-conflicts.test.mjs` (four DEVICE TRUTH cases
+fail on the engine before), and the unstored-copy cases in
+`assets/js/tests/sync-status.test.js` and
+`apps/gym-tracker/tests/sync-status.test.mjs` (five fail on the notices
+before).
 
 **The owner's remaining keys.** The non-cache World Cup keys (`wcf-squad`,
 `sp-wc-auto`, `sp-wc-sound`, `sp-wc-locks`, `sp-wc-results`),

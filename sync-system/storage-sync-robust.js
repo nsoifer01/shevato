@@ -204,6 +204,13 @@ function measureEntry(key, entry) {
 }
 
 // Global state management (singleton pattern)
+/** The newest copy of each key among `copies` (oldest first). */
+function newestCopyIds(copies) {
+  const newest = new Map();
+  for (const c of copies) newest.set(c.key, c.id);
+  return new Set(newest.values());
+}
+
 class StorageSyncManager {
   constructor() {
     this.syncStates = new Map(); // namespace -> sync state
@@ -1708,69 +1715,123 @@ class StorageSyncManager {
       at: new Date().toISOString(),
       value,
     };
-    const id = `${CONFLICT_KEY_PREFIX}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    // time, then a per-page counter, then noise: copies written in the same
+    // millisecond still sort in the order they were written (the copies are
+    // ordered by `at`, then by id; see conflictCopiesOnDevice)
+    this.conflictSeq = (this.conflictSeq || 0) + 1;
+    const id = `${CONFLICT_KEY_PREFIX}${Date.now().toString(36)}-${this.conflictSeq.toString(36).padStart(4, '0')}${Math.random().toString(36).slice(2, 6)}`;
     let stored = false;
+    let failure = null;
     try {
       const setItem = this.originalMethods?.setItem || localStorage.setItem.bind(localStorage);
-      const getItem = this.originalMethods?.getItem || localStorage.getItem.bind(localStorage);
       const removeItem = this.originalMethods?.removeItem || localStorage.removeItem.bind(localStorage);
-      let index = [];
-      try { index = JSON.parse(getItem(CONFLICT_INDEX_KEY) || '[]') || []; } catch (_) { index = []; }
-      if (!Array.isArray(index)) index = [];
       const json = JSON.stringify(entry);
       const write = () => {
         try { setItem(id, json); return null; } catch (err) { return err || new Error('setItem failed'); }
       };
+      // A removal that fails leaves the copy where it was: it is still on
+      // the device, so the next scan still finds, counts and offers it.
+      const remove = (copyId) => { try { removeItem(copyId); return true; } catch (_) { return false; } };
       let err = write();
       if (err && isQuotaRefusal(err)) {
         // Room from the copies the policy would drop first: older copies of a
-        // value that has a newer one. The newest copy of each value stays,
-        // this one's own key included, until this copy is actually stored.
-        const newestOfKey = new Map();
-        for (const e of index) newestOfKey.set(e.key, e.id);
-        const kept = new Set(newestOfKey.values());
-        const removed = new Set();
-        for (const e of index) {
+        // value that has a newer one ON THIS DEVICE. Decided from the copies
+        // actually stored and readable, never from the index, so a newer copy
+        // the index names but storage lost cannot cost the older one its
+        // protection. This copy's own key is protected too, until it is stored.
+        const onDevice = this.conflictCopiesOnDevice().filter((c) => c.valid);
+        const kept = newestCopyIds(onDevice);
+        for (const c of onDevice) {
           if (!err || !isQuotaRefusal(err)) break;
-          if (kept.has(e.id)) continue;
-          try { removeItem(e.id); } catch (_) { continue; }
-          removed.add(e.id);
-          err = write();
+          if (kept.has(c.id)) continue;
+          if (remove(c.id)) err = write();
         }
-        if (removed.size) index = index.filter((e) => !removed.has(e.id));
       }
       if (!err) {
         stored = true;
-        index.push({ id, key, reason, at: entry.at });
-        const sized = index.map((e) => {
-          const raw = getItem(e.id);
-          return { id: e.id, key: e.key, size: raw == null ? 0 : e.id.length + raw.length };
-        });
-        const plan = planConflictRetention(sized, { maxCount: CONFLICT_COPY_MAX_COUNT, maxChars: CONFLICT_COPY_MAX_CHARS });
-        const dropped = new Set(plan.drop);
-        for (const dropId of plan.drop) {
-          try { removeItem(dropId); } catch (_) { /* already gone */ }
-        }
-        index = index.filter((e) => !dropped.has(e.id));
+        this.conflictRecords.push({ id, key, reason, at: entry.at, stored });
+        const valid = this.conflictCopiesOnDevice().filter((c) => c.valid);
+        const plan = planConflictRetention(valid, { maxCount: CONFLICT_COPY_MAX_COUNT, maxChars: CONFLICT_COPY_MAX_CHARS });
+        for (const dropId of plan.drop) remove(dropId);
         if (plan.overBudget) {
-          console.warn('Sync: the newest recovery copy of each value is kept although together they exceed the budget', { copies: index.length, budgetChars: CONFLICT_COPY_MAX_CHARS });
+          console.warn('Sync: the newest recovery copy of each value is kept although together they exceed the budget', { budgetChars: CONFLICT_COPY_MAX_CHARS });
         }
+      } else {
+        failure = isQuotaRefusal(err) ? 'quota' : String((err && err.name) || 'Error');
       }
-      // The index lists what is stored; an unindexed copy would still be
-      // readable by id, but the next policy pass could not see it.
-      try { setItem(CONFLICT_INDEX_KEY, JSON.stringify(index)); } catch (indexErr) {
-        console.error('Sync: the recovery-copy index could not be updated', indexErr && indexErr.name);
-      }
+      this.writeConflictIndex();
     } catch (_) {
       // A conflict copy we cannot store must not stop the resolution: the
       // merge or the winner still applies, and the page is still told.
+      if (!stored && !failure) failure = 'Error';
     }
     if (!stored) {
       this.unstoredConflictCopies.set(id, entry);
-      console.error('Sync: this device could not store a recovery copy; it can be downloaded until this page closes', { key, reason });
+      console.error('Sync: this device could not store a recovery copy; it can be downloaded until this page closes', { key, reason, failure });
     }
-    this.conflictRecords.push({ id, key, reason, at: entry.at, stored });
+    if (!stored) this.conflictRecords.push({ id, key, reason, at: entry.at, stored, failure });
   }
+
+  /**
+   * Every recovery copy stored on this device, oldest first: found by the
+   * keys themselves (and, for a storage that cannot list its keys, by the
+   * index and by the copies this page wrote), each read back. `valid` is a copy that parses and names its key;
+   * an unreadable one is reported but never counted, protected or removed.
+   * The index is only a view of this list (writeConflictIndex): a copy whose
+   * index write failed, or that another tab stored, is still found, and an
+   * index entry whose copy is gone finds nothing.
+   */
+  conflictCopiesOnDevice() {
+    const getItem = this.originalMethods?.getItem || localStorage.getItem.bind(localStorage);
+    const ids = new Set();
+    try {
+      const n = Number(localStorage.length);
+      if (typeof localStorage.key === 'function' && Number.isFinite(n)) {
+        for (let i = 0; i < n; i++) {
+          const k = localStorage.key(i);
+          if (typeof k === 'string' && k.startsWith(CONFLICT_KEY_PREFIX)) ids.add(k);
+        }
+      }
+    } catch (_) { /* fall back to the index alone */ }
+    try {
+      const index = JSON.parse(getItem(CONFLICT_INDEX_KEY) || '[]');
+      if (Array.isArray(index)) {
+        for (const e of index) if (e && typeof e.id === 'string' && e.id.startsWith(CONFLICT_KEY_PREFIX)) ids.add(e.id);
+      }
+    } catch (_) { /* an unreadable index lists nothing */ }
+    for (const r of this.conflictRecords) if (r && r.stored && typeof r.id === 'string') ids.add(r.id);
+    const out = [];
+    for (const id of ids) {
+      let raw = null;
+      try { raw = getItem(id); } catch (_) { raw = null; }
+      if (raw == null) continue;
+      let copy = null;
+      try { copy = JSON.parse(raw); } catch (_) { copy = null; }
+      const valid = !!(copy && typeof copy === 'object' && typeof copy.key === 'string' && copy.key
+        && Object.prototype.hasOwnProperty.call(copy, 'value'));
+      out.push({
+        id,
+        key: valid ? copy.key : null,
+        reason: valid ? copy.reason : undefined,
+        at: valid && typeof copy.at === 'string' ? copy.at : '',
+        size: id.length + raw.length,
+        valid
+      });
+    }
+    out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
+    return out;
+  }
+
+  /** Rewrite the index from what is stored; best effort, it is only a view. */
+  writeConflictIndex() {
+    const setItem = this.originalMethods?.setItem || localStorage.setItem.bind(localStorage);
+    const index = this.conflictCopiesOnDevice().filter((c) => c.valid)
+      .map((c) => ({ id: c.id, key: c.key, reason: c.reason, at: c.at }));
+    try { setItem(CONFLICT_INDEX_KEY, JSON.stringify(index)); } catch (indexErr) {
+      console.error('Sync: the recovery-copy index could not be updated; the copies are still found by their keys', indexErr && indexErr.name);
+    }
+  }
+
 
   /**
    * First start from a pre-#697 record (restoreRevisions): show the newest
@@ -1793,12 +1854,11 @@ class StorageSyncManager {
     } catch (_) { /* never let a notification break a sync */ }
   }
 
-  /** The recovery-copy index this device is holding, oldest first. */
+  /** The recovery copies stored on this device, oldest first (read, not taken from the index). */
   listConflictCopies() {
     try {
-      const getItem = this.originalMethods?.getItem || localStorage.getItem.bind(localStorage);
-      const index = JSON.parse(getItem(CONFLICT_INDEX_KEY) || '[]');
-      return Array.isArray(index) ? index : [];
+      return this.conflictCopiesOnDevice().filter((c) => c.valid)
+        .map((c) => ({ id: c.id, key: c.key, reason: c.reason, at: c.at }));
     } catch (_) { return []; }
   }
 

@@ -434,3 +434,37 @@ widgetTest('a copy the browser refused to store is not called saved, and is stil
     assert.equal(w.bannerText(),
         'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device. Download the saved copy');
 });
+
+widgetTest('a copy refused for another reason is named, not blamed on a full storage', {}, (w) => {
+    window.__shevatoDownloadConflictCopies = () => true;
+    w.fire('syncConflict', { key: 'gymTrackerSettings', resolution: 'remote-wins',
+        copies: [{ id: 'u1', key: 'gymTrackerSettings', reason: 'local-superseded', at: '2026-12-10T00:00:00Z', stored: false, failure: 'SecurityError' }] });
+    assert.match(w.bannerText(), /This device would not store the other version \(SecurityError\): download it before closing this page\./);
+});
+
+widgetTest('a later conflict keeps an earlier unstored copy on offer until it is downloaded or dismissed', {}, (w) => {
+    const asked = [];
+    window.__shevatoDownloadConflictCopies = (ids) => { asked.push(ids); return true; };
+    const unstored = { id: 'u1', key: 'gymTrackerSettings', reason: 'local-superseded', at: '2026-12-10T00:00:00Z', stored: false, failure: 'quota' };
+    const stored = { id: 's2', key: 'gymTrackerPrograms', reason: 'local-superseded', at: '2026-12-10T00:01:00Z' };
+    w.fire('syncConflict', { key: 'gymTrackerSettings', resolution: 'remote-wins', copies: [unstored] });
+    w.fire('syncConflict', { key: 'gymTrackerPrograms', resolution: 'remote-wins', copies: [stored] });
+    assert.equal(w.bannerText(),
+        'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device. An earlier version from this page could not be kept either: download it before closing this page. Download the copies');
+    w.tick(); w.tick();
+    assert.match(w.bannerText(), /An earlier version from this page could not be kept either/, 'status polls do not take it away');
+    w.banner.children.find((c) => c.className === 'sync-banner__action').listeners.click();
+    assert.deepEqual(asked, [['s2', 'u1']]);
+    w.fire('syncConflict', { key: 'gymTrackerPrograms', resolution: 'remote-wins', copies: [unstored, { ...stored, id: 's3' }] });
+    assert.doesNotMatch(w.bannerText(), /earlier version/, 'downloaded, it is not offered again');
+});
+
+widgetTest('dismissing the notice lets an earlier unstored copy go', {}, (w) => {
+    window.__shevatoDownloadConflictCopies = () => true;
+    const unstored = { id: 'u1', key: 'gymTrackerSettings', reason: 'local-superseded', at: '2026-12-10T00:00:00Z', stored: false, failure: 'quota' };
+    w.fire('syncConflict', { key: 'gymTrackerSettings', resolution: 'remote-wins', copies: [unstored] });
+    w.dismiss();
+    w.fire('syncConflict', { key: 'gymTrackerPrograms', resolution: 'remote-wins', copies: [unstored, { id: 's2', key: 'gymTrackerPrograms', reason: 'x', at: 'y' }] });
+    assert.doesNotMatch(w.bannerText(), /earlier version/);
+});
+

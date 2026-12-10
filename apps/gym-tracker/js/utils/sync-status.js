@@ -78,7 +78,12 @@ let writeFailure = null;
 let initFailed = false;
 let conflictNotice = null;
 let conflictCopies = [];
-// the copy is held in memory only (the engine could not store it)
+// Copies the engine could not store (`stored: false`) live only in this page:
+// held by id until downloaded or the notice is dismissed, so a later conflict
+// cannot take the offer away. Same rule as the shared widget.
+const heldCopies = new Map();
+const doneCopyIds = new Set();
+// the copy THIS conflict wrote is one of them
 let conflictUnstored = false;
 
 /**
@@ -176,35 +181,56 @@ function conflictCopyIds(detail) {
     return copy ? [copy.id] : [];
 }
 
-/** "Download the saved copy": the engine hands the copy over as a file. */
+/** "Download the saved copy": the engine hands the copies over as a file. */
 function conflictAction() {
-    if (!conflictCopies.length || typeof window.__shevatoDownloadConflictCopies !== 'function') return null;
+    const ids = conflictCopies.slice();
+    for (const id of heldCopies.keys()) if (!ids.includes(id)) ids.push(id);
+    if (!ids.length || typeof window.__shevatoDownloadConflictCopies !== 'function') return null;
+    const anyHeld = conflictUnstored || ids.some((id) => heldCopies.has(id));
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'sync-banner__action';
-    button.textContent = conflictUnstored ? 'Download the copy' : 'Download the saved copy';
-    const ids = conflictCopies.slice();
-    button.addEventListener('click', () => window.__shevatoDownloadConflictCopies(ids));
+    button.textContent = anyHeld ? (ids.length > 1 ? 'Download the copies' : 'Download the copy') : 'Download the saved copy';
+    button.addEventListener('click', () => {
+        if (window.__shevatoDownloadConflictCopies(ids)) {
+            for (const id of ids) if (heldCopies.delete(id)) doneCopyIds.add(id);
+        }
+    });
     return button;
 }
 
 function conflictMessage(detail) {
     const merged = detail && detail.resolution === 'merged';
     const conflicted = merged && Array.isArray(detail.conflictedRecordIds) ? detail.conflictedRecordIds.length : 0;
-    // A copy the browser refused to store (`stored: false`) is held only until
-    // this page closes; "saved on this device" would be false.
+    // A copy the browser refused to store (`stored: false`, with `failure`:
+    // 'quota' or the error's name) is held only until this page closes;
+    // "saved on this device" would be false.
     const copy = conflictCopy(detail);
     const unstored = !!copy && copy.stored === false;
+    const quota = unstored && (copy.failure === 'quota' || !copy.failure);
+    let text;
     if (!merged) {
-        return unstored
-            ? 'This was edited in another session too. The newer version is in use. This device\'s storage is full, so the other version could not be kept: download it before closing this page.'
-            : 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.';
+        text = !unstored
+            ? 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.'
+            : 'This was edited in another session too. The newer version is in use. ' + (quota
+                ? 'This device\'s storage is full, so the other version could not be kept: download it before closing this page.'
+                : `This device would not store the other version (${copy.failure}): download it before closing this page.`);
+    } else if (!conflicted) {
+        text = 'Changes from another session were merged in';
+    } else {
+        const head = `Changes from another session were merged; ${conflicted} item${conflicted === 1 ? '' : 's'}`;
+        text = head + (!unstored
+            ? ' differed and a copy of yours was saved on this device'
+            : quota
+                ? ' differed. This device\'s storage is full, so your copy could not be kept: download it before closing this page'
+                : ` differed. This device would not store your copy (${copy.failure}): download it before closing this page`);
     }
-    return conflicted
-        ? `Changes from another session were merged; ${conflicted} item${conflicted === 1 ? '' : 's'}${unstored
-            ? ' differed. This device\'s storage is full, so your copy could not be kept: download it before closing this page'
-            : ' differed and a copy of yours was saved on this device'}`
-        : 'Changes from another session were merged in';
+    let earlier = 0;
+    for (const id of heldCopies.keys()) if (!copy || id !== copy.id) earlier++;
+    if (earlier) {
+        text += ` ${earlier === 1 ? 'An earlier version' : `${earlier} earlier versions`} from this page could not be kept either: download ${earlier === 1 ? 'it' : 'them'} before closing this page.`;
+    }
+    return text;
 }
 
 /**
@@ -241,7 +267,11 @@ function showBanner(state, text, extra) {
         // Dismissing a conflict is acknowledging it. Dismissing a failure
         // hides the sentence only: the pill and the dot keep the state until
         // the failure is actually resolved.
-        if (bannerEl.dataset.state === 'conflict') conflictNotice = null;
+        if (bannerEl.dataset.state === 'conflict') {
+            conflictNotice = null;
+            for (const id of heldCopies.keys()) doneCopyIds.add(id);
+            heldCopies.clear();
+        }
         bannerEl.hidden = true;
         bannerEl.dataset.fading = 'false';
     });
@@ -433,6 +463,9 @@ export function mountSyncStatusPill() {
     // The banner says so and stays up until it is dismissed.
     window.addEventListener('syncConflict', safely((detail) => {
         if (!isGymEvent(detail)) return;
+        for (const x of Array.isArray(detail.copies) ? detail.copies : []) {
+            if (x && x.id && x.stored === false && !doneCopyIds.has(x.id)) heldCopies.set(x.id, x);
+        }
         conflictNotice = conflictMessage(detail);
         conflictCopies = conflictCopyIds(detail);
         conflictUnstored = !!conflictCopy(detail) && conflictCopy(detail).stored === false;

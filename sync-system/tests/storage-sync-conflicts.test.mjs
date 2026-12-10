@@ -88,7 +88,9 @@ const backingStore = new Map();
 globalThis.localStorage = {
   getItem: (k) => (backingStore.has(k) ? backingStore.get(k) : null),
   setItem: (k, v) => { backingStore.set(k, String(v)); },
-  removeItem: (k) => { backingStore.delete(k); }
+  removeItem: (k) => { backingStore.delete(k); },
+  key: (i) => [...backingStore.keys()][i] ?? null,
+  get length() { return backingStore.size; }
 };
 
 const windowTarget = new EventTarget();
@@ -1135,9 +1137,11 @@ function seedCopies(list) {
   const index = [];
   list.forEach(([id, key, size], i) => {
     const full = `shevato:sync-conflict:${id}`;
-    const head = JSON.stringify({ key, reason: 'record-conflict', recordIds: [], at: `2026-12-0${1 + (i % 9)}T00:00:00.000Z`, value: '' });
+    // oldest first: the copies' own `at` is what orders them
+    const at = new Date(Date.UTC(2026, 11, 1) + i * 60000).toISOString();
+    const head = JSON.stringify({ key, reason: 'record-conflict', recordIds: [], at, value: '' });
     backingStore.set(full, head.replace('"value":""', `"value":"${'s'.repeat(Math.max(0, size - full.length - head.length))}"`));
-    index.push({ id: full, key, reason: 'record-conflict', at: '2026-12-01T00:00:00.000Z' });
+    index.push({ id: full, key, reason: 'record-conflict', at });
   });
   backingStore.set('shevato:sync-conflicts', JSON.stringify(index));
   return index.map((x) => x.id);
@@ -1266,3 +1270,95 @@ test('RETENTION: existing copies are never pruned by a start; the policy runs on
   for (const [id, v] of before) assert.equal(backingStore.get(id), v, `${id} untouched (1.2M and 20 copies: over the budget, and still kept)`);
   assert.deepEqual(storedIds(), seeded);
 });
+
+/* -------------------------------------------------------------------------
+ * The copies on the device are the truth, not the index (2026-12-10). The
+ * index is a list kept beside the copies; it can name a copy that is gone (an
+ * interrupted write, another tab, a hand-cleared key) or miss one that is
+ * there (its own write failed, another tab stored it). Retention, protection
+ * and listing are decided from the copies themselves.
+ * ---------------------------------------------------------------------- */
+
+const copyBody = (key, at, n) => JSON.stringify({ key, reason: 'record-conflict', recordIds: [], at, value: 's'.repeat(n) });
+
+test('DEVICE TRUTH: an index naming a newer copy that storage lost does not cost the older, real copy its protection', async (t) => {
+  clearCopies();
+  // ext:a has one REAL copy; the index also names a newer one that is not there
+  backingStore.set('shevato:sync-conflict:a-old', copyBody('ext:a', '2026-12-01T00:00:00.000Z', 50000));
+  backingStore.set('shevato:sync-conflicts', JSON.stringify([
+    { id: 'shevato:sync-conflict:a-old', key: 'ext:a', reason: 'record-conflict', at: '2026-12-01T00:00:00.000Z' },
+    { id: 'shevato:sync-conflict:a-gone', key: 'ext:a', reason: 'record-conflict', at: '2026-12-02T00:00:00.000Z' }
+  ]));
+  const h = await startClient(t, ['name']);
+  const [k] = h.keys;
+  localStorage.setItem(k, 'original');
+  t.mock.timers.tick(500);
+  await settle();
+  await h.commitAndEcho();
+  localStorage.setItem(k, 'm'.repeat(30000));
+  await settle();
+  const used = withQuota(t, Infinity);
+  delete backingStore.set;
+  withQuota(t, used() + 1000);   // the new ~30K copy cannot fit
+  h.peerWrite('name', 't'.repeat(30000), 5);
+  h.deliver();
+  await settle();
+  assert.equal(backingStore.has('shevato:sync-conflict:a-old'), true, 'the only real copy of ext:a stays');
+  assert.equal(h.conflicts.at(-1).copies.at(-1).stored, false, 'the new copy is held in memory instead');
+});
+
+test('DEVICE TRUTH: a copy stored while the index write failed is still listed, readable, and counted', async (t) => {
+  clearCopies();
+  const set = Map.prototype.set;
+  backingStore.set = function (k, v) {
+    if (k === 'shevato:sync-conflicts') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    return set.call(this, k, v);
+  };
+  t.after(() => { delete backingStore.set; });
+  const h = await conflictOf(t, 50);
+  const id = h.conflicts.at(-1).copies.at(-1).id;
+  assert.equal(h.conflicts.at(-1).copies.at(-1).stored, true, 'the copy itself is stored');
+  assert.equal(backingStore.has('shevato:sync-conflicts'), false, 'the index could not be written');
+  assert.deepEqual(mod.listConflictCopies().map((c) => c.id), [id], 'found by its key');
+  assert.equal(mod.readConflictCopy(id).value.length, 50);
+  assert.ok(consoleLines.some((l) => l.level === 'error' && /recovery-copy index could not be updated/.test(String(l.args[0]))));
+});
+
+test('DEVICE TRUTH: a copy another tab stored outside this index is counted, protected when it is its value\'s only one, and listed', async (t) => {
+  clearCopies();
+  const seeded = seedCopies(Array.from({ length: 20 }, (_, i) => [`ix${String(i).padStart(2, '0')}`, 'ext:a', 1000]));
+  // another tab's copy of a different value, not in this index
+  backingStore.set('shevato:sync-conflict:zz-orphan', copyBody('ext:z', '2026-11-01T00:00:00.000Z', 100));
+  const h = await conflictOf(t, 50);
+  // 22 copies: two over the count, and the oldest is the orphan, the only copy of ext:z
+  assert.equal(backingStore.has('shevato:sync-conflict:zz-orphan'), true, 'the only copy of ext:z is kept');
+  assert.equal(backingStore.has(seeded[0]), false);
+  assert.equal(backingStore.has(seeded[1]), false);
+  const listed = mod.listConflictCopies().map((c) => c.id);
+  assert.equal(listed.length, 20);
+  assert.ok(listed.includes('shevato:sync-conflict:zz-orphan'), 'and it is now in the index');
+  assert.ok(listed.includes(ownCopies(h)[0].id));
+});
+
+test('DEVICE TRUTH: a removal that fails leaves the copy on the device AND in the list', async (t) => {
+  clearCopies();
+  const seeded = seedCopies(Array.from({ length: 20 }, (_, i) => [`rm${String(i).padStart(2, '0')}`, 'ext:a', 1000]));
+  const del = Map.prototype.delete;
+  backingStore.delete = function (k) { if (k === seeded[0]) throw new Error('blocked'); return del.call(this, k); };
+  t.after(() => { delete backingStore.delete; });
+  await conflictOf(t, 50);
+  assert.equal(backingStore.has(seeded[0]), true);
+  assert.ok(mod.listConflictCopies().some((c) => c.id === seeded[0]), 'still listed, so still offered and still counted next time');
+});
+
+test('DEVICE TRUTH: an unreadable index or copy is survived: the copy is left alone and uncounted, the index is rebuilt', async (t) => {
+  clearCopies();
+  backingStore.set('shevato:sync-conflicts', '{"not":"a list"}');
+  backingStore.set('shevato:sync-conflict:bad', 'not json');
+  const h = await conflictOf(t, 50);
+  assert.equal(backingStore.get('shevato:sync-conflict:bad'), 'not json', 'never removed');
+  const index = JSON.parse(backingStore.get('shevato:sync-conflicts'));
+  assert.ok(Array.isArray(index));
+  assert.deepEqual(index.map((c) => c.id), [ownCopies(h)[0].id]);
+});
+
