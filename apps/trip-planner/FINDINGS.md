@@ -4,6 +4,131 @@ Living document. State the best current understanding; rewrite rather than
 append. Read together with `README.md` (what the app is) - this file is the
 why, the traps, and the invariants.
 
+## Places are located from OpenStreetMap, not by "Check rating" (2026-12-09)
+
+**Report.** Days read "<first place> and 5 more not located ·
+Distances need located stops" and changed only after "Check rating" was
+pressed on each row, while each row's Google Maps link and Directions worked.
+
+**Root cause (confirmed in the code, not assumed).** A row's distance needs
+coordinates; its Maps link and Directions do not, because they hand Google
+the TEXT (`mapsQuery`, else title and city) and Google searches it. The only
+per-venue coordinates the app kept came from the billed rating lookup:
+`persistResolvedPlaces` writes the resolved Google place (with its point)
+onto the item as `place`, so pressing Check rating is exactly what made a row
+"located". Two other sources existed and neither worked: the Photon top-up
+(`wantVenue`) refused every connection that day (photon.komoot.io,
+ECONNREFUSED from two networks; its README offers the public instance for
+"very occasional searches" with no availability guarantee), and the venue
+cache is per device and expires with Google's 29-day limit. Titles were not
+the problem: real items carry an explicit Maps query, often a full street
+address. PR #723 EXPOSED it rather than caused it: it started naming
+city-centre stand-ins as "not located" (before, they were drawn at the
+centre and skipped without a word), so every unrated row became visible.
+
+**Decision: Nominatim by name and city, stored on the item.** The app already
+used Nominatim for cities. Asked for the place NAME with the city
+("Kinkaku-ji, Kyoto") it finds landmarks, museums, stations and many
+restaurants; asked for a Japanese street address it finds nothing. So
+`osmQueriesFor` sends the head of the Maps query (before its first comma)
+with the city, then alone, then the title's first named place (quoted
+sub-venues, floors and notes stripped; "A + B/C" anchored at A), at most three
+searches. Its answers are ODbL data that may be kept with attribution, so the
+point is stored on the item as `geo` (`src: 'osm'`, lat/lon to 6 places, the
+place key it was found for, when) and syncs with the trip; a place is looked
+up once, ever, not once a month per device. `geo` is a separate field from
+`place` on purpose: Google's record keeps its own 29-day rule, and nothing in
+the OpenStreetMap pass writes or overwrites it. The key is `query@city`, so
+editing the Maps query or the city retires the point by itself.
+
+**What counts as the place (`pickOsmPoint`).** A name search is global: a
+restaurant's name also answered with a namesake 95 km away, which a
+metropolis-sized radius alone lets through, and an answer for a landmark is
+sometimes addressed to the neighbouring town. The rule: the names match word
+for word in either direction (order and hyphens aside; a searched word that is
+the answer's address rather than its name is set aside); the address names
+the item's city and the point is within `PLACE_AREA_MAX_KM` of a position the
+app trusts, or the address does not name it and the point is within 40 km of
+that position; never a city, district, boundary or an answer named only after
+the city. With no city nothing can be checked, so nothing is asked.
+
+**Rejected.** Google Place Details with a location-only field mask: an
+Essentials SKU, free only up to a monthly cap and billed past it, and the
+owner forbids any new paid usage or silently spending a paid quota. Text
+Search IDs Only is free but returns no coordinates. Photon as the main source:
+down, and not offered for this volume. Scraping anything: never.
+
+**Nominatim's usage policy, classified (zero-cost rule; policy at
+operations.osmfoundation.org/policies/nominatim/, read 2026-12-09, paraphrased
+here, not quoted).**
+- Explicit: at most one request per second; a valid HTTP Referer or
+  User-Agent identifying the application; attribution displayed; results are
+  ODbL; no autocomplete against the public instance; systematic or bulk
+  geocoding is restricted, with small one-off tasks tolerated when they run
+  single-threaded at the rate limit and cache their results.
+  How we comply: one shared queue, one request in flight, 1.1 s apart
+  (`pumpGeo`); the browser sends the page as Referer; the OpenStreetMap credit
+  is in the page footer; results are stored, misses remembered for 14 days on
+  the device, so a trip is one small job and then silent; no typeahead here
+  (place-field suggestions use Open-Meteo's geocoder; Photon serves venue
+  typeahead).
+- Our conservative interpretation: a session stops after 400 requests (a
+  bound on a bug, not on a trip) and a failed request pauses the whole pass
+  for a minute rather than trying each place in turn.
+
+**The strip says which case a missing stop is.** `Locating N places...` while
+the pass runs (and "Distances need located stops" is held back meanwhile),
+`X not found on the map` (asked, no matching place), `X not located (map
+search unavailable)` (the service did not answer), `X: saved location
+expired` (a Google point past 29 days), plain `X not located` (no city to
+search in). Optional, alternative, untimed, flight, transfer, hotel and route
+rules are untouched: the pass reads the same `isRouteStop` / `isTravelLeg` /
+`isPlaceType` predicates the route uses.
+
+**What it does not solve.** A venue OpenStreetMap does not have, or has only
+under a local-language name, stays "not found on the map"; small restaurants
+are the usual case. A hotel whose Google point expired is re-anchored by the
+existing stay lookup (billed, one per stay, as before). For those,
+`Locate this day's places` and Check rating remain.
+
+**Test traps.** The browser suites refuse Nominatim by default, so a cold
+cache now reads "map search unavailable", not "not located"; and a strip read
+while the pass runs sees "Locating", so e2e reads wait for it to finish
+(`routesSettled` in `e2e/helpers.mjs`). The node harness (`app-harness.mjs`)
+takes `online: true` plus a stub `fetch` to drive the pass.
+
+## Sunrise and sunset are calculated, not fetched (2026-12-09)
+
+`sunTimes` (trip-logic) implements NOAA's General Solar Position equations
+(after Meeus): no request, offline, any date, a flat horizon with standard
+refraction (zenith 90.833 degrees). Against the U.S. Naval Observatory's
+published times for eleven cases (Kyoto 2027-01-14: 07:05 / 17:07 JST; Tokyo,
+Bangkok, Quito, London in BST, Sydney in AEDT, New York either side of a DST
+change, Reykjavik's 00:04 sunset, Tromsø's polar night and midnight sun) the
+largest difference was one minute; the tests allow two.
+
+- **The day is the solar day around the date's LOCAL noon**, so a sunset after
+  midnight belongs to that evening and is marked `+1` instead of being
+  swapped for the previous evening's.
+- **Time zone.** The times must be the destination's clock, never the
+  browser's. The zone is Open-Meteo's `timezone` field, which the climate and
+  forecast requests already return (`timezone=auto`): kept per city in
+  `trip-planner:tz:v1`, so no request is added and it still works offline. A
+  city whose climate was cached before this existed has no zone; its climate
+  is asked once more per session to learn it (`zoneAsked`), never on every
+  render. Open-Meteo answers a point at sea with a nautical `Etc/GMT+2`, a
+  real offset but not anyone's civil time, so `validTimeZone` accepts
+  Area/City zones only.
+- **SunCalc, evaluated and not used.** mourner/suncalc 2.1.4 (npm, released
+  2026-11-10; 2.0.0 in June 2026 after four years at 1.9.0), BSD-2-Clause
+  text in its LICENSE though its package.json names no licence, `index.js`
+  about 25 KB. It matched USNO to the same minute in every case above, but it
+  has no zone or local-day handling and returns invalid dates for polar
+  cases, so it needed the same wrapper; the repo takes no runtime
+  dependencies, and the equations are about seventy lines.
+- **Never guessed.** No point or no usable zone hides the slot; polar days say
+  `Sun up all day` / `No sunrise` with no times.
+
 ## Planning state is not booking status (2026-12-09)
 
 **Report.** An optional bar, the boat trip not chosen and a beach club that

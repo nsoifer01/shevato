@@ -21,6 +21,10 @@
 // cards (a suggested note is not a stop either), and block D the one list that
 // is NOT a route and must keep counting a note's Location: visa destinations.
 //
+// Block G: a day's places are located from OpenStreetMap by name and city,
+// with no rating lookup, and the strip names only what the map does not have
+// (owner report, 2026-12-09).
+//
 // Block E checks where a day starts and ends (the bed slept in, tonight's
 // bed), and block F flight days: a flight is a break between two ground
 // segments, never a leg, with its airports placed only from the bundled
@@ -30,9 +34,9 @@
 // stops follow from the fixture by the rule, and distances are computed here
 // with the haversine formula from the fixture's own coordinates.
 import {
-  recorder, freshIds, item, trip, dbOf, iso,
+  APP, recorder, freshIds, item, trip, dbOf, iso, gotoHard,
   openApp, tpErrors, closePage, evaluate, waitForExpr, clickSel,
-  switchView, menuAct, escape, pressKey, setValue, expandTimeline, saveItem, readDb,
+  switchView, menuAct, escape, pressKey, setValue, expandTimeline, saveItem, readDb, routesSettled,
 } from './helpers.mjs';
 import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 import TripLogic from '../js/trip-logic.js';
@@ -271,7 +275,8 @@ const expectFor = cache => ({
 });
 const NOTE_TITLES = ['Gym: Cliffside Resort', 'Gym ideas', 'Gym: Tonsai Bay Hotel'];
 
-const readDay = (s, date) => evaluate(s, `(() => {
+const readDay = async (s, date) => (await routesSettled(s), readDayNow(s, date));
+const readDayNow = (s, date) => evaluate(s, `(() => {
   const card = document.querySelector('#daysList .day-card[data-date="${date}"]');
   if (!card) return null;
   const stops = [...card.querySelectorAll('.dc-event[data-dist-label]')].map(r => r.dataset.distLabel);
@@ -388,13 +393,15 @@ export async function run({ base, cdpPort }) {
         d2 && d2.gm.length === 1 && JSON.stringify(routeStops(d2.gm[0])) === JSON.stringify(d2Route),
         JSON.stringify(d2 && d2.gm.map(routeStops)), s);
       if (cache === 'cold') {
+        // cold: this block's network refuses Nominatim, so the free
+        // OpenStreetMap lookup could not ask, and the strip says that
         await t(`${tag}: an activity nobody could locate is STILL named, and only it`,
-          d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot), d2 && d2.tot, s);
+          d2 && /· Unmapped Noodle Bar not located \(map search unavailable\)$/.test(d2.tot), d2 && d2.tot, s);
       } else {
         // a centroid stand-in measures nothing, and is now NAMED as not
         // located rather than skipped without a word (2026-12-09)
         await t(`${tag}: the unresolved activity on its city centroid draws no leg and is named as not located`,
-          d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot) && !d2.chips.includes('Unmapped Noodle Bar'), `${d2 && d2.tot} ${JSON.stringify(d2 && d2.chips)}`, s);
+          d2 && /· Unmapped Noodle Bar (not located( \(map search unavailable\))?|not found on the map)$/.test(d2.tot) && !d2.chips.includes('Unmapped Noodle Bar'), `${d2 && d2.tot} ${JSON.stringify(d2 && d2.chips)}`, s);
       }
 
       // The note itself is unchanged on the card: its place label, its text
@@ -760,7 +767,7 @@ export async function run({ base, cdpPort }) {
         JSON.stringify(day.chips) === JSON.stringify(['Sakura Lodge to Bayview Grand Hotel', 'Aqua Park', 'Ramen Counter', 'Harbour Dinner']), JSON.stringify(day.chips), s);
       const strip = await evaluate(s, `(document.querySelector('${sel} .dc-route') || {}).textContent || ''`);
       await t(`${L}: the strip says what the figures are, and names the stop it could not place`,
-        /straight-line/.test(strip) && /ends at tonight's stay/.test(strip) && /Unmapped Gallery/.test(strip) && /not located/.test(strip), strip.replace(/\s+/g, ' '), s);
+        /straight-line/.test(strip) && /ends at tonight's stay/.test(strip) && /Unmapped Gallery/.test(strip) && /not located|not found on the map/.test(strip), strip.replace(/\s+/g, ' '), s);
       const stops = day.gm.length === 1 ? routeStops(day.gm[0]) : [];
       await t(`${L}: Google Maps gets every stop in order, the unlocated one by name, ending at tonight's hotel`,
         stops.length === 7 && /Sakura Lodge/.test(stops[0]) && /Bayview Grand Hotel/.test(stops[1]) && /Aqua Park/.test(stops[2])
@@ -1100,6 +1107,68 @@ export async function run({ base, cdpPort }) {
       const stored = (await readDb(s)).trips[0].items;
       await t(`${L}: nothing was written`, JSON.stringify(stored.map(x => x.id)) === JSON.stringify(fx.items.map(x => x.id))
         && stored.find(x => x.id === S.id).arriveTime === '16:00', '', s);
+    });
+  }
+
+  /* =====================================================================
+     G. Located without "Check rating" (owner report, 2026-12-09): the day
+     read "X and N more not located · Distances need located stops" until
+     each row's rating was fetched. A stub Nominatim answers the city and two
+     of three venues by NAME (never by street address); the functions host is
+     refused, so any rating lookup would show up as a failure, not a point.
+     The day has no stay, so it starts at the city's centre (the stub's
+     city row): the expected total is the haversine sum of centre -> Louvre
+     -> Orsay, from the stub's own rows.
+     ===================================================================== */
+  {
+    const L = 'tp-route G';
+    const DG = '2027-06-10';
+    const CENTRE = { lat: 48.8566, lon: 2.3522 }, LOUVRE = { lat: 48.8606, lon: 2.3376 }, ORSAY = { lat: 48.8600, lon: 2.3266 };
+    const asked = [], fnCalls = [];
+    const venue = (p, name, area) => [{ lat: String(p.lat), lon: String(p.lon), class: 'tourism', type: 'museum', addresstype: 'tourism', name, importance: 0.6,
+      display_name: `${name}, ${area}, Paris, Ile-de-France, France` }];
+    const net = (url) => {
+      if (/\/\.netlify\/functions\//.test(url)) { fnCalls.push(url); return 'fail'; }
+      if (/nominatim/.test(url)) {
+        const q = (new URL(url).searchParams.get('q') || '').trim().toLowerCase();
+        asked.push(q);
+        const rows = q === 'paris' ? [{ lat: String(CENTRE.lat), lon: String(CENTRE.lon), class: 'place', type: 'city', addresstype: 'city', name: 'Paris', importance: 0.9,
+          display_name: 'Paris, Ile-de-France, France', address: { city: 'Paris', country: 'France', country_code: 'fr' } }]
+          : /^louvre museum(, paris)?$/.test(q) ? venue(LOUVRE, 'Louvre Museum', 'Rue de Rivoli')
+            : /^musee d'orsay(, paris)?$/.test(q) ? venue(ORSAY, "Musee d'Orsay", "Rue de la Legion d'Honneur") : [];
+        return { body: JSON.stringify(rows), contentType: 'application/json' };
+      }
+      return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+    };
+    const t1 = trip({ name: 'Paris day', items: [
+      // the title names two places; the Maps query is a full street address
+      item({ title: 'Louvre + Tuileries', location: 'Paris', startDate: DG, startTime: '09:00', mapsQuery: 'Louvre Museum, Rue de Rivoli, 75001 Paris' }),
+      item({ title: "Musee d'Orsay (tickets booked)", location: 'Paris', startDate: DG, startTime: '13:00' }),
+      item({ title: 'Imaginary Noodle Counter', location: 'Paris', startDate: DG, startTime: '19:00' }),
+    ] });
+    await withPage(L, { db: dbOf([t1]), net }, async (s) => {
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="${DG}"] .dc-route')`, { timeout: 8000 }).catch(() => false);
+      await waitForExpr(s, `/not found on the map/.test((document.querySelector('#daysList .day-card[data-date="${DG}"] .dc-route-tot') || {}).textContent || '')`, { timeout: 20000 }).catch(() => false);
+      const day = await readDay(s, DG);
+      const wantMi = (km(CENTRE, LOUVRE) + km(LOUVRE, ORSAY)) / MI;
+      await t(`${L}: the two museums are measured without any rating lookup (${wantMi.toFixed(2)} mi)`,
+        day && Math.abs(footerMiles(day.tot) - wantMi) <= Math.max(0.03, wantMi * 0.05) && day.chips.includes("Musee d'Orsay (tickets booked)"), day && `${day.tot} ${JSON.stringify(day.chips)}`, s);
+      await t(`${L}: only the place the map does not have is named, and says why`,
+        day && /· Imaginary Noodle Counter not found on the map$/.test(day.tot) && !/Louvre|Orsay|Distances need located stops/.test(day.tot), day && day.tot, s);
+      await t(`${L}: nothing asked the rating service, and no street address was searched`,
+        fnCalls.length === 0 && !asked.some(q => /rue de rivoli/.test(q)), JSON.stringify({ fnCalls: fnCalls.length, asked }), s);
+      const stored = (await readDb(s)).trips[0].items;
+      await t(`${L}: the points are stored on the items as OpenStreetMap's, never as Google's record`,
+        stored.filter(x => x.geo && x.geo.src === 'osm').length === 2 && stored.every(x => !x.place), JSON.stringify(stored.map(x => [x.title, x.geo, x.place])), s);
+      // a reload asks for nothing: the points ride with the trip, the miss is remembered
+      const before = asked.length;
+      await gotoHard(s, `${base}${APP}`, { settle: 1200 });
+      await switchView(s, 'days');
+      const again = await readDay(s, DG);
+      await t(`${L}: after a reload the day is still measured and nothing more is searched`,
+        again && Math.abs(footerMiles(again.tot) - wantMi) <= Math.max(0.03, wantMi * 0.05) && asked.slice(before).every(q => q === 'paris'),
+        `${again && again.tot} ${JSON.stringify(asked.slice(before))}`, s);
     });
   }
 

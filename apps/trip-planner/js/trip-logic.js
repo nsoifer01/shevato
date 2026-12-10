@@ -4398,8 +4398,9 @@ const TripLogic = (() => {
     'plan', 'planGroup', 'planActive',
     'status', 'noBooking', 'bookBy', 'confirmation',
     'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'payment', 'paidBy', 'travelers', 'splitAmounts',
-    'mapsQuery', 'place', 'hoursOverride', 'details', 'createdAt'];
+    'mapsQuery', 'place', 'hoursOverride', 'geo', 'details', 'createdAt'];
   const CANONICAL_PLACE_FIELDS = ['id', 'city', 'lat', 'lon', 'verified', 'stale', 'at'];
+  const CANONICAL_GEO_FIELDS = ['src', 'lat', 'lon', 'key', 'at'];
   const CANONICAL_TRIP_FIELDS = ['id', 'name', 'currency', 'budget', 'budgetFrom', 'budgetCurrency',
     'travelers', 'visaExtras', 'essentials', 'packing', 'items', 'detailsOverflow'];
   const CANONICAL_ESSENTIAL_FIELDS = ['contactName', 'contactPhone', 'insurer', 'insurerPhone', 'medical'];
@@ -4407,7 +4408,7 @@ const TripLogic = (() => {
   const CANONICAL_OVERFLOW_FIELDS = ['id', 'head', 'rest'];
   // the envelope of a one-trip export, a full backup or stored db, and a share payload
   const CANONICAL_FILE_FIELDS = ['app', 'version', 'activeTripId', 'trip', 'trips'];
-  const CANONICAL_ITEM_SHAPE = { fields: CANONICAL_ITEM_FIELDS, nested: { place: { fields: CANONICAL_PLACE_FIELDS } } };
+  const CANONICAL_ITEM_SHAPE = { fields: CANONICAL_ITEM_FIELDS, nested: { place: { fields: CANONICAL_PLACE_FIELDS }, geo: { fields: CANONICAL_GEO_FIELDS } } };
   const CANONICAL_TRIP_SHAPE = {
     fields: CANONICAL_TRIP_FIELDS,
     nested: {
@@ -6812,6 +6813,225 @@ const TripLogic = (() => {
       return { name: String(p.name).trim(), lat: Number(coords[1]), lon: Number(coords[0]) };
     }
     return null;
+  }
+
+  // ---------- OpenStreetMap locations (Nominatim), stored on the item ----------
+  // WHY THIS EXISTS (owner report, 2026-12-09). On a long trip almost every
+  // activity had no position, so most days read "X and 5 more not located".
+  // An activity got a point only from (a) Google's answer to "Check rating",
+  // persisted on the item, which Google's terms make us delete after 29 days,
+  // and (b) Photon, which refused every connection that day and is offered
+  // for "very occasional searches" only. Nominatim, which the app already uses
+  // for city centres, finds the same places for free when it is asked for the
+  // NAME and the city ("Kinkaku-ji, Kyoto"), and its answers are ODbL data
+  // that may be kept and synced with attribution, so each place is looked up
+  // once, ever, rather than once a month per device.
+  //
+  // The searches for one item, best first, at most three: a full street address
+  // is the worst Nominatim query there is (Japanese street addresses mostly
+  // find nothing), so the head of the Maps query (the place name before its
+  // first comma) goes with the city, then that name alone, then the title's
+  // first named place, stripped of descriptive text ('Grand Store 7F "Food
+  // Hall"' is inside "Grand Store"; "Louvre + Tuileries/Palais Royal" is
+  // anchored at the Louvre, the first place named).
+  function osmPlaceName(text) {
+    return String(text == null ? '' : text)
+      .replace(/["“”][^"“”]*["“”]/g, ' ')             // quoted sub-venue: "Food Hall"
+      .replace(/\([^)]*\)/g, ' ')                       // (notes)
+      .replace(/\b(?:B?\d{1,2}F|floor \d{1,2})\b/gi, ' ') // 11F, B1F, floor 3
+      .split(/\s+\+\s+|\s*\/\s*|\s+(?:and|&)\s+|\s+[-–—]\s+|:\s+/i)[0]
+      .replace(/\s+/g, ' ').trim();
+  }
+  function osmQueriesFor(query, title, city) {
+    const where = String(city == null ? '' : city).trim();
+    const withCity = name => {
+      const n = String(name || '').replace(/\s+/g, ' ').trim();
+      if (n.length < 2) return '';
+      return where && !foldPlace(n).includes(foldPlace(where)) ? `${n}, ${where}` : n;
+    };
+    const out = [];
+    const add = q => { if (q && q.length >= 2 && !out.some(x => foldPlace(x) === foldPlace(q))) out.push(q); };
+    const head = osmPlaceName(String(query == null ? '' : query).split(',')[0]);
+    add(withCity(head));
+    // the name alone: a city appended to a name that already says where it is
+    // ("Sagrada Familia Barcelona" on a day in another town) can only narrow
+    // it to nothing
+    add(head);
+    add(withCity(osmPlaceName(stripTitlePrefixes(title))));
+    return out.slice(0, 3);
+  }
+
+  // Words, for comparing two spellings of one name: "Marsella Bar" is
+  // "Bar Marsella", "Sainte-Chapelle" is "Sainte Chapelle".
+  const osmWords = s => foldPlace(s).replace(/[^a-z0-9À-￿]+/g, ' ').trim().split(' ').filter(Boolean);
+  // Places that are areas, never a venue: an answer that is a city, a ward or
+  // a country is the search failing, not succeeding.
+  const OSM_AREA_TYPES = new Set(['city', 'town', 'village', 'hamlet', 'suburb', 'quarter', 'neighbourhood',
+    'county', 'state', 'region', 'province', 'country', 'administrative', 'municipality', 'city_district', 'district', 'postcode']);
+  // Nominatim rows -> the one that IS the place searched for, or null.
+  //   - the NAME: every word of the answer's name is in the searched name, or
+  //     every word of the searched name is in the answer's. Word order and a
+  //     hyphen may differ ("Marsella Bar"); a different business may not. A
+  //     searched word the answer's ADDRESS has and its name does not is where
+  //     the place is, not part of its name ("Sagrada Familia Barcelona"), and is
+  //     set aside when at least two words are left to match.
+  //   - the PLACE: the answer's address names the item's city, word for word
+  //     ("Lake Como" in "..., Lake Como, ..."), and is not past
+  //     PLACE_AREA_MAX_KM from `anchor` (a position the app vouches for) when
+  //     there is one; or, when the address does not name it (Disneyland Paris
+  //     is in Chessy, not Paris), the answer is within OSM_NEAR_KM of
+  //     `anchor`. A name search is global: a restaurant's name can also
+  //     answer with a namesake 95 km away, which a metropolis-sized radius
+  //     alone would let through. With neither, nothing is accepted.
+  //   - never an area: a city, a ward, a boundary is the search failing, and
+  //     so is an answer named only after the city.
+  const OSM_NEAR_KM = 40;
+  function pickOsmPoint(search, rows, city, anchor) {
+    const near = anchor && validCoord(anchor.lat, anchor.lon) ? anchor : null;
+    const head = osmWords(String(search == null ? '' : search).split(',')[0]);
+    const cityWords = osmWords(city);
+    const citySet = new Set(cityWords);
+    if (!head.length || !cityWords.length || head.every(w => citySet.has(w))) return null;
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (!r || !validCoord(r.lat, r.lon)) continue;
+      const kind = String(r.addresstype || r.type || '').toLowerCase();
+      if (r.class === 'boundary' || (r.class === 'place' && OSM_AREA_TYPES.has(kind)) || OSM_AREA_TYPES.has(String(r.addresstype || '').toLowerCase())) continue;
+      const display = String(r.display_name || '');
+      const name = osmWords(r.name || display.split(',')[0]);
+      if (!name.length || name.every(w => citySet.has(w))) continue;
+      const address = new Set(osmWords(display.split(',').slice(1).join(' ')));
+      const km = near ? distKm(near, { lat: Number(r.lat), lon: Number(r.lon) }) : null;
+      const inCity = cityWords.every(w => address.has(w));
+      if (inCity ? (km != null && km > PLACE_AREA_MAX_KM) : !(km != null && km <= OSM_NEAR_KM)) continue;
+      const theirs = new Set(name);
+      const placeWords = head.filter(w => address.has(w) && !theirs.has(w));
+      const core = head.length - placeWords.length >= 2 ? head.filter(w => !placeWords.includes(w)) : head;
+      const own = new Set(core);
+      if (!name.every(w => own.has(w) || citySet.has(w)) && !core.every(w => theirs.has(w))) continue;
+      return { lat: Number(r.lat), lon: Number(r.lon), name: String(r.name || '').slice(0, 120) };
+    }
+    return null;
+  }
+
+  // The stored form: `key` is the place key the point was found for (query @
+  // city), so editing the item's Maps query or city retires it by itself, and
+  // `src` says whose data it is (OpenStreetMap, ODbL) in an export.
+  function osmGeoRecord(point, key, now) {
+    if (!point || !validCoord(point.lat, point.lon) || !key) return null;
+    return { src: 'osm', lat: Math.round(Number(point.lat) * 1e6) / 1e6, lon: Math.round(Number(point.lon) * 1e6) / 1e6,
+      key: String(key).slice(0, 300), at: Number(now) || Date.now() };
+  }
+  function normalizeGeoRecord(rec) {
+    if (!rec || typeof rec !== 'object' || rec.src !== 'osm' || !validCoord(rec.lat, rec.lon)) return null;
+    const key = typeof rec.key === 'string' ? rec.key.trim().slice(0, 300) : '';
+    if (!key) return null;
+    return { src: 'osm', lat: Number(rec.lat), lon: Number(rec.lon), key,
+      at: typeof rec.at === 'number' && isFinite(rec.at) ? rec.at : 0 };
+  }
+  // The item's stored point when it still belongs to what the item says now
+  // (same key) and sits where its city is, or null.
+  function itemGeoPoint(it, key, cityPoint) {
+    const rec = normalizeGeoRecord(it && it.geo);
+    if (!rec || !key || rec.key !== key) return null;
+    return plausiblePlacePoint(rec, cityPoint) ? rec : null;
+  }
+
+  // ---------- sunrise and sunset (computed here, no service) ----------
+  // NOAA's solar position equations (the "General Solar Position" spreadsheet,
+  // after Meeus, Astronomical Algorithms): the times are worked out from the
+  // date and the city's coordinates, so they cost nothing, work offline and
+  // reach any date. The rise and set are when the upper edge of the sun meets
+  // a flat horizon with standard refraction (zenith 90.833 degrees), the
+  // definition almanacs use; terrain and elevation are not modelled, and NOAA
+  // gives about a minute of accuracy below 72 degrees of latitude.
+  const SUN_ZENITH = 90.833;
+  const DAY_MS = 86400000;
+  const sunRad = d => d * Math.PI / 180;
+  const sunDeg = r => r * 180 / Math.PI;
+  function solarAt(ms) {
+    const T = (ms / DAY_MS + 2440587.5 - 2451545) / 36525;
+    const L0 = sunRad(((280.46646 + T * (36000.76983 + T * 0.0003032)) % 360 + 360) % 360);
+    const M = sunRad(357.52911 + T * (35999.05029 - 0.0001537 * T));
+    const e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
+    const C = Math.sin(M) * (1.914602 - T * (0.004817 + 0.000014 * T))
+      + Math.sin(2 * M) * (0.019993 - 0.000101 * T) + Math.sin(3 * M) * 0.000289;
+    const omega = sunRad(125.04 - 1934.136 * T);
+    const lambda = sunRad(sunDeg(L0) + C - 0.00569 - 0.00478 * Math.sin(omega));
+    const eps = sunRad(23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60 + 0.00256 * Math.cos(omega));
+    const y = Math.tan(eps / 2) ** 2;
+    const eqTime = 4 * sunDeg(y * Math.sin(2 * L0) - 2 * e * Math.sin(M) + 4 * e * y * Math.sin(M) * Math.cos(2 * L0)
+      - 0.5 * y * y * Math.sin(4 * L0) - 1.25 * e * e * Math.sin(2 * M));
+    return { decl: Math.asin(Math.sin(eps) * Math.sin(lambda)), eqTime };
+  }
+  // cos of the hour angle at which the sun meets the horizon: past 1 it never
+  // rises that day, below -1 it never sets
+  const sunCosHA = (lat, decl) => Math.cos(sunRad(SUN_ZENITH)) / (Math.cos(sunRad(lat)) * Math.cos(decl)) - Math.tan(sunRad(lat)) * Math.tan(decl);
+  // A zone the times can be shown in. Open-Meteo answers a point at sea with
+  // a nautical "Etc/GMT+2"; that is a real offset but not a place's civil
+  // time, so only Area/City zones count.
+  function validTimeZone(tz) {
+    if (typeof tz !== 'string' || !/^[A-Za-z]+\/[A-Za-z0-9_+\-/]+$/.test(tz) || /^Etc\//.test(tz)) return false;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
+  }
+  const zoneFormats = new Map();
+  function zoneParts(tz, ms) {
+    let f = zoneFormats.get(tz);
+    if (!f) {
+      f = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+      zoneFormats.set(tz, f);
+    }
+    const o = {};
+    for (const p of f.formatToParts(new Date(ms))) o[p.type] = p.value;
+    return { date: `${o.year}-${o.month}-${o.day}`, hm: `${o.hour}:${o.minute}`, h: Number(o.hour), m: Number(o.minute), s: Number(o.second), y: Number(o.year), mo: Number(o.month), d: Number(o.day) };
+  }
+  // minutes the zone's wall clock is ahead of UTC at instant `ms`
+  function zoneOffsetMin(tz, ms) {
+    const p = zoneParts(tz, ms);
+    return Math.round((Date.UTC(p.y, p.mo - 1, p.d, p.h, p.m, p.s) - Math.floor(ms / 1000) * 1000) / 60000);
+  }
+  // The rise and set of `date` (YYYY-MM-DD) in the city at lat/lon, as wall
+  // clock times in `tz`. The day is the solar day around that date's LOCAL
+  // noon, so a sunset that falls after midnight (Reykjavik in June) is still
+  // that day's, and carries shift +1 rather than being swapped for the
+  // previous evening's. Polar day and night say so and carry no times. Null
+  // when anything needed is missing; a time is never guessed.
+  function sunTimes(date, lat, lon, tz) {
+    if (!isIsoDate(date) || !validCoord(lat, lon) || !validTimeZone(tz)) return null;
+    lat = Number(lat); lon = Number(lon);
+    const [y, mo, d] = date.split('-').map(Number);
+    const wallNoon = Date.UTC(y, mo - 1, d, 12);
+    const noon = wallNoon - zoneOffsetMin(tz, wallNoon - zoneOffsetMin(tz, wallNoon) * 60000) * 60000;
+    // the UTC day whose solar transit is nearest that local noon
+    let day = Math.floor(noon / DAY_MS) * DAY_MS;
+    const transitAt = base => {
+      let t = base + 720 * 60000;
+      for (let i = 0; i < 3; i++) t = base + (720 - 4 * lon - solarAt(t).eqTime) * 60000;
+      return t;
+    };
+    let transit = transitAt(day);
+    if (transit - noon > DAY_MS / 2) { day -= DAY_MS; transit = transitAt(day); }
+    else if (noon - transit > DAY_MS / 2) { day += DAY_MS; transit = transitAt(day); }
+    const x = sunCosHA(lat, solarAt(transit).decl);
+    if (x > 1) return { polar: 'night', rise: null, set: null };
+    if (x < -1) return { polar: 'day', rise: null, set: null };
+    const event = sign => {
+      let t = transit;
+      for (let i = 0; i < 4; i++) {
+        const sp = solarAt(t);
+        const c = sunCosHA(lat, sp.decl);
+        if (c > 1 || c < -1) return null;
+        t = day + (720 - 4 * (lon + sign * sunDeg(Math.acos(c))) - sp.eqTime) * 60000;
+      }
+      return t;
+    };
+    const at = ms => {
+      if (ms == null) return null;
+      const p = zoneParts(tz, ms + 30000); // to the nearest minute
+      return { hm: p.hm, shift: Math.round((Date.UTC(p.y, p.mo - 1, p.d) - Date.UTC(y, mo - 1, d)) / DAY_MS), ms: Math.round(ms) };
+    };
+    const rise = at(event(1)), set = at(event(-1));
+    if (!rise || !set) return null;
+    return { polar: null, rise, set };
   }
 
   // A point is only usable when it carries real coordinates; everything else
@@ -13594,6 +13814,8 @@ const TripLogic = (() => {
     PLACES_BATCH_MAX, PLACES_CONCURRENCY, PLACES_DEFER_MS, PLACES_MAX_ATTEMPTS,
     VENUE_TTL_MS, VENUE_CACHE_MAX, venueFresh, normalizeVenueCache, rememberVenue,
     placesLocationUpdates, pickVenueFeature, validCoord, resultKey,
+    osmPlaceName, osmQueriesFor, pickOsmPoint, osmGeoRecord, normalizeGeoRecord, itemGeoPoint,
+    sunTimes, validTimeZone,
     placeUnresolved, unlocatedSummary, legsBoundToStay,
     SAME_SPOT_KM, sameSpot, unmeasurableLeg, warnablePair, distancePoint, dayAnchor, dayDistanceChain, contradictoryPair,
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,

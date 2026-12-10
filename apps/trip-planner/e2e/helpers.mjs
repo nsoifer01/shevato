@@ -109,6 +109,13 @@ async function clearTpStorage(s) {
   } catch(e){} return 1 })()`);
 }
 
+// The day strips once the free OpenStreetMap lookup has finished its pass:
+// while it runs a strip says "Locating ...", and a read in that window sees
+// neither the located nor the missing state. Waits, never fails on its own.
+export async function routesSettled(s, timeout = 15000) {
+  return waitForExpr(s, `!/Locating/.test((document.querySelector('#daysList') || {}).textContent || '')`, { timeout }).catch(() => false);
+}
+
 export async function waitReady(s, timeout = 12000) {
   return waitForExpr(s, `window.__TP_BUILD && !!document.querySelector('#board')`, { timeout });
 }

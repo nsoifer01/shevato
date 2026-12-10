@@ -11,6 +11,8 @@
 //   O3. Food & Drink as a real type + category (migration, form, filters,
 //       icon-only cards with an accessible category name)
 //   R. large-trip smoke: ~340 items render and stay interactive
+//   S3. sunrise and sunset on the day banner (zone from the weather answer,
+//      no weather, no zone, polar day, phone width)
 import {
   LS_KEY, APP, recorder, freshIds, iso, item, trip, dbOf,
   openApp, readDb, rowCount, tpErrors,
@@ -795,6 +797,77 @@ export async function run({ base, cdpPort }) {
     // the 12/24-hour preference is untouched by the distance one
     const time12 = await evaluate(s, `/9:00 AM/.test(document.querySelector('#daysList').innerText)`);
     await t('tp-views S2: the clock format preference is independent', time12 === true, '', s);
+  });
+
+  /* ---- S3. sunrise and sunset on the day banner ------------------------- */
+  // Expected times are the U.S. Naval Observatory's (aa.usno.navy.mil, "Sun
+  // and Moon Data for One Day", Kyoto 35.0116 N 135.7681 E, 2027-01-14:
+  // rise 07:05, set 17:07 JST), not this app's; two minutes covers both
+  // sides' rounding (tests/sun-times.test.js). The zone is learned from the
+  // weather answer the app already fetches, so the stub answers the archive
+  // with Open-Meteo's own `timezone` field and nothing else is asked.
+  freshIds();
+  const geoRow = (lat, lon, name) => ({ lat, lon, name, cc: '', country: '', conf: 'confident', kind: 'city' });
+  const sunTrip = trip({ name: 'Sun trip', items: [
+    item({ title: 'Temple morning', location: 'Kyoto', startDate: '2027-01-14', startTime: '09:00' }),
+    item({ title: 'Somewhere unmapped', location: 'Atlantis', startDate: '2027-01-15', startTime: '09:00' }),
+  ] });
+  const sunStores = { 'trip-planner:geo:v3': { kyoto: geoRow(35.0116, 135.7681, 'Kyoto'), atlantis: geoRow(10, -30, 'Atlantis') } };
+  const archive = [];
+  const sunNet = (url) => {
+    if (/archive-api\.open-meteo\.com/.test(url)) {
+      archive.push(url);
+      const lat = Number(new URL(url).searchParams.get('latitude'));
+      // the real service names a point at sea with a nautical zone: Atlantis
+      // gets one, and must show no times
+      const tz = Math.abs(lat - 35.0116) < 0.01 ? 'Asia/Tokyo' : 'Etc/GMT+2';
+      return { body: JSON.stringify({ timezone: tz, daily: { time: ['2025-01-01', '2025-01-02'], temperature_2m_max: [9, 8], temperature_2m_min: [0, 1], precipitation_sum: [0, 0] } }), contentType: 'application/json' };
+    }
+    return /^https?:\/\/(localhost|127\.)/.test(url) ? null : 'fail';
+  };
+  const hmMin = hm => { const m = /(\d\d):(\d\d)/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+  const readSun = (s, date) => evaluate(s, `(() => { const c = document.querySelector('#daysList .day-card[data-date="${date}"]');
+    const slot = c && c.querySelector('.dc-chip-sun'); const head = c && c.querySelector('.dc-head');
+    return slot ? { hidden: slot.hidden || getComputedStyle(slot).display === 'none', text: slot.textContent, title: slot.title,
+      rise: (slot.querySelector('.dc-sun-rise') || {}).textContent || '', set: (slot.querySelector('.dc-sun-set') || {}).textContent || '',
+      temp: (c.querySelector('.dc-chip-temp') || {}).textContent || '', over: head.scrollWidth - head.clientWidth } : null; })()`);
+  for (const [w, h] of [[1280, 900], [390, 844]]) {
+    await withPage(`tp-views S3 ${w}`, { db: dbOf([sunTrip]), stores: sunStores, net: sunNet, viewport: [w, h] }, async (s) => {
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="2027-01-14"] .dc-chip-sun:not([hidden])')`, { timeout: 12000 }).catch(() => false);
+      const k = await readSun(s, '2027-01-14');
+      await t(`tp-views S3 ${w}: Kyoto's sunrise is USNO's 07:05 (+/- 2 min), in Kyoto time`,
+        k && !k.hidden && Math.abs(hmMin(k.rise) - (7 * 60 + 5)) <= 2, JSON.stringify(k), s);
+      await t(`tp-views S3 ${w}: and its sunset USNO's 17:07 (+/- 2 min)`,
+        k && Math.abs(hmMin(k.set) - (17 * 60 + 7)) <= 2, JSON.stringify(k), s);
+      await t(`tp-views S3 ${w}: a screen reader hears the words, the tooltip names the place's local time`,
+        k && /Sunrise/.test(k.rise) && /sunset/.test(k.set) && /Kyoto local time/.test(k.title), JSON.stringify(k), s);
+      const zone = await evaluate(s, `JSON.parse(localStorage.getItem('trip-planner:tz:v1') || '{}')`);
+      await t(`tp-views S3 ${w}: the zone came from the weather answer and is kept for offline`,
+        zone.kyoto === 'Asia/Tokyo' && !('atlantis' in zone), JSON.stringify(zone), s);
+      const a = await readSun(s, '2027-01-15');
+      await t(`tp-views S3 ${w}: a place with no civil time zone shows no times at all`, a && a.hidden, JSON.stringify(a), s);
+      await t(`tp-views S3 ${w}: the banner does not overflow`, k && k.over <= 0, JSON.stringify(k), s);
+    });
+  }
+
+  // offline with the zone kept, and no weather at all: the times still show
+  freshIds();
+  const polarTrip = trip({ name: 'Polar trip', items: [
+    item({ title: 'Harbour walk', location: 'Tromso', startDate: '2027-06-21', startTime: '10:00' }),
+    item({ title: 'Museum', location: 'Kyoto', startDate: '2027-06-22', startTime: '10:00' }),
+  ] });
+  await withPage('tp-views S3 polar', {
+    db: dbOf([polarTrip]),
+    stores: { 'trip-planner:geo:v3': { tromso: geoRow(69.6492, 18.9553, 'Tromso'), kyoto: geoRow(35.0116, 135.7681, 'Kyoto') },
+      'trip-planner:tz:v1': { tromso: 'Europe/Oslo', kyoto: 'Asia/Tokyo' } },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `document.querySelectorAll('#daysList .dc-chip-sun:not([hidden])').length === 2`, { timeout: 10000 }).catch(() => false);
+    const p = await readSun(s, '2027-06-21');
+    await t('tp-views S3: midnight sun says so instead of inventing times', p && !p.hidden && /Sun up all day/.test(p.text) && !/\d\d:\d\d/.test(p.text), JSON.stringify(p), s);
+    const k = await readSun(s, '2027-06-22');
+    await t('tp-views S3: with no weather loaded the times still show', k && !k.hidden && !k.temp && /\d\d:\d\d/.test(k.rise), JSON.stringify(k), s);
   });
 
   return R;

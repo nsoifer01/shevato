@@ -93,7 +93,7 @@
 
       <article class="about-shell">
 
-        <p><strong>Last reviewed:</strong> 9 December 2026.
+        <p><strong>Last reviewed:</strong> 10 December 2026.
           <!-- THE RULE, for whoever is editing this file (it is not the owner's chore):
                if your change alters what any app sends, stores, syncs or deletes, OR
                alters the wording below, bump this date IN THE SAME PULL REQUEST, to the
@@ -295,7 +295,7 @@
           </div>
           <div class="skill-row">
             <h3>Nominatim (OpenStreetMap)</h3>
-            <p>Receives place names from your Trip Planner items so they can be turned into map coordinates. Results are cached in your browser and are not synced.</p>
+            <p>Receives place names from your Trip Planner items so they can be turned into map coordinates: the cities in your trip, and the names of its stays and activities together with their city, so the distances between them can be drawn. Each place is asked for once. City results are cached in your browser and are not synced. A stay's or activity's coordinates are saved with that item, so they are part of the trip: synced with it when you are signed in and included in its JSON export, but not in a share link. A name it could not find is remembered in your browser only. No account or trip identity is attached.</p>
           </div>
           <div class="skill-row">
             <h3>OpenStreetMap tiles</h3>
@@ -303,7 +303,7 @@
           </div>
           <div class="skill-row">
             <h3>Open-Meteo</h3>
-            <p>Receives the coordinates and dates of your trip to return historical climate figures, and the same for the near-term forecast on trip days close enough to have one. Separately, its geocoding endpoint powers the suggestions in the Trip Planner's place fields, so what you type into one of those fields is sent as you type it, to be answered with matching city names. No account or trip identity is attached to any of these.</p>
+            <p>Receives the coordinates and dates of your trip to return historical climate figures, and the same for the near-term forecast on trip days close enough to have one. Separately, its geocoding endpoint powers the suggestions in the Trip Planner's place fields, so what you type into one of those fields is sent as you type it, to be answered with matching city names. The climate and forecast answers also name each city's time zone, which the Trip Planner keeps in your browser to show that day's sunrise and sunset; those times are calculated on your device, and nothing is sent for them. No account or trip identity is attached to any of these.</p>
           </div>
           <div class="skill-row">
             <h3>Photon (OpenStreetMap)</h3>

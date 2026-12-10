@@ -1894,6 +1894,16 @@
     background: var(--accent-fill); color: #fff;
   }
   .dc-chip-tag[hidden] { display: none; }
+  /* sunrise and sunset, calculated on the device: two times behind the same
+     kind of glyph the other slots use, never tied to the weather pill, so
+     they show on a day whose weather never loaded */
+  .dc-chip-sun { flex: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: inherit; }
+  .dc-chip-sun[hidden] { display: none; }
+  .dc-sun-rise::before { content: "\1F305"; margin-right: 3px; font-size: 10px; }
+  .dc-sun-set::before { content: "\1F307"; margin-right: 3px; font-size: 10px; }
+  .dc-sun-shift { font-size: 8.5px; font-weight: 700; margin-left: 1px; vertical-align: super; line-height: 0; }
+  /* words for a screen reader that the glyphs say visually */
+  .tp-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   /* .dc-head never wraps (see above), so the city is what gives way when the
      chip runs out of room - and the pill costs about what the pin and the sun
      do together, which was enough to ellipsize "Tokyo" down to nothing. A chip

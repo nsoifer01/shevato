@@ -12,7 +12,8 @@
 // so a test observes what the app WROTE (storage, the innerHTML it assigned,
 // the toasts it appended), never layout. Timers never fire on their own
 // (`runTimers()` runs them), fetch is recorded and refused, and the device is
-// offline, so a run is deterministic and never touches the network.
+// offline, so a run is deterministic and never touches the network. A test
+// that passes `online: true` with its own `fetch` answers every request itself.
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -129,7 +130,7 @@ export function legacySources() {
   return { logic: gz('trip-logic-build88.js.gz'), app: gz('app-build88.js.gz') };
 }
 
-export function bootApp({ storage = makeStorage(), hash = '', sources = null, fetch: fetchImpl = null } = {}) {
+export function bootApp({ storage = makeStorage(), hash = '', sources = null, fetch: fetchImpl = null, online = false } = {}) {
   const elements = new Map();
   const $ = (sel) => { if (!elements.has(sel)) elements.set(sel, makeElement(sel)); return elements.get(sel); };
   // index.html ships the panel hidden; the fake has no markup to read it from
@@ -180,7 +181,7 @@ export function bootApp({ storage = makeStorage(), hash = '', sources = null, fe
   };
   const globals = {
     window, document, localStorage,
-    navigator: { onLine: false, clipboard: { writeText: async (t) => { clipboard.push(String(t)); } } },
+    navigator: { onLine: online, clipboard: { writeText: async (t) => { clipboard.push(String(t)); } } },
     location: { hash, search: '', pathname: '/apps/trip-planner/', href: 'http://localhost/apps/trip-planner/' + hash, hostname: 'localhost', reload() {} },
     history: { replaceState() {} },
     performance: { now: () => 0 },

@@ -63,14 +63,14 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const html = readFileSync(join(REPO_ROOT, 'privacy.html'), 'utf8');
 
 // The two most recent reviews. Append by moving CURRENT down to PREVIOUS.
-const PREVIOUS = { date: '6 December 2026', digest: 'd2e1d884b836737d64c59ee746dd3c5f36f899b8f22c51f9c6bc4234451164eb' };
+const PREVIOUS = { date: '9 December 2026', digest: '18f93bfaf781c640db321af8ee75bfcbc6fed2bfb79e5c9be17073b792bbf377' };
 const CURRENT = {
-  // Trip Planner assistant: each item's planning state (planned, optional,
-  // conditional, alternative, on the plan or chosen) and "no booking needed"
-  // are part of what the assistant is sent, and so is the part of the day
-  // chosen for an item with no time.
-  date: '9 December 2026',
-  digest: '18f93bfaf781c640db321af8ee75bfcbc6fed2bfb79e5c9be17073b792bbf377',
+  // Trip Planner: Nominatim also receives the names of a trip's stays and
+  // activities with their city, and their coordinates are saved with the item
+  // (synced and exported, not shared); Open-Meteo's answers name each city's
+  // time zone, kept on the device for sunrise and sunset.
+  date: '10 December 2026',
+  digest: 'f0cab592173de87dfbc68930ec703170899df9e25b68edef86b50d73741873e4',
 };
 
 /**

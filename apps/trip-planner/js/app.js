@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 101;
+  const TP_BUILD = 103;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -180,6 +180,8 @@
     hoursVerdict, hoursIntervalsForDate, hoursLineText, HOURS_CLOSING_SOON_MIN, recommendWindowMin,
     hoursSchedulingChanged, normalizeHoursOverride, hoursOverrideFor, hoursOverrideMatches,
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
+    osmQueriesFor, pickOsmPoint, osmGeoRecord, normalizeGeoRecord, itemGeoPoint,
+    sunTimes, validTimeZone,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
     isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legOriginStay, legStayRef, remapLegStayRefs, legArrivalIata, parseTravelArrival, directionsUrl, legTravelMode, impossibleHops, warnablePair,
@@ -607,6 +609,13 @@
         if (it.place != null) {
           const rec = normalizePlaceRecord(it.place, { cityPoint: cityAnchor((it.location || '').trim()) });
           if (rec) it.place = rec; else delete it.place;
+        }
+        // an OpenStreetMap point (ODbL, may be kept): well-formed or gone.
+        // Whether it still belongs to the item is asked on every read
+        // (itemGeoPoint), by the key it was found for.
+        if (it.geo != null) {
+          const geo = normalizeGeoRecord(it.geo);
+          if (geo) it.geo = geo; else delete it.geo;
         }
         // the manual same-day position: a small whole number or nothing at all.
         // A "3" or a 1e9 out of hand-edited storage would sort as a string and
@@ -1586,6 +1595,7 @@
       renderBoard(trip, issues);
       applyView();
       anchorStays(trip);
+      scheduleOsmLocations();
       syncClearFilters();
       syncUndoButtons();
       refreshDocIndicators();
@@ -3173,7 +3183,7 @@
     const city = card.city || '';
     const title = card.citySource === 'stay' ? `Staying in ${city}` : city;
     return `<span class="dc-chip" data-city="${esc(city)}"${city ? ` title="${esc(title)}"` : ' hidden'}>
-      <span class="dc-chip-city">${esc(city)}</span><span class="dc-chip-sep" hidden></span><span class="dc-chip-icon" hidden></span><span class="dc-chip-temp"></span><span class="dc-chip-rain" hidden></span><span class="dc-chip-rh" hidden></span><span class="dc-chip-tag" hidden></span>
+      <span class="dc-chip-city">${esc(city)}</span><span class="dc-chip-sep" hidden></span><span class="dc-chip-icon" hidden></span><span class="dc-chip-temp"></span><span class="dc-chip-rain" hidden></span><span class="dc-chip-rh" hidden></span><span class="dc-chip-tag" hidden></span><span class="dc-chip-sun" hidden></span>
     </span>`;
   }
 
@@ -3866,6 +3876,55 @@
   try { weatherCache = JSON.parse(localStorage.getItem(WEATHER_KEY) || '{}') || {}; } catch { weatherCache = {}; }
   const weatherInflight = new Map();
 
+  // Each city's civil time zone, for its sunrise and sunset. Open-Meteo names
+  // it in every weather answer already being fetched (timezone=auto), so this
+  // costs no request of its own; it is kept per city so the times still show
+  // offline and on a day whose weather never loaded. A city whose climate is
+  // cached from before this existed is asked once more per session to learn
+  // its zone (zoneAsked), and never on every render.
+  const TZ_KEY = 'trip-planner:tz:v1';
+  let tzCache = {};
+  try { tzCache = JSON.parse(localStorage.getItem(TZ_KEY) || '{}') || {}; } catch { tzCache = {}; }
+  const zoneAsked = new Set();
+  function rememberZone(place, tz) {
+    const k = String(place || '').trim().toLowerCase();
+    if (!k || !validTimeZone(tz) || tzCache[k] === tz) return;
+    tzCache[k] = tz;
+    try { localStorage.setItem(TZ_KEY, JSON.stringify(tzCache)); } catch { /* best effort: recomputed next answer */ }
+  }
+  // Sunrise and sunset for one day card, calculated on this device (trip-logic
+  // sunTimes) from the city's point and zone. Missing either, the slot stays
+  // hidden: a time is never shown for a place or zone that is not known.
+  function writeSunSlot(chip, date, place) {
+    const slot = chip.querySelector('.dc-chip-sun');
+    if (!slot) return;
+    const k = String(place || '').trim().toLowerCase();
+    const pt = k ? geoCache[k] : null;
+    const t = pt ? sunTimes(date, pt.lat, pt.lon, tzCache[k]) : null;
+    if (!t) { slot.hidden = true; return; }
+    const when = ev => `${ev.hm}${ev.shift ? ` (${ev.shift > 0 ? 'next' : 'previous'} day)` : ''}`;
+    const mark = ev => (ev.shift ? `<small class="dc-sun-shift">${ev.shift > 0 ? '+1' : '-1'}</small>` : '');
+    let html, words;
+    if (t.polar === 'day') { html = '<span class="dc-sun-rise">Sun up all day</span>'; words = 'Midnight sun: the sun does not set'; }
+    else if (t.polar === 'night') { html = '<span class="dc-sun-set">No sunrise</span>'; words = 'Polar night: the sun does not rise'; }
+    else {
+      html = `<span class="dc-sun-rise"><span class="tp-sr">Sunrise </span>${t.rise.hm}${mark(t.rise)}</span>`
+        + `<span class="dc-sun-set"><span class="tp-sr">, sunset </span>${t.set.hm}${mark(t.set)}</span>`;
+      words = `Sunrise ${when(t.rise)}, sunset ${when(t.set)}`;
+    }
+    slot.innerHTML = html;
+    slot.title = `${words}, ${place} local time. Calculated on this device from the date and the city's position, to about a minute, for a flat horizon.`;
+    slot.hidden = false;
+    chip.querySelector('.dc-chip-sep').hidden = !chip.querySelector('.dc-chip-city').textContent;
+  }
+  function paintSunFor(place) {
+    const k = String(place || '').trim().toLowerCase();
+    document.querySelectorAll('#daysList .day-card').forEach(card => {
+      const chip = card.querySelector('.dc-chip');
+      if (chip && (chip.dataset.city || '').trim().toLowerCase() === k) writeSunSlot(chip, card.dataset.date, chip.dataset.city);
+    });
+  }
+
   // The chip shows only the range; the honest wording (typical for the season,
   // not a forecast) lives in the tooltip, which is the whole point of splitting
   // weatherRange out of weatherLine.
@@ -3934,6 +3993,7 @@
       if (!pairs.has(key)) pairs.set(key, { place, month, key, date });
       const cached = weatherCache[key];
       if (cached) writeWeatherSlot(chip, place, cached);
+      writeSunSlot(chip, date, place);
       // A day inside Open-Meteo's forecast horizon gets the real thing on top
       // of the climate figure. Everything further out is left exactly as it has
       // always been: the archive lookup above is untouched, so it is also the
@@ -3952,7 +4012,7 @@
       forecastJobs.get(id).dates.push(date);
     });
     for (const pair of pairs.values()) {
-      if (!weatherCache[pair.key]) ensureWeather(pair);
+      if (!weatherCache[pair.key] || !tzCache[pair.place.toLowerCase()]) ensureWeather(pair);
     }
     for (const job of forecastJobs.values()) {
       job.dates = [...new Set(job.dates)].sort();
@@ -3985,8 +4045,10 @@
 
   function ensureWeather(pair) {
     const { key, place, month, date } = pair;
-    if (weatherCache[key] || weatherInflight.has(key) || !navigator.onLine) return;
+    const zoneId = place.toLowerCase();
+    if ((weatherCache[key] && (tzCache[zoneId] || zoneAsked.has(zoneId))) || weatherInflight.has(key) || !navigator.onLine) return;
     if (weatherFailedRecently(key)) return;
+    zoneAsked.add(zoneId);
     const p = (async () => {
       const hit = await geocode(place);
       if (!hit.ok) return null;
@@ -4016,6 +4078,7 @@
         if (!res.ok) throw new Error('http ' + res.status);
         data = await res.json();
       } finally { clearTimeout(timer); }
+      rememberZone(place, data && data.timezone);
       const daily = data && data.daily;
       if (!daily || !Array.isArray(daily.time)) return null;
       const keep = pickMonthSamples(daily.time, mm, [daily.temperature_2m_min, daily.temperature_2m_max, daily.precipitation_sum]);
@@ -4031,6 +4094,7 @@
         // memo: without that it was re-fetched on every render for ever
         if (!rec) weatherFailAt.set(key, Date.now());
         if (rec && ui.view === 'days') applyWeather(key, place, rec);
+        if (ui.view === 'days') paintSunFor(place);
         return rec;
       })
       .catch(() => { weatherFailAt.set(key, Date.now()); /* offline / geocode miss / bad response / timed out: leave the slot empty */ })
@@ -4135,6 +4199,7 @@
         if (!res.ok) throw new Error('http ' + res.status);
         data = await res.json();
       } finally { clearTimeout(timer); }
+      rememberZone(place, data && data.timezone);
       const byDate = summarizeForecast(data && data.daily);
       const at = Date.now();
       const painted = [];
@@ -4152,6 +4217,7 @@
       .then(painted => {
         if (!painted) weatherFailAt.set(failKey, Date.now());
         if (painted && ui.view === 'days') painted.forEach(hit => applyForecast(hit.key, place, hit.rec));
+        if (ui.view === 'days') paintSunFor(place);
         return painted;
       })
       // offline / geocode miss / bad response / timed out: the historical chip
@@ -6411,6 +6477,8 @@
       const rec = normalizePlaceRecord(raw.place, { cityPoint: cityAnchor(String(raw.location || '').trim()) });
       if (rec) out.place = rec;
     }
+    const geo = normalizeGeoRecord(raw.geo);
+    if (geo) out.geo = geo;
     // the traveller's "Keep this time", re-checked like any other field
     const kept = normalizeHoursOverride(raw.hoursOverride);
     if (kept) out.hoursOverride = kept;
@@ -7164,6 +7232,9 @@
       .then(r => { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(res => {
         const rows = Array.isArray(res) ? res : [];
+        // a venue search (geoSearch): the rows go back as they came, judged by
+        // the caller; nothing about them belongs in the city cache
+        if (job.raw) { settle({ ok: true, rows }); return; }
         const row = rows[0];
         if (row) {
           const cands = rows.map(r => ({
@@ -7369,6 +7440,173 @@
       // city centroid gave it, which is usually no chip at all
       .catch(() => { /* leave the row without a chip */ })
       .finally(() => clearTimeout(timer));
+  }
+
+  // ---------- OpenStreetMap locations for the trip's places ----------
+  // Every stay and activity that nothing else has placed is looked up ONCE on
+  // Nominatim, by name and city (osmQueriesFor), and the point is stored on
+  // the item (`geo`, ODbL data, kept and synced like the rest of the trip), so
+  // a refresh, another device or a sync never asks again. Google is never
+  // called here and nothing here touches `place`. Runs after a render, not in
+  // it: the work is the trip's places, not the rows on screen.
+  //
+  // Nominatim's usage policy for a small one-off job: one request at a time,
+  // at most one a second, results cached. So every search goes through the
+  // app's one geocode queue (pumpGeo, one in flight, 1.1 s apart), identical
+  // places are one search, a place it cannot find is remembered on this
+  // device for OSM_MISS_MS and not asked again, and a session stops after
+  // OSM_SESSION_MAX requests whatever happens (a bound on a bug, not on a
+  // trip: a long trip's places take a few hundred at most).
+  const OSM_MISS_KEY = 'trip-planner:osm-miss:v1';
+  const OSM_MISS_MS = 14 * 86400000;
+  const OSM_SESSION_MAX = 400;
+  let osmMiss = {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(OSM_MISS_KEY) || '{}') || {};
+    for (const [k, at] of Object.entries(raw)) if (typeof at === 'number' && Date.now() - at < OSM_MISS_MS) osmMiss[k] = at;
+  } catch { osmMiss = {}; }
+  let osmRequests = 0;
+  let osmRunning = false;
+  let osmTimer = 0;
+  // after the service fails to answer, the whole run stops and waits: an
+  // outage costs one request a minute, not one per place
+  const OSM_RETRY_MS = 60000;
+  let osmPauseUntil = 0;
+  // key -> what is happening to that place now, for the day strip:
+  // 'locating' (waiting or asked), 'notfound' (asked, no matching place),
+  // 'unavailable' (the service did not answer).
+  const osmState = new Map();
+  const osmMissed = key => typeof osmMiss[key] === 'number' && Date.now() - osmMiss[key] < OSM_MISS_MS;
+  function osmStateOf(key) {
+    if (!key) return '';
+    return osmState.get(key) || (osmMissed(key) ? 'notfound' : '');
+  }
+
+  function geoSearch(q) {
+    return new Promise(resolve => {
+      const key = 'osm:' + String(q || '').trim().toLowerCase();
+      if (key === 'osm:') return resolve({ ok: false, reason: 'empty' });
+      if (geoFailedRecently(key)) return resolve({ ok: false, reason: 'network' });
+      const pending = geoPending.get(key);
+      if (pending) { pending.resolves.push(resolve); return; }
+      const job = { place: String(q).trim(), key, resolves: [resolve], raw: true };
+      geoPending.set(key, job);
+      geoQueue.push(job);
+      pumpGeo();
+    });
+  }
+
+  function scheduleOsmLocations() {
+    if (osmTimer || osmRunning) return;
+    const wait = Math.max(800, osmPauseUntil - Date.now());
+    osmTimer = setTimeout(() => { osmTimer = 0; resolveOsmLocations(); }, wait);
+  }
+  window.addEventListener('online', () => { osmPauseUntil = 0; scheduleOsmLocations(); });
+
+  // The trip's places with no position from anything better, one entry per
+  // place key (two rows naming one place are one search).
+  function osmWork(trip) {
+    const byKey = new Map();
+    for (const it of trip.items) {
+      if (!isRouteStop(it) || isTravelLeg(it) || !isPlaceType(it)) continue;
+      const lookup = placeFor(it, trip);
+      if (!lookup || !lookup.key || byKey.has(lookup.key)) continue;
+      const rec = canonicalPointFor(it, lookup);
+      if (rec && validCoord(rec.lat, rec.lon)) continue;
+      if (osmMissed(lookup.key)) continue;
+      if (osmState.get(lookup.key) === 'notfound') continue;
+      // with no city no answer can be checked (pickOsmPoint), so none is asked
+      const city = (lookup.area && lookup.area.city) || String(it.location || '').trim();
+      if (!city) continue;
+      byKey.set(lookup.key, { key: lookup.key, query: lookup.query, title: it.title, city, date: it.startDate || '' });
+    }
+    return [...byKey.values()];
+  }
+
+  async function resolveOsmLocations() {
+    const trip = activeTrip();
+    if (osmRunning || !trip || sharedMode || !navigator.onLine || Date.now() < osmPauseUntil) return;
+    const work = osmWork(trip);
+    if (!work.length) return;
+    osmRunning = true;
+    for (const w of work) osmState.set(w.key, 'locating');
+    scheduleDistanceRepaint();
+    let unsaved = 0;
+    try {
+      for (const w of work) {
+        if ((activeTrip() || {}).id !== trip.id || osmRequests >= OSM_SESSION_MAX) break;
+        // the city has to be known before an answer can be judged: ask for it
+        // (the same queue) and come back, rather than call a place missing
+        if (!cityPoint(w.city) && w.city) {
+          const c = await geocode(w.city);
+          if (!c.ok && c.reason === 'network') {
+            for (const x of work) if (x === w || osmState.get(x.key) === 'locating') osmState.set(x.key, 'unavailable');
+            osmPauseUntil = Date.now() + OSM_RETRY_MS;
+            setTimeout(scheduleOsmLocations, OSM_RETRY_MS + 50);
+            break;
+          }
+        }
+        // the address check (pickOsmPoint) is the evidence; a position the
+        // app can vouch for (a trusted city centre, the day's own hotel) is
+        // asked as well, and refuses a point too far from it
+        const gate = venueGateAnchor({ city: w.city, dayCity: w.city, date: w.date });
+        let hit = null, failed = false, capped = false;
+        for (const q of osmQueriesFor(w.query, w.title, w.city)) {
+          if (osmRequests >= OSM_SESSION_MAX) { capped = true; break; }
+          osmRequests++;
+          const ans = await geoSearch(q);
+          if (!ans.ok) { failed = ans.reason === 'network'; if (failed) break; continue; }
+          const p = pickOsmPoint(q, ans.rows, w.city, gate);
+          if (p) { hit = p; break; }
+        }
+        if (capped) break;
+        // the answer arrived after a trip switch: it is not this trip's to keep
+        if ((activeTrip() || {}).id !== trip.id) break;
+        if (hit) {
+          osmState.delete(w.key);
+          unsaved += storeOsmPoint(activeTrip(), w.key, hit);
+          // the rows on screen read it at once from the device cache; the
+          // stored `geo` is what every later render and device reads
+          rememberVenuePoint(w.key, hit);
+          saveVenueCache();
+          // saved as it goes, so a closed tab loses at most a few places
+          if (unsaved >= 10) { save('', null, true); unsaved = 0; }
+        } else if (failed) {
+          for (const x of work) if (x === w || osmState.get(x.key) === 'locating') osmState.set(x.key, 'unavailable');
+          osmPauseUntil = Date.now() + OSM_RETRY_MS;
+          setTimeout(scheduleOsmLocations, OSM_RETRY_MS + 50);
+          break;
+        } else {
+          osmState.set(w.key, 'notfound');
+          osmMiss[w.key] = Date.now();
+          try { localStorage.setItem(OSM_MISS_KEY, JSON.stringify(osmMiss)); } catch { /* best-effort */ }
+        }
+        scheduleDistanceRepaint();
+      }
+    } finally {
+      osmRunning = false;
+      for (const w of work) if (osmState.get(w.key) === 'locating') osmState.delete(w.key);
+      if (unsaved) save('', null, true);
+      scheduleDistanceRepaint();
+    }
+  }
+
+  // Every row of the trip that names this place gets the point; nothing that
+  // already has a position, and nothing Google identified as another place.
+  function storeOsmPoint(trip, key, point) {
+    if (!trip || !Array.isArray(trip.items)) return 0;
+    const rec = osmGeoRecord(point, key, Date.now());
+    if (!rec) return 0;
+    let n = 0;
+    for (const it of trip.items) {
+      const lookup = placeFor(it, trip);
+      if (!lookup || lookup.key !== key) continue;
+      const cur = canonicalPointFor(it, lookup);
+      if (cur && validCoord(cur.lat, cur.lon)) continue;
+      it.geo = { ...rec };
+      n++;
+    }
+    return n;
   }
 
   // The ladder itself, cache-only in every rung: venue coordinates, then the
@@ -7745,14 +7983,22 @@
   // boundaries a saved one passes - placeRecordFrom to build it and
   // normalizePlaceRecord to check it against a vouched-for anchor. Nothing here
   // is trusted that a persisted record would not be.
+  // Last, the item's OpenStreetMap point (resolveOsmLocations): below anything
+  // Google answered for the place the traveller picked or checked, never
+  // written over it, and only while it belongs to the item's current query
+  // and city. Its record keeps the Google ID, if any, beside the OSM point.
   function canonicalPointFor(item, lookup) {
     const saved = itemPlaceRecord(item);
     if (saved && validCoord(saved.lat, saved.lon)) return saved;
+    const osm = () => {
+      const geo = lookup && lookup.key ? itemGeoPoint(item, lookup.key, cityAnchor(String((item && item.location) || '').trim())) : null;
+      return geo ? { id: saved ? saved.id : '', lat: geo.lat, lon: geo.lon, src: 'osm' } : saved;
+    };
     if (!lookup || !lookup.key) return saved;
     const fresh = placeRecordFrom(placesCache.get(lookup.key), lookup.area, Date.now());
-    if (!fresh) return saved;
+    if (!fresh) return osm();
     const checked = normalizePlaceRecord(fresh, { cityPoint: cityAnchor(String((item && item.location) || '').trim()) });
-    return (checked && validCoord(checked.lat, checked.lon)) ? checked : saved;
+    return (checked && validCoord(checked.lat, checked.lon)) ? checked : osm();
   }
   // The airports table is the precise rung for an "(KEF)"-style arrival
   // anchor: exact coordinates, no geocoder, and the file already ships with
@@ -7810,6 +8056,10 @@
   // 'ret' for its end, matching readPoint's attribute families.
   function wantVenue(list, el, anchor) {
     const lookup = distLookupFrom(el, anchor);
+    // a row stamped with its own point (Google's, or OpenStreetMap's) has
+    // nothing to ask Photon for
+    const k = anchor === 'ret' || anchor === 'from' ? anchor : anchor ? 'anchor' : 'dist';
+    if (el && el.dataset && validCoord(el.dataset[k + 'Plat'], el.dataset[k + 'Plon'])) return;
     if (lookup && !venueCache[lookup.key]) list.push(lookup);
   }
   function distLookupFrom(el, anchor) {
@@ -8220,13 +8470,25 @@
     // from one never found: the fix is the same lookup, the cause is not
     const expiredNames = [...new Set(missing.filter(s => chain.rows[s.id].dataset.distExpired === '1')
       .map(s => (chain.rows[s.id].dataset.distLabel || '').trim()).filter(Boolean))];
-    const unplacedNames = missing.filter(s => chain.rows[s.id].dataset.distExpired !== '1')
-      .map(s => (chain.rows[s.id].dataset.distLabel || '').trim());
+    // WHY each one is missing, when the free OpenStreetMap lookup knows:
+    // being looked up now, looked up and not found, or the service did not
+    // answer (resolveOsmLocations). The rest are plain "not located".
+    const osmOf = s => osmStateOf(chain.rows[s.id].dataset.distKey || '');
+    const labelOf = s => (chain.rows[s.id].dataset.distLabel || '').trim();
+    const current = missing.filter(s => chain.rows[s.id].dataset.distExpired !== '1');
+    const namesIn = st => [...new Set(current.filter(s => osmOf(s) === st).map(labelOf).filter(Boolean))];
+    const locatingNames = namesIn('locating');
+    const notFoundNames = namesIn('notfound');
+    const unavailableNames = namesIn('unavailable');
+    const unplacedNames = current.filter(s => !['locating', 'notfound', 'unavailable'].includes(osmOf(s))).map(labelOf);
     const anchorItem = cardEl.dataset.anchorId
       ? (activeTrip() || { items: [] }).items.find(x => x.id === cardEl.dataset.anchorId) : null;
     if (!chain.flightUntimed && anchorItem && cardEl.dataset.anchorKey && cardEl.dataset.anchorLabel
       && !stayIsLocated(anchorItem, savedPlaceLookup(anchorItem))) {
-      unplacedNames.unshift(String(cardEl.dataset.anchorLabel).trim());
+      const st = osmStateOf(cardEl.dataset.anchorKey);
+      const into = st === 'locating' ? locatingNames : st === 'notfound' ? notFoundNames : st === 'unavailable' ? unavailableNames : unplacedNames;
+      const label = String(cardEl.dataset.anchorLabel).trim();
+      if (!into.includes(label)) into.unshift(label);
     }
     // An airport the bundled table cannot place (no code in the title, or a
     // code it does not list) is said out loud once the table has loaded, and
@@ -8242,7 +8504,8 @@
         if (missArr) unplacedNames.push(f.to);
       }
     }
-    const unplaced = [...new Set(unplacedNames.filter(Boolean))].length + expiredNames.length;
+    const plainUnplaced = [...new Set(unplacedNames.filter(Boolean))].length;
+    const unplaced = plainUnplaced + expiredNames.length + locatingNames.length + notFoundNames.length + unavailableNames.length;
     // The external route walks the ORDERED STOPS (dayRoute's `seq`), not the
     // measured legs: a stop the app could not locate is still a place Google
     // Maps can search for by its name or address, so it keeps its place in
@@ -8304,7 +8567,7 @@
       measured ? `straight-line, not routed${approx ? ', partly to city centres' : ''}${back ? (back.to && cardEl.dataset.retLabel && cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? ', ends at tonight\'s stay' : ', incl. the way back') : ''}` : '',
     ].filter(Boolean);
     const warnings = [
-      !measured && unplaced && !flights.length ? 'Distances need located stops' : '',
+      !measured && unplaced > locatingNames.length && !flights.length ? 'Distances need located stops' : '',
       chain.flightUntimed ? 'Set the flight time to see the ground route' : '',
       chain.unordered && chain.unordered.length ? `No time set: ${names(chain.unordered)} not on the route` : '',
       chain.windowOnly && chain.windowOnly.length ? `Time of day only: ${names(chain.windowOnly)} not on the route` : '',
@@ -8318,7 +8581,10 @@
     // with its first note, not with a stray "·"
     const extra = [
       ...notes.map(n => ['dc-route-note', n]),
-      ...(unplaced > expiredNames.length ? [['dc-route-unplaced', unlocatedSummary(unplacedNames)]] : []),
+      ...(locatingNames.length ? [['dc-route-note dc-route-locating', `Locating ${locatingNames.length === 1 ? locatingNames[0] : `${locatingNames.length} places`}…`]] : []),
+      ...(plainUnplaced ? [['dc-route-unplaced', unlocatedSummary(unplacedNames)]] : []),
+      ...(notFoundNames.length ? [['dc-route-unplaced', `${names(notFoundNames)} not found on the map`]] : []),
+      ...(unavailableNames.length ? [['dc-route-unplaced', `${names(unavailableNames)} not located (map search unavailable)`]] : []),
       ...(expiredNames.length ? [['dc-route-unplaced', `${names(expiredNames)}: saved location expired`]] : []),
       ...warnings.map(n => ['dc-route-unplaced', n]),
     ];
@@ -8340,7 +8606,7 @@
       + (flights.length ? ' Flights are not ground travel and are not in the total.' : '')
       + (transfers.length ? ' A transfer (⇄) is a transport whose mode is not set (a ferry, a train, a car): a straight line, never walked or driven here, and not in any Google Maps route.' : '')
       + (approx ? ' Some stops are only placed at their city\'s centre, so those legs are rough.' : '')
-      + (unplaced ? ' A stop the app has not located is left out of the distances, or counted from its city\'s centre when only its city is known (named "not located" either way); "Locate this day\'s places" in the ⋯ menu looks them up on Google.' : '')
+      + (unplaced ? ' Places are located for free from OpenStreetMap, by their name and city, once each. A stop still without a location is left out of the distances, or counted from its city\'s centre when only its city is known; "Locate this day\'s places" in the ⋯ menu looks them up on Google instead, and so does Check rating. A place OpenStreetMap does not have is "not found on the map": a Maps query naming the place more simply (its name and the city) can help.' : '')
       + (expiredNames.length ? ' Google lets an app keep a place\'s position for 29 days, then it must be looked up again; the Google Maps links still open those exact places.' : '');
     const legCount = totals.legCount + transfers.filter(l => l.km > 0).length;
     const totTitle = measured
