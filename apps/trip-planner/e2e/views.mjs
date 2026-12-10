@@ -16,6 +16,7 @@
 //      polar day, phone width)
 //   S4. the sun from a cold geo cache when the weather request fails
 //   S5. no sun from a low-confidence city point
+//   S6. ... but from a place located that day in that city
 import {
   LS_KEY, APP, recorder, freshIds, iso, item, trip, dbOf,
   openApp, readDb, rowCount, tpErrors,
@@ -941,6 +942,36 @@ export async function run({ base, cdpPort }) {
     const conf = await evaluate(s, `(JSON.parse(localStorage.getItem('trip-planner:geo:v3') || '{}')['isla ejemplo'] || {}).conf || ''`);
     await t('tp-views S5: a city located only with low confidence shows no sunrise or sunset', islet.length > 0 && conf === 'low' && k && k.hidden,
       JSON.stringify({ k, conf, asked: islet.length }), s);
+  });
+
+  // S6: the same untrusted city, but the stay that night has a point the
+  // traveller set: the sun is calculated at the stay, never at the namesake,
+  // and the tooltip says whose position it is. (Which POINT is the question
+  // here; the solar arithmetic itself is held to USNO in S3.)
+  const lodgeAt = { lat: 7.74, lon: 98.77 };
+  await withPage('tp-views S6 untrusted city, located stay', {
+    db: dbOf([trip({ name: 'Islet trip', items: [
+      item({ type: 'stay', title: 'Harbour Lodge', location: 'Isla Ejemplo', startDate: '2027-01-13', endDate: '2027-01-16', status: 'booked',
+        geo: { src: 'manual', lat: lodgeAt.lat, lon: lodgeAt.lon, at: Date.now() } }),
+      item({ title: 'Snorkel morning', location: 'Isla Ejemplo', startDate: '2027-01-14', startTime: '09:00' }),
+    ] })]),
+    net: (url) => {
+      if (/^https?:\/\/(localhost|127\.)/.test(url)) return null;
+      if (/nominatim/.test(url)) {
+        return { body: JSON.stringify([{ lat: '11.82', lon: '102.45', name: 'Isla', display_name: 'Isla, Somewhere District, Thailand', importance: 0.12,
+          class: 'place', type: 'islet', addresstype: 'islet', address: { country: 'Thailand', country_code: 'th' } }]), contentType: 'application/json' };
+      }
+      return 'fail';
+    },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="2027-01-14"] .dc-chip-sun:not([hidden])')`, { timeout: 15000 }).catch(() => false);
+    const k = await readSun(s, '2027-01-14');
+    const want = TripLogic.sunTimes('2027-01-14', lodgeAt.lat, lodgeAt.lon, 'Asia/Bangkok');
+    const namesake = TripLogic.sunTimes('2027-01-14', 11.82, 102.45, 'Asia/Bangkok');
+    await t('tp-views S6: the sun is the located stay\'s, not the low-confidence namesake\'s, and the tooltip names the stay',
+      k && !k.hidden && k.rise.includes(want.rise.hm) && k.set.includes(want.set.hm) && !k.set.includes(namesake.set.hm) && /position of Harbour Lodge/.test(k.title),
+      JSON.stringify({ k, want: [want.rise.hm, want.set.hm], namesake: [namesake.rise.hm, namesake.set.hm] }), s);
   });
 
   return R;

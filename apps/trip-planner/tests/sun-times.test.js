@@ -149,3 +149,32 @@ test('with the country zone, Kyoto and Bangkok times need no weather answer (USN
   const bkk = L.sunTimes('2027-01-23', 13.7563, 100.5018, L.countryZone('TH'));
   assert.deepEqual([bkk.rise.hm, bkk.set.hm], ['06:46', '18:14']);
 });
+
+// Where the sun is calculated (2026-12-10): the city's geocode only when
+// trusted; else a place located that day in that city; else nothing.
+test('sunPointFor: a trusted city point is used; an untrusted one never is', () => {
+  const city = { lat: 35.0116, lon: 135.7681 };
+  assert.deepEqual(L.sunPointFor(city, true, [], 'Asia/Tokyo', '2027-01-14'), { lat: 35.0116, lon: 135.7681, from: '' });
+  // a namesake islet 600 km away, low confidence, and nothing located that day
+  assert.equal(L.sunPointFor({ lat: 11.82, lon: 102.45 }, false, [], 'Asia/Bangkok', '2027-01-25'), null);
+});
+
+test('sunPointFor: with an untrusted city, the day\'s located place stands in, and its name is given', () => {
+  const day = [{ lat: 7.74, lon: 98.77, name: 'Harbour Lodge' }, { lat: 7.75, lon: 98.78, name: 'Pier Cafe' }];
+  const p = L.sunPointFor({ lat: 11.82, lon: 102.45 }, false, day, 'Asia/Bangkok', '2027-01-25');
+  assert.deepEqual(p, { lat: 7.74, lon: 98.77, from: 'Harbour Lodge' });
+  // and the times are that place's, not the namesake's (independent: USNO-style
+  // check that they differ by the 600 km, sunset about 20 minutes later)
+  const at = L.sunTimes('2027-01-25', p.lat, p.lon, 'Asia/Bangkok'), wrong = L.sunTimes('2027-01-25', 11.82, 102.45, 'Asia/Bangkok');
+  const min = hm => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+  assert.ok(min(at.set.hm) - min(wrong.set.hm) >= 15, `${at.set.hm} vs ${wrong.set.hm}`);
+});
+
+test('sunPointFor: a zone that cannot be the place\'s clock refuses the stand-in', () => {
+  // a point in Thailand read against New York's zone: 12 hours from its longitude
+  assert.equal(L.sunPointFor(null, false, [{ lat: 7.74, lon: 98.77, name: 'X' }], 'America/New_York', '2027-01-25'), null);
+  // no zone, no times
+  assert.equal(L.sunPointFor(null, false, [{ lat: 7.74, lon: 98.77, name: 'X' }], '', '2027-01-25'), null);
+  // points that are not points are skipped
+  assert.deepEqual(L.sunPointFor(null, false, [{ lat: 'x', lon: 1 }, { lat: 7.74, lon: 98.77, name: 'Y' }], 'Asia/Bangkok', '2027-01-25').from, 'Y');
+});

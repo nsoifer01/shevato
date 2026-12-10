@@ -7490,6 +7490,21 @@ const TripLogic = (() => {
     const p = zoneParts(tz, ms);
     return Math.round((Date.UTC(p.y, p.mo - 1, p.d, p.h, p.m, p.s) - Math.floor(ms / 1000) * 1000) / 60000);
   }
+  // Where the day's sun is calculated. The city's geocode only when the app
+  // trusts it (`trusted`: conf 'confident'): a low-confidence one can be a
+  // namesake hundreds of km away. Otherwise the first located place of that
+  // day in that city (`dayPoints`, the stay first), whose position is real,
+  // provided the zone's offset fits its longitude to within 3.5 hours (a
+  // namesake abroad brings its own country, and so the wrong zone). Null: no
+  // times, never a guess.
+  function sunPointFor(cityPoint, trusted, dayPoints, tz, date) {
+    if (trusted && cityPoint && validCoord(cityPoint.lat, cityPoint.lon)) return { lat: Number(cityPoint.lat), lon: Number(cityPoint.lon), from: '' };
+    const p = (Array.isArray(dayPoints) ? dayPoints : []).find(x => x && validCoord(x.lat, x.lon));
+    if (!p || !validTimeZone(tz) || !isIsoDate(date)) return null;
+    const off = zoneOffsetMin(tz, Date.parse(date + 'T12:00:00Z')) / 60;
+    if (Math.abs(off - Number(p.lon) / 15) > 3.5) return null;
+    return { lat: Number(p.lat), lon: Number(p.lon), from: String(p.name || '') };
+  }
   // The rise and set of `date` (YYYY-MM-DD) in the city at lat/lon, as wall
   // clock times in `tz`. The day is the solar day around that date's LOCAL
   // noon, so a sunset that falls after midnight (Reykjavik in June) is still
@@ -14331,7 +14346,7 @@ const TripLogic = (() => {
     placesLocationUpdates, pickVenueFeature, validCoord, resultKey,
     osmPlaceName, osmQueriesFor, osmAddressEvidence, classifyOsmRows, pickOsmPoint, osmGeoRecord, normalizeGeoRecord, itemGeoPoint,
     itemGeoState, geoIsExplicit, isNotAPlace, parseManualPoint, countryZone, normalizeGeoProvider, retryAfterMs, geoLeaseActive,
-    sunTimes, validTimeZone,
+    sunTimes, validTimeZone, sunPointFor,
     placeUnresolved, unlocatedSummary, legsBoundToStay,
     SAME_SPOT_KM, sameSpot, unmeasurableLeg, warnablePair, distancePoint, dayAnchor, dayDistanceChain, contradictoryPair,
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,

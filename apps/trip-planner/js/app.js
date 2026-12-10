@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 107;
+  const TP_BUILD = 108;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -182,7 +182,7 @@
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
     osmQueriesFor, osmAddressEvidence, classifyOsmRows, osmGeoRecord, normalizeGeoRecord, itemGeoPoint,
     itemGeoState, geoIsExplicit, isNotAPlace, parseManualPoint, countryZone, normalizeGeoProvider, retryAfterMs, geoLeaseActive,
-    sunTimes, validTimeZone,
+    sunTimes, validTimeZone, sunPointFor,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
     isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legOriginStay, legStayRef, remapLegStayRefs, legArrivalIata, parseTravelArrival, directionsUrl, legTravelMode, impossibleHops, warnablePair,
@@ -3963,8 +3963,13 @@
     // (an islet of the same name on the other coast), and its times
     // would be wrong by many minutes. Picking the city from the suggestions
     // makes the point trusted.
-    const pt = k && geoCache[k] && geoCache[k].conf === TRUSTED_GEO_CONF ? geoCache[k] : null;
-    const t = pt ? sunTimes(date, pt.lat, pt.lon, zoneOf(place)) : null;
+    // When it is not trusted, a place located on that day in that city stands
+    // in (sunPointFor): the sun at the hotel is the answer anyway.
+    const entry = k ? geoCache[k] : null;
+    const trusted = !!(entry && entry.conf === TRUSTED_GEO_CONF);
+    const zone = zoneOf(place);
+    const pt = sunPointFor(entry, trusted, trusted ? [] : sunDayPoints(date, k), zone, date);
+    const t = pt ? sunTimes(date, pt.lat, pt.lon, zone) : null;
     if (!t) { slot.hidden = true; return; }
     const when = ev => `${ev.hm}${ev.shift ? ` (${ev.shift > 0 ? 'next' : 'previous'} day)` : ''}`;
     const mark = ev => (ev.shift ? `<small class="dc-sun-shift" title="${ev.shift > 0 ? 'The next day' : 'The previous day'}, local time">${ev.shift > 0 ? '+1' : '-1'}</small>` : '');
@@ -3977,9 +3982,27 @@
       words = `Sunrise ${when(t.rise)}, sunset ${when(t.set)}`;
     }
     slot.innerHTML = html;
-    slot.title = `${words}, ${place} local time. Calculated on this device from the date and the city's position, to about a minute, for a flat horizon.`;
+    slot.title = `${words}, ${place} local time. Calculated on this device from the date and ${pt.from ? `the position of ${pt.from} (the city's own location is not confirmed)` : "the city's position"}, to about a minute, for a flat horizon.`;
     slot.hidden = false;
     chip.querySelector('.dc-chip-sep').hidden = !chip.querySelector('.dc-chip-city').textContent;
+  }
+  // The located places of `date` in the city `cityKey` (lower case): the
+  // stays covering it first, then that day's stops. Only points the app
+  // trusts (canonicalPointFor: one the traveller set, Google's, or an
+  // OpenStreetMap match it accepted).
+  function sunDayPoints(date, cityKey) {
+    const trip = activeTrip();
+    if (!trip || !cityKey) return [];
+    const inCity = it => String(it.location || '').trim().toLowerCase() === cityKey;
+    const rows = trip.items.filter(it => it && inCity(it) && isRouteStop(it) && !isTravelLeg(it) && isPlaceType(it)
+      && (isStay(it) ? (it.startDate <= date && date <= (it.endDate || it.startDate)) : it.startDate === date));
+    rows.sort((a, b) => (isStay(b) ? 1 : 0) - (isStay(a) ? 1 : 0));
+    const out = [];
+    for (const it of rows) {
+      const rec = canonicalPointFor(it, placeFor(it, trip));
+      if (rec && validCoord(rec.lat, rec.lon)) out.push({ lat: rec.lat, lon: rec.lon, name: it.title });
+    }
+    return out;
   }
   function paintSunFor(place) {
     const k = String(place || '').trim().toLowerCase();

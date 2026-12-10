@@ -240,9 +240,21 @@ largest difference was one minute; the tests allow two.
   40-day run two destinations were geocoded, with low confidence, to a
   namesake islet on the opposite coast (about 600 km away) and to a namesake
   peak in another province, so their times were wrong by up to about 15
-  minutes while agreeing with SunCalc for the wrong point. Picking the city
-  from the location suggestions stores a confident point. The climate line
-  still uses such a point (unchanged here).
+  minutes (computed for one January day: sunset 20 minutes early at the
+  islet, 5 at the peak) while agreeing with SunCalc for the wrong point.
+  Picking the city from the location suggestions stores a confident point.
+  Hiding alone cost days whose point was in fact right, so an untrusted city
+  falls back to a place LOCATED that day in that city (`sunPointFor`: the
+  stay covering the date first, then the day's stops; only points
+  `canonicalPointFor` trusts), named in the tooltip: the sun at the hotel is
+  the answer anyway. Its zone is still the city geocode's country, which an
+  OpenStreetMap match shares by construction (`countrycodes`); for a point the
+  traveller typed, the only check is that the zone's offset is within 3.5
+  hours of the longitude's solar time. A first idea, showing a nearby
+  low-confidence city point marked approximate, was dropped: telling "nearby"
+  needs a located place that day, and that place is the better point. On the
+  40-day run this restored 3 of the 8 hidden days; the rest have no located
+  place yet. The climate line still uses the city point (unchanged here).
 - **Painted when the point arrives, not when the weather does.** The slot was
   repainted only after a climate or forecast answer, so with an empty geocode
   cache and a failed weather request the sun never appeared although the
