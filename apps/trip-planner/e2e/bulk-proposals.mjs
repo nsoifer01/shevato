@@ -659,7 +659,11 @@ export async function run({ base, cdpPort }) {
         return refused;
       })()`);
       await t('full origin: the seeded origin really is full (a 5,000-character write is refused by Chromium)', filled === 'QuotaExceededError', filled, s);
-      const snapOthers = `Object.fromEntries(${JSON.stringify(OTHER_DATA)}.map(k => [k, localStorage.getItem(k)]))`;
+      // a length and FNV-1a digest per key, computed in the page: the values
+      // themselves are megabytes on a full origin, and shipping them through
+      // CDP outlasted the driver's 45 s send timeout on a local Chromium 158
+      const snapOthers = `(() => { const h = v => { if (v === null) return null; let x = 2166136261; for (let i = 0; i < v.length; i++) { x ^= v.charCodeAt(i); x = Math.imul(x, 16777619); } return v.length + ':' + (x >>> 0); };
+        return Object.fromEntries(${JSON.stringify(OTHER_DATA)}.map(k => [k, h(localStorage.getItem(k))])); })()`;
       const differs = (a, b) => OTHER_DATA.filter((k) => a[k] !== b[k]);
       const othersBefore = await evaluate(s, snapOthers);
       const before = await fullItems(s, Lt.id);
