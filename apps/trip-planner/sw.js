@@ -33,7 +33,7 @@
  * feature rather than the page.
  */
 
-const CACHE_VERSION = '2.7.28';
+const CACHE_VERSION = '2.7.29';
 const PRECACHE = `trip-precache-${CACHE_VERSION}`;
 const RUNTIME = `trip-runtime-${CACHE_VERSION}`;
 
@@ -46,7 +46,7 @@ const RUNTIME = `trip-runtime-${CACHE_VERSION}`;
 const ESSENTIAL_URLS = [
   './',
   './index.html',
-  './css/styles.css?v=81',
+  './css/styles.css?v=82',
   './js/trip-logic.js?v=73',
   './js/app.js?v=106',
   '../../assets/css/main.css',

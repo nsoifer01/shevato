@@ -3543,9 +3543,12 @@
   .tp-places .pl-row {
     background: var(--bg-raised); border: 1px solid var(--border-soft);
     border-radius: 10px; padding: 8px 10px; margin-bottom: 6px;
-    display: flex; flex-direction: column; gap: 4px; min-width: 0;
+    /* the Plan my day picker's global .pl-row centres its items */
+    display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0;
   }
   .tp-places .pl-head { font-size: 14px; overflow-wrap: anywhere; }
+  /* main.css paints every b #555555, 2:1 on this card */
+  .tp-places .pl-head b { color: var(--text); }
   .tp-places .pl-meta, .tp-places .pl-q, .tp-places .pl-where { font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
   .tp-places .pl-state { font-size: 12.5px; font-weight: 600; color: var(--text-dim); }
   .tp-places .pl-notfound .pl-state, .tp-places .pl-ambiguous .pl-state,

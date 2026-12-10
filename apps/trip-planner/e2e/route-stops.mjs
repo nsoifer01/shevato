@@ -1160,6 +1160,12 @@ export async function run({ base, cdpPort }) {
       const opened = await evaluate(s, `document.getElementById('placesOverlay').classList.contains('open')`);
       const rows0 = await evaluate(s, `document.querySelectorAll('#placesList .pl-row').length`);
       await t(`${L}: Fix locations opens Place locations with the three places`, opened && rows0 === 3, `${opened} ${rows0}`, s);
+      // the place name readable (main.css paints b #555) and each row's lines
+      // full width (the Plan my day picker's global .pl-row centres items)
+      const look = await evaluate(s, `(() => { const r = document.querySelector('#placesList .pl-row'), b = r.querySelector('.pl-head b'), h = r.querySelector('.pl-head');
+        return { b: getComputedStyle(b).color, wide: Math.round(h.getBoundingClientRect().width) >= Math.round(r.clientWidth - 2 * parseFloat(getComputedStyle(r).paddingLeft)) - 1 }; })()`);
+      await t(`${L}: each place's name is in the text colour, not main.css's #555, and its lines are full width`,
+        look && look.b !== 'rgb(85, 85, 85)' && look.wide, JSON.stringify(look), s);
       await clickSel(s, '#placesJob [data-pl="job"]', { settle: 300 });
       await waitForExpr(s, `!document.querySelector('#placesJob [data-pl="stop"]') && /Looked up/.test(document.getElementById('placesJob').textContent)`, { timeout: 30000 }).catch(() => false);
       const msg = await evaluate(s, `document.getElementById('placesJob').textContent.replace(/\\s+/g, ' ').trim()`);
