@@ -621,5 +621,104 @@ export async function run({ base, cdpPort }) {
       `${status} | ${JSON.stringify(fieldChanges(before, after))}`, s);
   });
 
+  /* ===== L. a REALLY full origin (2026-12-09): Chromium's own quota, not a fake throw. 40 updates with long notes and
+     Photon stalled. The trip write gives up derivable caches (this app's, and the FPL Planner's declared-derivable
+     cache) and never another app's data; with nothing left to give up the batch is refused whole, the cards stay,
+     and Apply all after room frees stores exactly the batch. ===== */
+  freshIds();
+  const Lt = bulkTrip('Full origin E2E', 40);
+  const photon = [];
+  const fullNet = (url) => {
+    if (/photon\.komoot\.io/.test(url)) { photon.push(url); return 'hold'; }
+    return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+  };
+  // Long notes, all different, under DETAILS_MAX (5000): 40 x ~4.6k chars is ~185k more to store.
+  // The app trims notes, so none may end on a space. The second batch is 300 characters longer per item, so it needs room.
+  const longNotes = (i, tag, len) => (`${tag} ${i}: ` + Array.from({ length: 140 }, (_, k) => `step ${k + 1} for stop ${i}, allow time and carry water;`).join(' ')).slice(0, len).trim();
+  const longBatch = (tag, len) => Lt.items.filter((x) => /^Viewpoint/.test(x.title))
+    .map((x, i) => ({ op: 'update', match: { id: x.id }, set: { details: longNotes(i + 1, tag, len), ...(i < 3 ? { mapsQuery: `Harbour Gymnasium ${i + 1} Porto` } : {}) } }));
+  // Notes over 500 characters are stored split (packDetailsForStorage); compare the whole text, as the app reads it.
+  const fullItems = (s, id) => evaluate(s, `(()=>{ const db = JSON.parse(localStorage.getItem('trip-planner:v1'));
+    window.TripLogic.unpackDetailsFromStorage(db); return (db.trips.find(t => t.id === ${JSON.stringify(id)}) || { items: [] }).items })()`);
+  // Every key here is seeded by this block and removed in its finally: openApp clears only trip-planner:* keys.
+  const OTHER_DATA = ['maptapRivalsGames', 'gymTrackerSessions', 'marioKartWorldRaces', 'shevato:sync-conflict:e2e-full', 'shevato:sync-base:tripPlannerApp'];
+  const DERIVABLE = ['trip-planner:visa:v1', 'fpl-planner:cache:event/1/live', 'fpl-planner:cache:fixtures'];
+  await withPage('full origin', { db: dbOf([Lt]), stores: { [TIER_KEY]: 'copy' }, net: fullNet }, async (s) => {
+    try {
+      // other apps' data and the sync engine's keys, then derivable caches, then a filler (other-app DATA) that takes
+      // the origin to within 2,000 characters of Chromium's real limit
+      const filled = await evaluate(s, `(()=>{
+        const put = (k, n, ch) => localStorage.setItem(k, ch.repeat(n));
+        put('maptapRivalsGames', 300000, 'm'); put('shevato:sync-conflict:e2e-full', 50000, 'c'); put('shevato:sync-base:tripPlannerApp', 400, 'b');
+        put('trip-planner:visa:v1', 300000, 'v'); put('fpl-planner:cache:event/1/live', 600000, 'f'); put('fpl-planner:cache:fixtures', 200000, 'x');
+        let lo = 0, hi = 6000000;
+        while (hi - lo > 1000) { const mid = (lo + hi) >> 1; try { put('gymTrackerSessions', mid, 'g'); lo = mid; } catch (e) { if (e.name !== 'QuotaExceededError') return 'seed: ' + e.name; hi = mid; } }
+        put('gymTrackerSessions', lo, 'g');
+        let refused = '';
+        try { localStorage.setItem('e2e-probe', 'p'.repeat(5000)); localStorage.removeItem('e2e-probe'); } catch (e) { refused = e.name; }
+        return refused;
+      })()`);
+      await t('full origin: the seeded origin really is full (a 5,000-character write is refused by Chromium)', filled === 'QuotaExceededError', filled, s);
+      const snapOthers = `Object.fromEntries(${JSON.stringify(OTHER_DATA)}.map(k => [k, localStorage.getItem(k)]))`;
+      const differs = (a, b) => OTHER_DATA.filter((k) => a[k] !== b[k]);
+      const othersBefore = await evaluate(s, snapOthers);
+      const before = await fullItems(s, Lt.id);
+      // the Days view looks each venue up on Photon; every one of those requests is held, never answered
+      await switchView(s, 'days', 600);
+      for (let i = 0; i < 50 && !photon.length; i++) await sleep(100, 'the venue lookups start');
+      await openPanel(s);
+      const batch1 = longBatch('Plan', 4600);
+      await pasteCards(s, batch1, 40);
+      await clickSel(s, `${BAR} [data-bulk="apply-all"]`, { settle: 250 });
+      await pressYes(s);
+      await waitForExpr(s, `/^Applied 40 changes/.test((document.querySelector('${BAR} .apb-status')||{}).textContent||'')`, { timeout: 15000 });
+      const after1 = await fullItems(s, Lt.id);
+      const want1 = new Map(batch1.map((a) => [a.match.id, a.set]));
+      await t('full origin: all 40 long notes are stored, with the place searches, and nothing else changed',
+        fieldChanges(before, after1).every((c) => want1.has(c.id) && (c.field === 'details' || c.field === 'mapsQuery'))
+        && [...want1].every(([id, set]) => { const x = after1.find((y) => y.id === id); return x.details === set.details && (!set.mapsQuery || x.mapsQuery === set.mapsQuery); }),
+        JSON.stringify(fieldChanges(before, after1).slice(0, 4)), s);
+      const d1 = differs(othersBefore, await evaluate(s, snapOthers));
+      await t('full origin: other apps\' data and the sync engine\'s keys are byte-identical', d1.length === 0, JSON.stringify(d1), s);
+      const left = await evaluate(s, `${JSON.stringify(DERIVABLE)}.filter(k => localStorage.getItem(k) !== null)`);
+      await t('full origin: room came from derivable caches only (at least one was given up)', left.length < DERIVABLE.length, JSON.stringify(left), s);
+      await t('full origin: Photon lookups were in flight, never answered, and the save did not wait for them', photon.length > 0, `${photon.length} held`, s);
+
+      // nothing derivable left, and the origin full again: the next batch is refused whole
+      await evaluate(s, `(()=>{ ${JSON.stringify(DERIVABLE)}.forEach(k => localStorage.removeItem(k));
+        let lo = 0, hi = 6000000;
+        while (hi - lo > 1000) { const mid = (lo + hi) >> 1; try { localStorage.setItem('marioKartWorldRaces', 'k'.repeat(mid)); lo = mid; } catch { hi = mid; } }
+        localStorage.setItem('marioKartWorldRaces', 'k'.repeat(lo)); return 1 })()`);
+      const othersFull = await evaluate(s, snapOthers);
+      const batch2 = longBatch('Revised plan', 4900);
+      await pasteCards(s, batch2, 80);
+      await evaluate(s, `([...document.querySelectorAll('#assistMessages .assist-proposals.ap-bulk-host')].at(-1).dataset.e2e = 'second', 1)`);
+      const bar2 = '#assistMessages [data-e2e="second"] > .ap-bulk';
+      await clickSel(s, `${bar2} [data-bulk="apply-all"]`, { settle: 250 });
+      await pressYes(s);
+      await waitForExpr(s, `/none of the 40 changes was applied/.test((document.querySelector('${bar2} .apb-status')||{}).textContent||'')`, { timeout: 15000 });
+      const status2 = await evaluate(s, `(document.querySelector('${bar2} .apb-status')||{}).textContent||''`);
+      await t('full origin: the refusal names the real cause and says the suggestions are kept',
+        /storage for shevato\.com is full/.test(status2) && /suggestions are still here/.test(status2), status2, s);
+      await t('full origin: the refused batch stored nothing and every other key is unchanged',
+        JSON.stringify(await fullItems(s, Lt.id)) === JSON.stringify(after1) && differs(othersFull, await evaluate(s, snapOthers)).length === 0,
+        JSON.stringify(differs(othersFull, await evaluate(s, snapOthers))), s);
+      await t('full origin: all 40 refused cards are still pending', (await pendingTitles(s)).length === 40, String((await pendingTitles(s)).length), s);
+
+      // the traveller frees room (here: the filler goes), then presses Apply all again
+      await evaluate(s, `(localStorage.removeItem('marioKartWorldRaces'), 1)`);
+      await clickSel(s, `${bar2} [data-bulk="apply-all"]`, { settle: 250 });
+      await pressYes(s);
+      await waitForExpr(s, `/^Applied 40 changes/.test((document.querySelector('${bar2} .apb-status')||{}).textContent||'')`, { timeout: 15000 });
+      const after2 = await fullItems(s, Lt.id);
+      const want2 = new Map(batch2.map((a) => [a.match.id, a.set.details]));
+      await t('full origin: the retry stores exactly the second batch',
+        fieldChanges(after1, after2).every((c) => want2.has(c.id) && c.field === 'details')
+        && [...want2].every(([id, d]) => after2.find((y) => y.id === id).details === d), JSON.stringify(fieldChanges(after1, after2).slice(0, 4)), s);
+    } finally {
+      await evaluate(s, `(${JSON.stringify([...OTHER_DATA, ...DERIVABLE, 'e2e-probe'])}.forEach(k => localStorage.removeItem(k)), 1)`);
+    }
+  });
+
   return R;
 }

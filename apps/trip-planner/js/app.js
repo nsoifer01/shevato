@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 101;
+  const TP_BUILD = 102;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -158,7 +158,7 @@
     proposalAttention, proposalBase, planProposalBatch, itemFieldChanges, wordDiff, diffExcerpt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
     agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
-    packDetailsForStorage, unpackDetailsFromStorage, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
+    packDetailsForStorage, unpackDetailsFromStorage, setItemMakingRoom, isQuotaError, newestByAt, DEAD_CACHE_KEYS, RETIRED_TOOL_KEYS, trimGeoCache, isAutoGeoEntry, geoEntryRank, venueEntryRank, mergeLocationStore, isPickedVenue, venueFresh, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown, parseNote,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -188,6 +188,12 @@
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
     matchSampleTrip, sampleTripOptions, buildSampleTrip,
   } = window.TripLogic;
+  // Stores this app renamed away and no build reads (trip-logic
+  // DEAD_CACHE_KEYS), and what the retired World Cup tools left that the owner
+  // approved removing (RETIRED_TOOL_KEYS): they go at boot instead of holding
+  // room in the origin every app shares until a save fails. By exact name, so
+  // running it again removes nothing more.
+  for (const k of [...DEAD_CACHE_KEYS, ...RETIRED_TOOL_KEYS]) { try { localStorage.removeItem(k); } catch { /* best effort */ } }
 
   // ---------- state ----------
   // An older copy that rewrote the visible part of a long note left its
@@ -305,6 +311,31 @@
   // in the canonical key order every export uses (canonicalTripFile).
   const serializeDb = () => JSON.stringify(canonicalTripFile(packDetailsForStorage(db)));
   function markSaved() { lastSaved = serializeDb(); lastSavedKey = historyKey(); }
+  // Why the last refused write was refused: 'quota' (the origin is full even
+  // after the derivable caches were given up, see setItemMakingRoom) or the
+  // exception's name. Every "could not save" message reads it, so none of them
+  // says "storage is full" about an error that was something else.
+  let saveFailure = null;
+  // The ONE write of the trip db. Throws nothing; a refusal is recorded above.
+  function writeDb(text) {
+    const r = setItemMakingRoom(localStorage, LS_KEY, text);
+    if (r.ok) return true;
+    saveFailure = r.quota ? 'quota' : ((r.error && r.error.name) || 'Error');
+    if (!r.quota) console.error('Trip Planner: the trip could not be stored', r.error);
+    return false;
+  }
+  // The reason, worded to sit inside "Could not save (...)".
+  // Picks (places, hotels, venues) this page holds that storage refused: they
+  // are written again with every later write of their store and after every
+  // stored save (retryUnsavedPicks), and each set empties once a write lands.
+  // Declared here, above save(), because save() can run during boot.
+  const unsavedGeoPicks = new Set();
+  const unsavedVenuePicks = new Set();
+  function saveFailureText() {
+    return saveFailure === 'quota'
+      ? 'this device\'s storage for shevato.com is full; every app on the site shares it, and this app\'s re-downloadable caches were already cleared to make room'
+      : `the browser refused the write: ${saveFailure || 'unknown error'}`;
+  }
   function noteRewrittenNotes(n) { if (n > 0) rewrittenNotesPending += n; }
 
   // `okMsg` is the confirmation for this change. It is passed in rather than
@@ -322,7 +353,7 @@
     // (the item form stamping a picked venue's coordinates, an accept writing
     // its place record), so none of them can key a place off a stale city.
     resetPlaceContext();
-    let ok = true;
+    let ok = false;
     try {
       // The synced activeTripId is left as it arrived (see openTripId) unless
       // it names a trip that no longer exists: older copies of the app answer a
@@ -334,18 +365,26 @@
       // quota-exceeded setItem left the history believing this state was
       // stored when it never reached disk, so the next Undo reversed a change
       // that only ever existed in memory.
-      localStorage.setItem(LS_KEY, next);
-      if (!outsideHistory && lastSavedKey !== null && key !== lastSavedKey) {
-        undoPast.push(lastSaved);
-        if (undoPast.length > HISTORY_MAX) undoPast.shift();
-        undoFuture.length = 0;
+      ok = writeDb(next);
+      if (ok) {
+        if (!outsideHistory && lastSavedKey !== null && key !== lastSavedKey) {
+          undoPast.push(lastSaved);
+          if (undoPast.length > HISTORY_MAX) undoPast.shift();
+          undoFuture.length = 0;
+        }
+        lastSaved = next;
+        lastSavedKey = key;
       }
-      lastSaved = next;
-      lastSavedKey = key;
     }
-    catch (err) { ok = false; }
+    catch (err) {
+      // a throw before the write (serialising the db) is not a full storage
+      ok = false;
+      saveFailure = (err && err.name) || 'Error';
+      console.error('Trip Planner: the trip could not be stored', err);
+    }
     setSaveFailed(!ok);
     if (ok && okMsg) toast(okMsg, undoFn ? undoThisSave(undoFn) : null);
+    if (ok) retryUnsavedPicks();
     return ok;
   }
 
@@ -373,7 +412,9 @@
     // and clears the state (an import) says it in its own words instead.
     if (failed) {
       queueMicrotask(() => {
-        if (saveFailed) toastError('Could not save: this device\'s storage is full. Your changes stay in this tab only until it closes.');
+        if (saveFailed) toastError(saveFailure === 'quota'
+          ? 'Could not save: this device\'s storage is full (every app on shevato.com shares it). Your changes stay in this tab only until it closes.'
+          : `Could not save (${saveFailureText()}). Your changes stay in this tab only until it closes.`);
       });
     }
   }
@@ -385,7 +426,7 @@
     b.id = 'saveBanner';
     b.className = 'save-banner';
     b.innerHTML = `
-      <span class="sb-text">⚠️ Changes are NOT being saved (storage may be full). They will be lost when you close this tab.</span>
+      <span class="sb-text">⚠️ Changes are NOT being saved (${esc(saveFailure === 'quota' ? 'this device\'s storage is full' : saveFailureText())}). They will be lost when you close this tab.</span>
       <span class="sb-actions"><button type="button" class="btn primary" id="saveBannerBackup">Download a backup of all data</button></span>`;
     const wrap = document.querySelector('.tp-wrap');
     wrap.insertBefore(b, wrap.firstChild);
@@ -406,8 +447,10 @@
     const restored = db.trips.find(t => !had.has(t.id));
     if (restored) setOpenTrip(restored.id);
     lastSavedKey = historyKey();
-    try { localStorage.setItem(LS_KEY, serializeDb()); setSaveFailed(false); }
-    catch { setSaveFailed(true); }
+    let stored = false;
+    try { stored = writeDb(serializeDb()); }
+    catch (err) { saveFailure = (err && err.name) || 'Error'; }
+    setSaveFailed(!stored);
     render();
   }
   // Accepting a proposal consumes its card. Undo puts the trip back, so it has
@@ -3862,6 +3905,10 @@
   // v2: the value changed meaning (a 5-year normal, not one year's readings), so
   // a cached v1 number would be a different claim under the same label.
   const WEATHER_KEY = 'trip-planner:weather:v2';
+  // One place+month per entry, about 70 characters, and nothing ever expired
+  // them: the newest 300 are kept, which covers far more destinations than any
+  // trip has, so a cap never costs a re-download a traveller would notice.
+  const WEATHER_CACHE_MAX = 300;
   let weatherCache = {};
   try { weatherCache = JSON.parse(localStorage.getItem(WEATHER_KEY) || '{}') || {}; } catch { weatherCache = {}; }
   const weatherInflight = new Map();
@@ -4023,6 +4070,7 @@
       if (s.lo == null || s.hi == null) return null;
       const rec = { at: Date.now(), lo: s.lo, hi: s.hi, wet: s.wet };
       weatherCache[key] = rec;
+      weatherCache = newestByAt(weatherCache, WEATHER_CACHE_MAX);
       try { localStorage.setItem(WEATHER_KEY, JSON.stringify(weatherCache)); } catch { /* best effort */ }
       return rec;
     })()
@@ -5292,8 +5340,8 @@
       // ever reads it.
       const lookup = placeFor(it, trip);
       if (lookup) {
-        rememberVenuePoint(lookup.key, { lat: venuePick.lat, lon: venuePick.lon });
-        saveVenueCache();
+        rememberVenuePoint(lookup.key, { lat: venuePick.lat, lon: venuePick.lon }, true);
+        saveVenueCache(lookup.key, it.title);
       }
     }
     // the same save tidies the manual order: the group this item joined or left
@@ -6180,7 +6228,7 @@
           // already failed to save is still only in memory, so its warning stays
           setSaveFailed(failedBefore);
           render();
-          toastError('Import failed: this device is out of storage space. Nothing was changed.');
+          toastError(`Import failed: ${saveFailure === 'quota' ? 'this device is out of storage space (every app on shevato.com shares it)' : `the trip could not be saved (${saveFailureText()})`}. Nothing was changed.`);
           return;
         }
         render();
@@ -7084,11 +7132,39 @@
   // v3: entries gained `conf` (the match confidence classifyGeoMatch recorded).
   // The visa dialog refuses to name a country without it, so a v2 entry written
   // before that field existed would silently empty a returning traveller's visa
-  // list. Bumping the key re-fetches once instead; this is a pure network cache
-  // and holds no user data.
+  // list. Bumping the key re-fetches once instead.
+  // NOT a pure network cache: the hotels and places the traveller picks from a
+  // list are stored here too (`picked: true`, see trimGeoCache), so the store
+  // is never given up for room and only automatic entries are ever trimmed.
   const GEO_KEY = 'trip-planner:geo:v3';
   let geoCache = {};
   try { geoCache = JSON.parse(localStorage.getItem(GEO_KEY) || '{}') || {}; } catch { geoCache = {}; }
+  // A location store as stored right now ({} when absent or unreadable).
+  function storedLocations(key) {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) || '{}');
+      return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    } catch { return {}; }
+  }
+  // THE one write of the geocode store. Another tab may have written it since
+  // this page read it, so the write merges with what is stored now
+  // (mergeLocationStore): an automatic answer never removes or replaces
+  // another tab's pick, and this page adopts what that tab added. `pick`
+  // writes it like data, making room from the caches when the origin is full.
+  function writeGeoStore(changedKeys, pick) {
+    const changed = new Set([...changedKeys, ...unsavedGeoPicks]);
+    geoCache = mergeLocationStore(storedLocations(GEO_KEY), geoCache, changed, geoEntryRank);
+    trimGeoCache(geoCache);
+    const json = JSON.stringify(geoCache);
+    let r;
+    if (pick || unsavedGeoPicks.size) r = setItemMakingRoom(localStorage, GEO_KEY, json);
+    else {
+      try { localStorage.setItem(GEO_KEY, json); r = { ok: true }; }
+      catch (e) { r = { ok: false, quota: isQuotaError(e), error: e }; }  // a lookup is best effort
+    }
+    if (r.ok) unsavedGeoPicks.clear();
+    return r;
+  }
   for (const old of ['trip-planner:geo:v1', 'trip-planner:geo:v2']) {
     try { localStorage.removeItem(old); } catch { /* old cache format */ }
   }
@@ -7186,22 +7262,27 @@
             // the larger areas it sits in, for place lookups (resolveAreaNames)
             admin: geoAdminNames(row.address, job.place),
           };
-          // A refresh only ADDS the hierarchy to an entry that predates it: the
-          // coordinate and confidence other features already read stay put.
-          const prev = job.refresh && geoCache[job.key];
-          geoCache[job.key] = prev ? { ...prev, admin: hit.admin } : hit;
-          // Bounded like the venue cache (which has a TTL and a 300 cap):
-          // this one grew forever, every route-dialog experiment included, on
-          // the same localStorage budget save() runs out of. Entries carry no
-          // timestamp, so eviction is oldest-INSERTED first (string-keyed
-          // object order), which is close enough for a network cache.
-          const geoKeys = Object.keys(geoCache);
-          for (const old of geoKeys.slice(0, Math.max(0, geoKeys.length - 500))) delete geoCache[old];
-          try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
-          settle({ ok: true, ...hit });
+          // The answer is read against the store as it is NOW, not as it was
+          // when the request left: the traveller may have picked this very
+          // place while it was in flight (the Place field warms its city as
+          // they type). A pick, or an entry that may be one, stands, and
+          // every caller waiting on this job gets it rather than the answer.
+          const cur = geoCache[job.key];
+          if (!(cur && !isAutoGeoEntry(cur) && (!job.refresh || Array.isArray(cur.admin)))) {
+            // A refresh only ADDS the hierarchy to an entry that predates it:
+            // the coordinate and confidence other features already read stay put.
+            geoCache[job.key] = job.refresh && cur ? { ...cur, admin: hit.admin } : hit;
+            // Bounded like the venue cache (which has a TTL and a 300 cap):
+            // entries carry no timestamp, so eviction is oldest-INSERTED first,
+            // and only among entries known to be automatic (trimGeoCache).
+            writeGeoStore([job.key], false);
+          }
+          settle({ ok: true, ...geoCache[job.key] });
         } else if (job.refresh && geoCache[job.key]) {
-          geoCache[job.key] = { ...geoCache[job.key], admin: [] };
-          try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
+          if (!Array.isArray(geoCache[job.key].admin)) {
+            geoCache[job.key] = { ...geoCache[job.key], admin: [] };
+            writeGeoStore([job.key], false);
+          }
           settle({ ok: true, ...geoCache[job.key] });
         } else {
           geoMisses.add(job.key);
@@ -7234,13 +7315,56 @@
   // is one re-lookup per venue still on screen.
   const VENUE_GEO_KEY = 'trip-planner:venuegeo:v2';
   let venueCache = {};
-  try { venueCache = normalizeVenueCache(JSON.parse(localStorage.getItem(VENUE_GEO_KEY) || '{}'), Date.now()); }
-  catch { venueCache = {}; }
-  function saveVenueCache() {
-    try { localStorage.setItem(VENUE_GEO_KEY, JSON.stringify(venueCache)); } catch { /* cache is best-effort */ }
+  const venueChanged = new Set();
+  // THE one write of the venue store, merged with what is stored now for the
+  // same reason as writeGeoStore, then held to the store's rules
+  // (normalizeVenueCache: an automatic point older than 29 days goes from
+  // storage too, not only from this page).
+  function writeVenueStore(changedKeys, pick) {
+    const changed = new Set([...(changedKeys || []), ...unsavedVenuePicks]);
+    venueCache = normalizeVenueCache(
+      mergeLocationStore(storedLocations(VENUE_GEO_KEY), venueCache, changed, venueEntryRank), Date.now());
+    const json = JSON.stringify(venueCache);
+    let r;
+    if (pick || unsavedVenuePicks.size) r = setItemMakingRoom(localStorage, VENUE_GEO_KEY, json);
+    else {
+      try { localStorage.setItem(VENUE_GEO_KEY, json); r = { ok: true }; }
+      catch (e) { r = { ok: false, quota: isQuotaError(e), error: e }; }  // a lookup is best effort
+    }
+    if (r.ok) unsavedVenuePicks.clear();
+    return r;
   }
-  function rememberVenuePoint(key, coord) {
-    rememberVenue(venueCache, key, coord, Date.now());
+  {
+    const raw = storedLocations(VENUE_GEO_KEY);
+    venueCache = normalizeVenueCache(raw, Date.now());
+    // an expired or malformed entry is removed from storage, not just skipped
+    if (Object.keys(raw).length !== Object.keys(venueCache).length) writeVenueStore([], false);
+  }
+  // `pickKey`/`label`: the store now holds a venue the traveller picked, so it
+  // is written like data and a refusal is said (pickNotStored).
+  function saveVenueCache(pickKey = null, label = '') {
+    const keys = [...venueChanged];
+    venueChanged.clear();
+    if (pickKey) unsavedVenuePicks.add(pickKey);
+    const r = writeVenueStore(keys, !!pickKey);
+    if (!r.ok && pickKey) pickNotStored(label, r);
+  }
+  function rememberVenuePoint(key, coord, picked = false) {
+    rememberVenue(venueCache, key, coord, Date.now(), picked);
+    venueChanged.add(String(key == null ? '' : key).trim());
+  }
+  // The entry for a key, or null. An automatic point that has passed 29 days
+  // on an open page is dropped here (and from storage, once), so a long-lived
+  // tab never keeps serving coordinates the terms say must go.
+  let venueExpirySweep = 0;
+  function venueRec(key) {
+    const k = String(key || '');
+    const rec = k ? venueCache[k] : null;
+    if (!rec) return null;
+    if (isPickedVenue(rec) || venueFresh(rec, Date.now())) return rec;
+    delete venueCache[k];
+    if (!venueExpirySweep) venueExpirySweep = setTimeout(() => { venueExpirySweep = 0; writeVenueStore([], false); }, 0);
+    return null;
   }
 
   // Photon is a free, shared, unpaid service: the hotel picker debounces at
@@ -7275,7 +7399,7 @@
       if (added >= VENUE_PASS_MAX || venueLookups + venueQueue.length >= VENUE_SESSION_MAX) break;
       const lookup = (w && typeof w === 'object') ? w : { query: w, key: placeCacheKey(w), city: '' };
       const key = lookup.key;
-      if (!key || !lookup.query || venueCache[key] || venueQueued.has(key) || venueMisses.has(key)) continue;
+      if (!key || !lookup.query || venueRec(key) || venueQueued.has(key) || venueMisses.has(key)) continue;
       // the ratings call is in flight for this exact venue and answers with a
       // better point; asking Photon too would be the same lookup twice
       if (placesQueue.isPending(key)) continue;
@@ -7291,7 +7415,7 @@
   function pumpVenue() {
     while (venueBusy < VENUE_CONCURRENCY && venueQueue.length) {
       const job = venueQueue.shift();
-      if (venueCache[job.key]) { venueQueued.delete(job.key); continue; }
+      if (venueRec(job.key)) { venueQueued.delete(job.key); continue; }
       venueBusy++;
       venueLookups++;
       fetchVenuePoint(job).finally(() => {
@@ -7381,8 +7505,19 @@
   // read a coordinate a Hokkaido lookup wrote.
   function venuePoint(key) {
     const k = String(key || '');
-    const rec = k && venueCache[k];
+    const rec = venueRec(k);
     return rec ? { key: 'v:' + k, lat: rec.lat, lon: rec.lon } : null;
+  }
+  // The venue the traveller picked for this row, or null.
+  function pickedVenuePoint(key) {
+    const rec = venueRec(key);
+    return rec && isPickedVenue(rec) ? { key: 'v:' + String(key), lat: rec.lat, lon: rec.lon } : null;
+  }
+  // A hotel or place the traveller picked, stored under its own name.
+  function pickedNamedPoint(name) {
+    const key = String(name || '').trim().toLowerCase();
+    const hit = key && geoCache[key];
+    return hit && hit.picked === true && validCoord(hit.lat, hit.lon) ? { key: 'c:' + key, lat: hit.lat, lon: hit.lon } : null;
   }
   function cityPoint(name) {
     const key = String(name || '').trim().toLowerCase();
@@ -7484,6 +7619,23 @@
     const anchor = cityAnchor(city);
     const cityKey = fallback ? fallback.key : ('c:' + String(city || '').trim().toLowerCase());
     const tag = (p, precision) => (p ? { ...p, precision, cityKey } : null);
+    // A PICK OUTRANKS THE CANONICAL RECORD (2026-12-10). The record below is
+    // often filled in the background after the pick (persistResolvedPlaces
+    // fills an empty slot from a lookup of the row's name and area), and that
+    // lookup is checked only against the area, so it can land on another
+    // branch of the same chain. The traveller's own choice from a list is the
+    // better answer for where the row is. Only the POSITION: the record's
+    // place ID still builds every link. A pick still has to lie in the row's
+    // vouched-for city, the same gate any venue point passes. A picked hotel
+    // is keyed by its name, not its area, so it also has to differ from the
+    // city's own centroid (see isCentroidInDisguise below) and needs a
+    // vouched-for anchor to be judged against at all.
+    const pickedVenue = pickedVenuePoint(key);
+    if (pickedVenue && plausiblePlacePoint(pickedVenue, anchor)) return tag(pickedVenue, VENUE_PRECISION);
+    const pickedDoor = name ? pickedNamedPoint(name) : null;
+    if (pickedDoor && anchor && plausiblePlacePoint(pickedDoor, anchor) && !(fallback && sameSpot(pickedDoor, fallback))) {
+      return tag(pickedDoor, VENUE_PRECISION);
+    }
     if (canon && validCoord(canon.lat, canon.lon)) {
       return tag({ key: canon.id ? 'p:' + canon.id : ('v:' + String(key || '')), lat: Number(canon.lat), lon: Number(canon.lon) }, VENUE_PRECISION);
     }
@@ -7810,7 +7962,7 @@
   // 'ret' for its end, matching readPoint's attribute families.
   function wantVenue(list, el, anchor) {
     const lookup = distLookupFrom(el, anchor);
-    if (lookup && !venueCache[lookup.key]) list.push(lookup);
+    if (lookup && !venueRec(lookup.key)) list.push(lookup);
   }
   function distLookupFrom(el, anchor) {
     if (!el) return null;
@@ -8414,7 +8566,7 @@
       // cache entry resolveOriginPoint will read (see legDestStay).
       const target = distTargetFor(spec.item);
       const lookup = placeFor(target);
-      if (lookup && !venueCache[lookup.key]) {
+      if (lookup && !venueRec(lookup.key)) {
         wanted.push({ query: lookup.query, key: lookup.key, city: (target.location || '').trim(),
           date: isIsoDate(target.startDate) ? target.startDate : '', dayCity: spec.city || '' });
       }
@@ -8955,6 +9107,35 @@
   // A shared or imported trip carries only the location STRING, so the
   // recipient's browser re-geocodes it through Nominatim and lands back on
   // the old, gated behaviour. That is a safe degradation, not a regression.
+  // A pick is the traveller's choice, not a cache line: it is marked (see
+  // trimGeoCache) and written like data, making room from the caches when the
+  // shared origin is full, rather than dropped at the first refusal.
+  function persistGeoPick(key, label) {
+    unsavedGeoPicks.add(key);
+    const r = writeGeoStore([key], true);
+    if (!r.ok) pickNotStored(label, r);
+  }
+  // A pick the browser would not store is still used on this page, and is
+  // written again with the next change (retryUnsavedPicks): the traveller is
+  // told both, in the words the trip's own save failure uses.
+  let pickWarned = false;
+  function pickNotStored(label, r) {
+    const why = r.quota
+      ? 'this device\'s storage for shevato.com is full, and every app on the site shares it'
+      : `the browser refused the write: ${(r.error && r.error.name) || 'unknown error'}`;
+    console.error('Trip Planner: a picked location could not be stored', r.quota ? 'QuotaExceededError' : (r.error && r.error.name));
+    pickWarned = true;
+    toastError(`The exact location you picked for "${label}" could not be saved (${why}). It is used on this page, and saving it is tried again with your next change.`);
+  }
+  function retryUnsavedPicks() {
+    if (!unsavedGeoPicks.size && !unsavedVenuePicks.size) return;
+    const geo = unsavedGeoPicks.size ? writeGeoStore([], true) : { ok: true };
+    const venue = unsavedVenuePicks.size ? writeVenueStore(null, true) : { ok: true };
+    if (geo.ok && venue.ok && pickWarned) {
+      pickWarned = false;
+      toast('The exact location you picked is now saved on this device');
+    }
+  }
   function rememberPickedPlace(row) {
     if (!row || row.inTrip || !Number.isFinite(row.lat)) return;
     const key = String(row.value || '').trim().toLowerCase();
@@ -8963,9 +9144,10 @@
       lat: row.lat, lon: row.lon, name: row.value,
       cc: row.cc, country: row.country, conf: 'confident',
       admin: row.region && String(row.region).trim().toLowerCase() !== key ? [String(row.region).trim()] : [],
+      picked: true,
     };
     geoMisses.delete(key);
-    try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
+    persistGeoPick(key, row.value);
   }
 
   const renderPlaceRow = row => ({
@@ -9085,9 +9267,10 @@
       lat: row.lat, lon: row.lon, name: row.value,
       cc: row.cc, country: row.country, conf: 'confident',
       admin: row.region && String(row.region).trim().toLowerCase() !== key ? [String(row.region).trim()] : [],
+      picked: true,
     };
     geoMisses.delete(key);
-    try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
+    persistGeoPick(key, row.value);
     // Filling an EMPTY Place field is a convenience; overwriting a filled one
     // would fight a traveller who deliberately wrote "Gion, Kyoto".
     const loc = $('#inLocation');
@@ -11887,7 +12070,7 @@
       // as they were before the import, as the JSON import does
       setSaveFailed(failedBefore);
       render();
-      toastError('The trip could not be saved (storage may be full), so nothing was added.');
+      toastError(`The trip could not be saved (${saveFailureText()}), so nothing was added.`);
       return false;
     }
     const snapshot = lastSaved;
@@ -14332,7 +14515,7 @@
     assistUndo.set(entry, fn);
     if (assistUndo.size > HISTORY_MAX) assistUndo.delete(assistUndo.keys().next().value);
   }
-  const PROPOSAL_SAVE_FAILED = 'Could not save (this device\'s storage is full), so nothing was changed.';
+  const proposalSaveFailed = () => `Could not save (${saveFailureText()}), so nothing was changed.`;
 
   // What a closed-hours refusal says, for the card's dialog and the batch's
   // note alike. A date Google flags as special (a holiday or an event) says
@@ -14503,7 +14686,7 @@
     if (done.aborted) { assistActions.delete(pid); markProposalStale(card); refreshBulkBarOf(card); return; }
     // Storage refused the write and the trip is back as it was: the card stays
     // exactly as it is, ready to be pressed again, and says nothing happened.
-    if (done.failed) { putCardBack(); toastError(PROPOSAL_SAVE_FAILED); refreshBulkBarOf(card); return; }
+    if (done.failed) { putCardBack(); toastError(proposalSaveFailed()); refreshBulkBarOf(card); return; }
     if (keptEdited) toast('You edited the earlier pick, so it was kept; the new choice was added alongside it.');
     // the undo history covers the DATA via the save() choke point; the card is
     // not data, so its restore rides along on the same history entry
@@ -14828,7 +15011,7 @@
       // Nothing was written and nothing in memory changed: every card stays
       // exactly as it was, so the traveller can try again once there is room.
       const msg = done.failed
-        ? `Could not save (this device's storage is full), so none of the ${plural(sorted.apply.length, 'change')} was applied.`
+        ? `Could not save (${saveFailureText()}), so none of the ${plural(sorted.apply.length, 'change')} was applied. The suggestions are still here: apply them again once there is room.`
         : 'The trip changed while applying, so nothing was applied. Try again.';
       toastError(msg);
       setBulkStatus(box, msg);
@@ -15279,8 +15462,8 @@
   function toastError(msg) { toast(msg, null, { error: true }); }
   // A display preference applies at once; a full storage only costs keeping it.
   function storePref(key, value, msg) {
-    try { localStorage.setItem(key, value); } catch {
-      toastError(`${msg} for this visit. It could not be saved on this device (storage is full).`);
+    try { localStorage.setItem(key, value); } catch (err) {
+      toastError(`${msg} for this visit. It could not be saved on this device (${isQuotaError(err) ? 'storage is full' : `the browser refused the write: ${(err && err.name) || 'unknown error'}`}).`);
       return;
     }
     toast(msg);

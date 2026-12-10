@@ -413,8 +413,8 @@ export async function run({ base, cdpPort }) {
     await t('tp-ui H: picking stores the bare hotel name and keeps the typed city',
       picked.title === 'Novotel Bangkok Sukhumvit' && picked.place === 'Bangkok', JSON.stringify(picked), s);
     const geo = await evaluate(s, `(JSON.parse(localStorage.getItem('trip-planner:geo:v3')||'{}')['novotel bangkok sukhumvit']||null)`);
-    await t('tp-ui H: the pick seeds the geocode cache with the hotel own coordinates',
-      !!geo && Math.abs(geo.lat - 13.7390) < 0.001 && Math.abs(geo.lon - 100.5600) < 0.001 && geo.conf === 'confident',
+    await t('tp-ui H: the pick seeds the geocode cache with the hotel own coordinates, marked as a pick',
+      !!geo && Math.abs(geo.lat - 13.7390) < 0.001 && Math.abs(geo.lon - 100.5600) < 0.001 && geo.conf === 'confident' && geo.picked === true,
       JSON.stringify(geo), s);
 
     // The title combobox belongs to the STAY and ACTIVITY types, checked per
@@ -551,8 +551,8 @@ export async function run({ base, cdpPort }) {
       const rec = (JSON.parse(localStorage.getItem('trip-planner:venuegeo:v2')||'{}'))[key] || null;
       return { key, rec, place: it.location, date: it.startDate };
     })()`);
-    await t('tp-ui V: a picked venue seeds its own coordinates for the saved item',
-      !!seeded.rec && Math.abs(seeded.rec.lat - 35.6494) < 0.001 && Math.abs(seeded.rec.lon - 139.7897) < 0.001,
+    await t('tp-ui V: a picked venue seeds its own coordinates for the saved item, marked as a pick',
+      !!seeded.rec && Math.abs(seeded.rec.lat - 35.6494) < 0.001 && Math.abs(seeded.rec.lon - 139.7897) < 0.001 && seeded.rec.picked === true,
       JSON.stringify(seeded), s);
 
     // A retyped title is a different place, so the coordinates must NOT follow it
