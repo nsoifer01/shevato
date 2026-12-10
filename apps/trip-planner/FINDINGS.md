@@ -4,6 +4,191 @@ Living document. State the best current understanding; rewrite rather than
 append. Read together with `README.md` (what the app is) - this file is the
 why, the traps, and the invariants.
 
+## A full origin: the trip outranks the caches (2026-12-09)
+
+The owner's report: a 28-update reply (gym logistics, notes up to 4,112
+characters) was recognized, "Apply all (28)" said "Could not save (this
+device's storage is full), so none of the 28 changes was applied", and the
+console showed a Photon request timing out.
+
+**Root cause, measured.** The storage really was full. A read-only copy of the
+owner's Chrome profile held 478 shevato.com localStorage keys totalling
+5,241,774 characters, against Chromium's limit of about 5 MiB per origin,
+which every app on the site shares. Re-running the real file over that exact
+state reproduced the refusal: `setItem('trip-planner:v1', ...)` threw
+`QuotaExceededError` for a 163,246-character value (150,585 stored). Over an
+empty origin the same file applied all 28. Most of the origin was derivable
+caches: the FPL Planner's client cache (2.0M: three finished gameweeks' live
+data at about 0.5M each, plus fixtures), this app's visa dataset (370K) and a
+venue store no build reads any more (`venuegeo:v1`, 27K). The trip itself was
+150K. The FPL cache wrote until a write failed and only then trimmed its own
+entries (`apps/fpl-planner/js/data/api.js`, `writeCache`), and each finished
+gameweek's live data was never read again, so it filled whatever room existed;
+freeing room once would have been undone by the next FPL visit. It now has a
+budget (FPL FINDINGS, ledger row 59, and the root FINDINGS, "One localStorage
+origin, one budget"), so the reclaim below is the fallback, not the routine.
+
+**The fix.** `writeDb` is the one write of the trip (save and undo/redo both
+go through it), and it calls `setItemMakingRoom` (trip-logic). On a GENUINE
+quota refusal (`isQuotaError`: `QuotaExceededError`,
+`NS_ERROR_DOM_QUOTA_REACHED`, codes 22/1014) it gives up derivable caches one
+at a time and retries after each, stopping as soon as the write fits:
+dead stores first (`venuegeo:v1`, `weather:v1`), then the largest of this
+app's caches (visa, forecasts, climate normals, rates) and of the keys under
+the FPL Planner's `CACHE_PREFIX`. Nothing else is ever a candidate: no other
+app's data, no `shevato:*` sync key, no setting, and neither the geocode nor
+the venue store, because both hold places the traveller picked (see "Picked
+places are data" below). None of the candidates is in a sync namespace, so giving
+one up is never a delete on another device. On the owner's state the dead
+`venuegeo:v1` alone made room and all 27 still-pending changes applied (the
+28th already matched the trip, so it stays a card reading "changes nothing").
+
+**The other half: the message was a guess.** `save()` caught every exception
+and every caller said "storage is full". It now records why (`saveFailure`:
+`'quota'` or the exception's name, logged to the console), and every message
+reads it (`saveFailureText`): the batch, one card, the agenda and JSON
+imports, the banner, the first-failure toast and display preferences. On
+the owner's report the claim happened to be true; a serialization error or a
+`SecurityError` would have been reported as a full storage too.
+
+**What was verified, and how.**
+- *The batch is one write.* `bulkCommit` applies every proposal to a copy of
+  the items and calls `save()` once (`commitProposalWrite`); undo history is
+  in memory only, so no intermediate write or snapshot reaches storage. One
+  card and a batch share `commitProposalWrite`, so they share the write path.
+- *A refusal is atomic.* `commitProposalWrite` puts the items array back,
+  the cards stay pending, and the stored value is untouched (the browser
+  keeps the old value when `setItem` throws).
+- *Local and cloud agree.* `sync-system/sync-immediate.js` calls the native
+  `setItem` BEFORE forwarding, so a refused write never reaches the sync layer;
+  `storage-room.test.mjs` runs that script for real to pin it.
+- *Photon is independent.* Venue lookups (`fetchVenuePoint`, 7-second abort)
+  run from the Days view's distance chips after a render; nothing on the save
+  path awaits them. Block L of `e2e/bulk-proposals.mjs` holds every Photon
+  request unanswered while it applies 40 updates.
+
+**Bounded caches of its own.** Two of this app's stores only ever grew:
+`venuegeo:v1` and `weather:v1`, renamed away and read by no build, are
+removed at boot (`DEAD_CACHE_KEYS`; caches, never the traveller's data), and
+the typical-weather store `weather:v2` (one ~70-character entry per place and
+month, never expired) keeps its newest 300 by `at` (`newestByAt`). The other
+stores were already bounded: automatic geocodes 500, automatic venue points
+300, forecasts by age, the visa dataset one copy refreshed monthly. These are
+entry caps, not character limits: about 0.49M at today's entry sizes, nearly
+all of it the visa dataset.
+
+**Picked places are data, not cache (2026-12-10).** Two stores mix the
+traveller's choices with automatic lookups under the same keys every reader
+uses. `geo:v3` holds the free geocoder's answers (Nominatim) AND the hotels
+and places picked from the Stay and Place lists (`rememberPickedHotel`,
+`rememberPickedPlace`, Photon and Open-Meteo points); it holds no Google
+coordinate, its only writers are those three. `venuegeo:v2` holds Google's
+and Photon's venue points AND venues picked from the activity title list
+(`rememberPickedVenue`, stored when the item is saved). Before, a pick was
+just another line: a cap could drop it, the venue expiry did, a Google answer
+overwrote it, both stores were reclaim candidates, and four more ways lost or
+ignored it (below). Now:
+- a pick is written with `picked: true`;
+- only entries KNOWN to be automatic are trimmed: a geocode entry carrying
+  `kind` (every Nominatim answer since 2026-08-23, never a pick;
+  `trimGeoCache`, used by every write), a venue entry without the marker
+  (`rememberVenue`, `normalizeVenueCache`);
+- a picked venue never expires and an automatic answer never replaces it;
+- **a lookup already in flight cannot overwrite a pick.** `pumpGeo` re-reads
+  the entry when Nominatim answers and keeps a non-automatic one (a refresh
+  only adds `admin` where it was missing). Before, a pick made while the
+  place's own lookup was out was replaced by it seconds later, and a route
+  measured from the prefecture instead of the pick;
+- **a write merges with what another tab stored.** Both stores are written by
+  `writeGeoStore` / `writeVenueStore`, which read the stored object and merge
+  it with this page's per key (`mergeLocationStore`): keys this page changed
+  win unless the stored entry ranks higher (pick 2, unknown 1, automatic 0),
+  and every other key keeps the stored entry unless this page's ranks higher.
+  Before, each write was the whole in-memory object, so a stale tab's next
+  write erased the other tab's picks. Last write still wins between two
+  picks of the same key, which is the later choice;
+- **a pick the browser refuses is said, kept, and retried.** It is written
+  with `setItemMakingRoom`; on failure a toast names the place and the cause
+  (the site's shared storage being full, or the browser's error name), says
+  it is still used on this page, and the pick is held in `unsavedGeoPicks` /
+  `unsavedVenuePicks`. Every later write of the store, and every successful
+  trip save (`retryUnsavedPicks`), tries again; success says so once. Before,
+  a refusal was one console line;
+- **a pick outranks the trip's stored place for position.** `placePoint` asks
+  for a picked venue (`pickedVenuePoint`) and a picked hotel by name
+  (`pickedNamedPoint`) BEFORE `item.place`, each only when plausible for the
+  day (`plausiblePlacePoint`, and the doorstep rung's same-spot check). A
+  record's `place` is filled by a background lookup checked only against the
+  area, so it can be another branch tens of km away; a pick is what the
+  traveller chose. Only the position changes: the record's place id still
+  builds the links and the travel lookups;
+- **expired automatic venue points leave storage and open pages.** Boot
+  rewrites the store without them; `venueRec` refuses one that expired while
+  the page stayed open and sweeps the store. Before, an expired entry stayed
+  in storage until some later write, and `venuePoint` used it at any age;
+- **a full origin thins the two stores before giving anything else up.**
+  `setItemMakingRoom`, after dead stores and whole caches, rewrites each
+  store keeping only non-automatic entries (`keepNotAutomatic`), geo first;
+  picks and unmarked entries are never dropped. Neither store is a whole-key
+  reclaim candidate.
+
+What could not be settled, and how it is handled: picks are OLDER than `kind`
+(the pickers date from 2026-07-26/27), so a geocode entry with neither `kind`
+nor `picked` may be an old pick or an old lookup. It is never trimmed or
+given up, and since the store holds no Google data, keeping it carries no
+licensing term. An unmarked VENUE entry cannot be told from Google's
+coordinates, which Service Specific Terms 14.3 lets us keep only 30 days, so
+unmarked venue entries keep the 29-day expiry they always had; a venue picked
+before this change therefore still lapses on that schedule, and the row falls
+back to its normal lookup. A pick is Photon's (OpenStreetMap) point, not
+Google's, which is why a marked pick may be kept.
+
+Where a pick survives: a reload in the same browser, yes. Another device,
+cloud sync, Export JSON and import, and a share link: no. Picks live only in
+the two device stores, which are not synced (the sync keys are `trip-planner:v1`
+and the three unit settings) and not part of an item (`CANONICAL_ITEM_FIELDS`
+carries `place`, the Google record, not a pick). What does travel everywhere
+is `item.place`. The smallest way to carry a pick would be an optional item
+field holding the pick's coordinate; that sends an OpenStreetMap point to
+Firestore and into exports and shares, which needs a privacy.html change and
+an attribution line, so it is the owner's decision and is not built.
+
+Guards: `tests/picked-places.test.mjs` (20 behavioural tests through the
+booted app: the held-lookup race, two tabs, refusal for quota and for another
+error with retry and reload, precedence shown by the route and the agenda's
+warnings, venue expiry with a moving clock, the thinning order; 13 of the 20
+fail on the code before round 5, two of them only because the helpers are
+new), and `e2e/ui.mjs` blocks H and V assert a real pick is stored marked.
+
+**What the retired World Cup tools left goes at boot too.** `wcf-players`,
+`wcf-squads`, `wcf-rounds`, `sp-wc-cache` (0.84M on the owner's device) and,
+with the owner's approval, the odds-provider API key `sp-wc-key` were written
+by the tools removed on 2026-07-19 and are read, written or synced by nothing
+now (`storage-room.test.mjs` searches every source file). They are removed by
+exact name (`RETIRED_TOOL_KEYS`), never by prefix: the same tools kept a
+saved squad (`wcf-squad`), two settings and kickoff odds with their results
+under the same prefixes, and the owner chose to keep those. The removal
+lives here because this is the app the full origin hurt and its boot already
+drops dead stores; `assets/js/main.js` would reach every page, but it is an
+unversioned jQuery-wrapped script with no unit harness.
+
+**Across apps.** `tests/cross-app-storage.test.mjs` runs the real FPL client
+and this app on ONE quota-limited storage seeded with the owner's measured
+mix: a season of FPL visits between trip edits, the owner's pre-fix state (an
+old FPL client's 2M and a full origin) with a 28-update long-notes import,
+50 back-and-forth switches, and a genuinely full origin. Against master's code
+three of its four fail.
+
+**Trap for tests:** a fake full storage must throw a real
+`DOMException(..., 'QuotaExceededError')`. Three older tests threw
+`new Error('QuotaExceededError')`, whose `name` is `Error`, which is exactly
+the misclassification this round removed; they were corrected.
+
+**Not this app's:** `shevato:sync-conflict:*` copies are user data and never
+a candidate; the sync engine bounds them itself (root FINDINGS, "One
+localStorage origin, one budget"). The World Cup keys the owner kept are
+never touched.
+
 ## Planning state is not booking status (2026-12-09)
 
 **Report.** An optional bar, the boat trip not chosen and a beach club that

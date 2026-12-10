@@ -8,6 +8,129 @@ shared `assets/` (CSS, JS, the auth modal, the sync banner), `sync-system/`,
 lives in `apps/<app>/FINDINGS.md`; this file follows the same living-document
 rule (rewrite, merge, delete; never an append-only diary).
 
+## One localStorage origin, one budget (2026-12-10)
+
+Every app on shevato.com writes to ONE localStorage quota: 5,242,880
+characters (key plus value) in Chromium, measured by filling it. A Trip
+Planner batch of 28 updates was refused on 2026-12-09 because the owner's
+origin was within 1,106 characters of that limit, and most of it was
+re-downloadable copies (Trip Planner FINDINGS, "A full origin"). What holds the
+space, measured on read-only copies of the owner's Chrome profile on
+2026-12-09 and 2026-12-10:
+
+| What | Size | Kind | Bound |
+| --- | --- | --- | --- |
+| `fpl-planner:cache:*` | 2.0M (12-09), 0 (12-10) | derivable | was none: one ~0.5M `event/N/live` per gameweek, never read once N passed; now `PERSIST_BUDGET_CHARS` = 1.2M characters, enforced, oldest dropped before a write |
+| `wcf-players`, `wcf-squads`, `wcf-rounds`, `sp-wc-cache`, `sp-wc-key` | 0.84M | caches of the World Cup tools removed 2026-07-19 (f535fc88), and the odds-provider API key their pages stored | removed at Trip Planner boot by exact name (`RETIRED_TOOL_KEYS`); the key with the owner's approval |
+| `wcf-squad`, `sp-wc-auto`, `sp-wc-sound`, `sp-wc-locks`, `sp-wc-results` | 37K | what those tools kept that is not a cache: a saved squad, two settings, odds frozen at kickoff and the results scored against them | no reader since 2026-07-19, cannot grow; kept by the owner's decision |
+| `shopifySelectors` | 0.3K | unknown: never in this repository's history | kept |
+| `shevato:sync-conflict:*` | 0.47M (12-09), 0.62M (12-10) | recovery copies of user data | at most 20 and 1.0M characters together, never the newest copy of a value; see below |
+| `trip-planner:visa:v1` | 0.37M | derivable | one dataset, refetched monthly; its size is set upstream |
+| other Trip Planner caches | ~0.03M | derivable | entry caps: typical weather 300 (~19K), forecasts by age, rates one copy; two dead stores removed at boot |
+| `trip-planner:geo:v3`, `trip-planner:venuegeo:v2` | ~0.03M | automatic lookups (derivable) AND the places, hotels and venues the traveller picked (data) | automatic entries capped (geocodes 500, ~65K at ~130 per entry; venues 300, ~32K); picks never trimmed or expired; never given up to make room (Trip Planner FINDINGS, "Picked places are data") |
+| `maptapRivalsDailyCities/<date>` | 41K over 182 days | per-day puzzle cities | ~82K a year; past days feed its predictions, so not treated as a cache |
+| apps' own data and `shevato:sync-base:*` | ~1.4M | user data | grows with use |
+
+**The policy, and what is actually enforced.** Derivable caches are bounded
+so the origin keeps room for data. The FPL Planner's persisted cache is the
+one CHARACTER budget in code: 1.2M (its working set is ~0.99M: fixtures, the
+current gameweek's live data, the manager's own entries). The Trip Planner's
+caches are bounded by ENTRY counts, not characters: at their caps and today's
+entry sizes they come to about 0.49M, almost all of it the visa dataset, whose
+size nobody here controls. Together that is about 1.7M, roughly a third of the
+quota, and every cache write is best effort (a refused write keeps the copy in
+memory and never fails a request). On top of that, the one write that must not
+fail, the Trip Planner's trip, reclaims derivable caches on a genuine
+`QuotaExceededError` (`setItemMakingRoom`): the fallback for an origin filled
+anyway.
+
+**Why not IndexedDB.** Its quota is a share of the disk rather than 5 MiB, so
+moving the big caches there would also stop them competing with data. It was
+not done because the problem was unbounded growth, which a budget fixes with a
+few lines in one function, while IndexedDB is asynchronous: the FPL client
+reads its cache synchronously inside `fetchPath`, and moving it would change
+read order and timing in code the FPL regression rules guard, for room the
+budget already leaves free. Revisit it only if a cache that cannot be
+bounded small enough appears.
+
+**Conflict copies: what they are, and how they are bounded.** The sync
+engine (`preserveConflictCopy` in `sync-system/storage-sync-robust.js`) keeps
+the LOSING side of a conflict as a plain device-local key: when a record both
+devices changed keeps the cloud's version (`record-conflict`, this device's
+value saved), when one whole value replaces another (`local-superseded`,
+`remote-superseded`), and when signed-out work meets the account's parked data
+(`parked-account-work`). Derived keys never get one. The notice that announces
+a conflict offers the copy as a JSON download
+(`__shevatoDownloadConflictCopies`); nothing restores it automatically. Every
+copy is the WHOLE value, and the cap is 20 copies, oldest dropped. On the
+owner's device on 2026-12-10, 9 of the 20 were `trip-planner:v1` (0.53M of
+0.62M), and every one of them named a single conflicting record, `trips`:
+the trip value's records are its top-level fields, so the record that
+conflicted IS the whole trip list. Keeping only the conflicting records would
+therefore save nothing for the trip. Exact duplicates were 4 of 20 copies,
+24K of 617K, so de-duplicating is not worth a change to the sync engine
+either. Six of the trip copies were made within one hour on 2026-12-06 (two
+devices editing the same trip), each a full trip.
+
+The retention policy (owner-approved 2026-12-10,
+`planConflictRetention` in `sync-system/sync-helpers.mjs`): at most 20 copies
+(`CONFLICT_COPY_MAX_COUNT`) and 1,000,000 characters for all copies together
+(`CONFLICT_COPY_MAX_CHARS`, key plus value as stored). Over either limit, the
+oldest copies go first, but never the newest copy of each key, so the latest
+loss of every value stays recoverable. When the protected copies alone exceed
+a limit (one copy larger than 1.0M, or more than 20 keys each with one copy)
+they are all kept and the engine logs a warning: the budget gives way, the
+only copy of a value does not. Worst case: 1.0M, plus at most one copy per
+synced key beyond it. With it, enforced caches (1.2M) plus conflict copies
+(1.0M) plus the Trip Planner's capped caches (~0.49M) leave about 2.5M of the
+5.24M for user data, which today is ~1.6M including the trip. The cost: a run
+of conflicts on one big value (the 12-06 hour) keeps roughly six full trips
+instead of up to twenty versions.
+
+The policy runs only when a new copy is written, never at start, so the
+copies already on a device stay as they are until then (the owner's 20, 0.62M,
+fit it anyway).
+
+**The copies on the device are the truth, not the index.** The index
+(`shevato:sync-conflicts`) is a list kept beside the copies, and it can be
+wrong: an interrupted write or a hand-cleared key leaves it naming a copy that
+is gone, and a failed index write or another tab leaves a stored copy out of
+it. Every copy carries its own key, reason and time, so the engine rebuilds
+the list from storage instead (`conflictCopiesOnDevice`: the
+`shevato:sync-conflict:` keys themselves, plus the index's ids and this page's
+own copies for a storage that cannot list its keys), reads each copy back,
+and decides retention, protection and listing (`listConflictCopies`) from the
+copies that parse and name their key. So the newest copy of a value is
+protected only if it is really there; a copy whose index write failed is
+still listed, downloadable and counted; a copy that cannot be read is never
+counted, protected or removed; a removal that fails leaves the copy listed;
+and the index is rewritten from the result after every write, best effort.
+Copies are ordered by their own `at`, then by id, and ids carry a per-page
+counter, so copies written in the same millisecond keep their order.
+
+When the browser refuses the new copy, the engine first removes unprotected
+copies oldest-first, retrying after each; if that is not enough, the copy is
+kept in memory for the page, still readable and downloadable, and the
+conflict's record says `stored: false` with `failure` (`quota`, or the error's
+name). Both notices (`assets/js/sync-status.js`, the Gym Tracker's own) then
+say so without claiming it was saved: storage is full for a quota refusal,
+"this device would not store it (<name>)" otherwise, and "Download the copy".
+Such a copy stays on offer across later conflicts until it is downloaded or
+the notice is dismissed: each notice holds every unstored copy it has seen,
+adds "an earlier version from this page could not be kept either" to the next
+conflict's text, and its button hands the engine all of them. A download the
+engine could not make keeps the offer. A copy not downloaded is gone when the
+page closes (owner-accepted). Guards: the RETENTION and DEVICE TRUTH cases in
+`sync-system/tests/storage-sync-conflicts.test.mjs` (four DEVICE TRUTH cases
+fail on the engine before), and the unstored-copy cases in
+`assets/js/tests/sync-status.test.js` and
+`apps/gym-tracker/tests/sync-status.test.mjs` (five fail on the notices
+before).
+
+**The owner's remaining keys.** The non-cache World Cup keys (`wcf-squad`,
+`sp-wc-auto`, `sp-wc-sound`, `sp-wc-locks`, `sp-wc-results`),
+`shopifySelectors` and MapTap Rivals' data stay by the owner's decision.
+
 ## What accretes here is untracked, and the tracked tree is already clean (2026-09-17)
 
 A full stale-artifact sweep of the repository found **nothing removable under

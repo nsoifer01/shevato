@@ -749,3 +749,55 @@ export function normaliseBaseIndex(base) {
   }
   return { kind: 'records', entries: base };
 }
+
+// Recovery copies (storage-sync-robust.js preserveConflictCopy) share the one
+// localStorage quota every app on the site writes to, and each copy is a whole
+// value (a trip is ~0.15M characters). Owner-approved policy, 2026-12-10: at
+// most 20 copies and 1,000,000 characters together, the oldest dropped first,
+// but never the NEWEST copy of a value, so the latest version each conflict
+// set aside stays recoverable. Older copies of the same value are the
+// redundant history the budget trims.
+export const CONFLICT_COPY_MAX_COUNT = 20;
+// A browser's "storage is full" refusal: Chrome, Safari and Firefox name it
+// differently and old engines only set a code (the Trip Planner's
+// trip-logic isQuotaError is the same test).
+export function isQuotaRefusal(err) {
+  if (!err || typeof err !== 'object') return false;
+  return err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED'
+    || err.code === 22 || err.code === 1014;
+}
+export const CONFLICT_COPY_MAX_CHARS = 1000000;
+
+/**
+ * Which recovery copies to drop so the rest fit the policy.
+ *
+ * `index` is oldest first, each `{ id, key, size }` (`size` the characters the
+ * copy takes in storage). The newest entry of every `key` is protected and is
+ * never dropped, even when the protected copies alone exceed a limit (or one
+ * copy is larger than the whole character budget): then every unprotected
+ * copy goes and `overBudget` is true, because losing the only recoverable
+ * version of a value is worse than going over a budget.
+ *
+ * @param {Array<{id: string, key: string, size: number}>} index
+ * @param {{maxCount?: number, maxChars?: number}} [limits]
+ * @returns {{drop: string[], overBudget: boolean}}
+ */
+export function planConflictRetention(index, limits = {}) {
+  const maxCount = limits.maxCount ?? CONFLICT_COPY_MAX_COUNT;
+  const maxChars = limits.maxChars ?? CONFLICT_COPY_MAX_CHARS;
+  const list = Array.isArray(index) ? index : [];
+  const newestOfKey = new Map();
+  for (const e of list) newestOfKey.set(e.key, e.id);
+  const kept = new Set(newestOfKey.values());
+  let count = list.length;
+  let chars = list.reduce((n, e) => n + (Number(e.size) || 0), 0);
+  const drop = [];
+  for (const e of list) {
+    if (count <= maxCount && chars <= maxChars) break;
+    if (kept.has(e.id)) continue;
+    drop.push(e.id);
+    count -= 1;
+    chars -= Number(e.size) || 0;
+  }
+  return { drop, overBudget: count > maxCount || chars > maxChars };
+}

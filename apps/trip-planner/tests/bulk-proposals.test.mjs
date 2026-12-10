@@ -303,7 +303,7 @@ test('storage full on one "Apply change": nothing changes, in storage OR in memo
   const [card] = await paste(app, [{ op: 'update', match: { id: 'a1' }, set: { details: 'Rewritten notes' } }]);
   let full = true;
   const set = storage.map.set.bind(storage.map);
-  storage.map.set = (k, v) => { if (full && k === LS_KEY) throw new Error('QuotaExceededError'); return set(k, v); };
+  storage.map.set = (k, v) => { if (full && k === LS_KEY) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return set(k, v); };
   await press(app, card);
   await app.settle();
   assert.equal(card.classList.contains('done'), false, 'no "Updated" for a change that was not stored');

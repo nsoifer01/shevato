@@ -82,6 +82,22 @@ export const COPY_PATHS = [
 // costs its full runtime every time it is mapped), and the rule it guards.
 export const MUTANTS = [
   {
+    id: 'cache-budget-off',
+    file: `${APP}/js/data/api.js`,
+    find: 'while (used + size > PERSIST_BUDGET_CHARS) {',
+    replace: 'while (false) {',
+    tests: [T('api-storage-budget')],
+    guards: 'The persisted cache stays inside PERSIST_BUDGET_CHARS, dropping its own oldest copies BEFORE a write, so a finished gameweek\'s live data cannot accumulate until the shared origin is full (2026-12-10, ledger row 59).',
+  },
+  {
+    id: 'cache-oversize-persisted',
+    file: `${APP}/js/data/api.js`,
+    find: 'if (size > PERSIST_BUDGET_CHARS) {',
+    replace: 'if (false) {',
+    tests: [T('api-storage-budget')],
+    guards: 'A copy larger than the whole budget is served from memory and never stored (2026-12-10, ledger row 59).',
+  },
+  {
     id: 'lineup-autosub-bound-off',
     file: `${ENGINE}/lineup.js`,
     find: 'if (best !== null && score + elevenAutosubBound(xiRows, benchRows, rules) <= best.total) return;',
@@ -906,7 +922,7 @@ export const FILE_COST_SECONDS = {
   'real-deadline-gw7': 25, 'real-deadline-gw10': 25, 'season-lifecycle': 25, probe: 25,
   transfers: 20, 'manager-state-properties': 15, 'inherited-club-limit': 14,
   'probe-refusal-waiver': 1, 'archive-release': 2, 'fpl-archive-stage': 1, 'search-work': 30, 'manager-state-lag': 7, 'ui-club-limit-notice': 4, 'plan-history-scope': 3,
-  squad: 2, validate: 1, rules: 1, fpl: 1, 'transfer-state': 1, 'transfer-state-real': 1,
+  squad: 2, validate: 1, rules: 1, fpl: 1, 'transfer-state': 1, 'transfer-state-real': 1, 'api-storage-budget': 1,
   'counterfactual-funding': 25,
 };
 
