@@ -413,3 +413,24 @@ widgetTest('a non-merge conflict says a copy of the other version was kept', {},
     assert.equal(w.bannerText(),
         'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.');
 });
+
+// A copy the engine could not store (the shared storage was full) is held only
+// until the page closes, so the banner must not say it was saved (2026-12-10).
+widgetTest('a copy the browser refused to store is not called saved, and is still offered for download', {}, (w) => {
+    const asked = [];
+    window.__shevatoDownloadConflictCopies = (ids) => { asked.push(ids); return true; };
+    const unstored = { id: 'u1', key: 'gymTrackerSettings', reason: 'local-superseded', at: '2026-12-10T00:00:00Z', stored: false };
+    w.fire('syncConflict', { key: 'gymTrackerSettings', resolution: 'remote-wins', copies: [unstored] });
+    assert.equal(w.bannerText(),
+        'This was edited in another session too. The newer version is in use. This device\'s storage is full, so the other version could not be kept: download it before closing this page. Download the copy');
+    w.banner.children.find((c) => c.className === 'sync-banner__action').listeners.click();
+    assert.deepEqual(asked, [['u1']]);
+    w.fire('syncConflict', { key: 'gymTrackerPrograms', resolution: 'merged', conflictedRecordIds: ['p1'],
+        copies: [{ ...unstored, key: 'gymTrackerPrograms', reason: 'record-conflict' }] });
+    assert.equal(w.bannerText(),
+        'Changes from another session were merged; 1 item differed. This device\'s storage is full, so your copy could not be kept: download it before closing this page Download the copy');
+    // a stored copy keeps the wording it always had
+    w.fire('syncConflict', { key: 'gymTrackerSettings', resolution: 'remote-wins', copies: [{ ...unstored, stored: true }] });
+    assert.equal(w.bannerText(),
+        'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device. Download the saved copy');
+});

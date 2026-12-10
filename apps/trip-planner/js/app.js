@@ -158,7 +158,7 @@
     proposalAttention, proposalBase, planProposalBatch, itemFieldChanges, wordDiff, diffExcerpt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
     agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
-    packDetailsForStorage, unpackDetailsFromStorage, setItemMakingRoom, isQuotaError, newestByAt, DEAD_CACHE_KEYS, RETIRED_TOOL_CACHE_KEYS, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
+    packDetailsForStorage, unpackDetailsFromStorage, setItemMakingRoom, isQuotaError, newestByAt, DEAD_CACHE_KEYS, RETIRED_TOOL_KEYS, trimGeoCache, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown, parseNote,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -189,11 +189,11 @@
     matchSampleTrip, sampleTripOptions, buildSampleTrip,
   } = window.TripLogic;
   // Stores this app renamed away and no build reads (trip-logic
-  // DEAD_CACHE_KEYS), and the caches the retired World Cup tools left
-  // (RETIRED_TOOL_CACHE_KEYS): caches, never anyone's data, so they go at boot
-  // instead of holding room in the origin every app shares until a save fails.
-  // By exact name, so running it again removes nothing more.
-  for (const k of [...DEAD_CACHE_KEYS, ...RETIRED_TOOL_CACHE_KEYS]) { try { localStorage.removeItem(k); } catch { /* best effort */ } }
+  // DEAD_CACHE_KEYS), and what the retired World Cup tools left that the owner
+  // approved removing (RETIRED_TOOL_KEYS): they go at boot instead of holding
+  // room in the origin every app shares until a save fails. By exact name, so
+  // running it again removes nothing more.
+  for (const k of [...DEAD_CACHE_KEYS, ...RETIRED_TOOL_KEYS]) { try { localStorage.removeItem(k); } catch { /* best effort */ } }
 
   // ---------- state ----------
   // An older copy that rewrote the visible part of a long note left its
@@ -5333,8 +5333,8 @@
       // ever reads it.
       const lookup = placeFor(it, trip);
       if (lookup) {
-        rememberVenuePoint(lookup.key, { lat: venuePick.lat, lon: venuePick.lon });
-        saveVenueCache();
+        rememberVenuePoint(lookup.key, { lat: venuePick.lat, lon: venuePick.lon }, true);
+        saveVenueCache(true);
       }
     }
     // the same save tidies the manual order: the group this item joined or left
@@ -7125,8 +7125,10 @@
   // v3: entries gained `conf` (the match confidence classifyGeoMatch recorded).
   // The visa dialog refuses to name a country without it, so a v2 entry written
   // before that field existed would silently empty a returning traveller's visa
-  // list. Bumping the key re-fetches once instead; this is a pure network cache
-  // and holds no user data.
+  // list. Bumping the key re-fetches once instead.
+  // NOT a pure network cache: the hotels and places the traveller picks from a
+  // list are stored here too (`picked: true`, see trimGeoCache), so the store
+  // is never given up for room and only automatic entries are ever trimmed.
   const GEO_KEY = 'trip-planner:geo:v3';
   let geoCache = {};
   try { geoCache = JSON.parse(localStorage.getItem(GEO_KEY) || '{}') || {}; } catch { geoCache = {}; }
@@ -7235,9 +7237,9 @@
           // this one grew forever, every route-dialog experiment included, on
           // the same localStorage budget save() runs out of. Entries carry no
           // timestamp, so eviction is oldest-INSERTED first (string-keyed
-          // object order), which is close enough for a network cache.
-          const geoKeys = Object.keys(geoCache);
-          for (const old of geoKeys.slice(0, Math.max(0, geoKeys.length - 500))) delete geoCache[old];
+          // object order), and only among entries known to be automatic: the
+          // traveller's picks are never trimmed (trimGeoCache).
+          trimGeoCache(geoCache);
           try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
           settle({ ok: true, ...hit });
         } else if (job.refresh && geoCache[job.key]) {
@@ -7277,11 +7279,16 @@
   let venueCache = {};
   try { venueCache = normalizeVenueCache(JSON.parse(localStorage.getItem(VENUE_GEO_KEY) || '{}'), Date.now()); }
   catch { venueCache = {}; }
-  function saveVenueCache() {
-    try { localStorage.setItem(VENUE_GEO_KEY, JSON.stringify(venueCache)); } catch { /* cache is best-effort */ }
+  // `pick`: the store now holds a venue the traveller picked, so it is
+  // written like data (making room from the caches) instead of best effort.
+  function saveVenueCache(pick = false) {
+    const json = JSON.stringify(venueCache);
+    if (!pick) { try { localStorage.setItem(VENUE_GEO_KEY, json); } catch { /* cache is best-effort */ } return; }
+    const r = setItemMakingRoom(localStorage, VENUE_GEO_KEY, json);
+    if (!r.ok) console.error('Trip Planner: a picked venue could not be stored', r.quota ? 'QuotaExceededError' : (r.error && r.error.name));
   }
-  function rememberVenuePoint(key, coord) {
-    rememberVenue(venueCache, key, coord, Date.now());
+  function rememberVenuePoint(key, coord, picked = false) {
+    rememberVenue(venueCache, key, coord, Date.now(), picked);
   }
 
   // Photon is a free, shared, unpaid service: the hotel picker debounces at
@@ -8996,6 +9003,14 @@
   // A shared or imported trip carries only the location STRING, so the
   // recipient's browser re-geocodes it through Nominatim and lands back on
   // the old, gated behaviour. That is a safe degradation, not a regression.
+  // A pick is the traveller's choice, not a cache line: it is marked (see
+  // trimGeoCache) and written like data, making room from the caches when the
+  // shared origin is full, rather than dropped at the first refusal.
+  function persistGeoPick() {
+    trimGeoCache(geoCache);
+    const r = setItemMakingRoom(localStorage, GEO_KEY, JSON.stringify(geoCache));
+    if (!r.ok) console.error('Trip Planner: a picked place could not be stored', r.quota ? 'QuotaExceededError' : (r.error && r.error.name));
+  }
   function rememberPickedPlace(row) {
     if (!row || row.inTrip || !Number.isFinite(row.lat)) return;
     const key = String(row.value || '').trim().toLowerCase();
@@ -9004,9 +9019,10 @@
       lat: row.lat, lon: row.lon, name: row.value,
       cc: row.cc, country: row.country, conf: 'confident',
       admin: row.region && String(row.region).trim().toLowerCase() !== key ? [String(row.region).trim()] : [],
+      picked: true,
     };
     geoMisses.delete(key);
-    try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
+    persistGeoPick();
   }
 
   const renderPlaceRow = row => ({
@@ -9126,9 +9142,10 @@
       lat: row.lat, lon: row.lon, name: row.value,
       cc: row.cc, country: row.country, conf: 'confident',
       admin: row.region && String(row.region).trim().toLowerCase() !== key ? [String(row.region).trim()] : [],
+      picked: true,
     };
     geoMisses.delete(key);
-    try { localStorage.setItem(GEO_KEY, JSON.stringify(geoCache)); } catch { /* cache is best-effort */ }
+    persistGeoPick();
     // Filling an EMPTY Place field is a convenience; overwriting a filled one
     // would fight a traveller who deliberately wrote "Gion, Kyoto".
     const loc = $('#inLocation');

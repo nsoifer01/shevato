@@ -276,13 +276,21 @@
         const ofKey = (detail && Array.isArray(detail.copies) ? detail.copies : [])
             .filter(function (c) { return c && c.id && (!detail.key || c.key === detail.key); });
         const copies = (!merged || conflicted) && ofKey.length ? [ofKey[ofKey.length - 1]] : [];
+        // The engine marks a copy the browser refused to store (`stored:
+        // false`): it is held only until this page closes, and saying it was
+        // "saved on this device" would be false.
+        const unstored = copies.length === 1 && copies[0].stored === false;
         const text = merged
             ? (conflicted
                 ? 'Changes from another session were merged; ' + conflicted
-                  + ' item' + (conflicted === 1 ? '' : 's') + ' differed and a copy of yours was saved on this device'
+                  + ' item' + (conflicted === 1 ? '' : 's') + (unstored
+                    ? ' differed. This device\'s storage is full, so your copy could not be kept: download it before closing this page'
+                    : ' differed and a copy of yours was saved on this device')
                 : 'Changes from another session were merged in')
-            : 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.';
-        standingConflict = { text: text, copies: copies };
+            : (unstored
+                ? 'This was edited in another session too. The newer version is in use. This device\'s storage is full, so the other version could not be kept: download it before closing this page.'
+                : 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.');
+        standingConflict = { text: text, copies: copies, unstored: unstored };
         paintConflict();
     }
 
@@ -295,7 +303,7 @@
             action = document.createElement('button');
             action.type = 'button';
             action.className = 'sync-banner__action';
-            action.textContent = 'Download the saved copy';
+            action.textContent = c.unstored ? 'Download the copy' : 'Download the saved copy';
             action.addEventListener('click', function () {
                 window.__shevatoDownloadConflictCopies(c.copies.map(function (x) { return x.id; }));
             });

@@ -48,14 +48,14 @@ function budgetStorage(cap, init = {}) {
 }
 
 // The order the rule promises: stores no build reads first, then the largest
-// derivable entry first, then the costly venue cache. Written out here.
+// derivable entry first. Written out here. The geocode and venue stores are
+// never in it: they hold the places the traveller picked (2026-12-10).
 function expectedOrder(entries) {
   const dead = ['trip-planner:venuegeo:v1', 'trip-planner:weather:v1'].filter((k) => k in entries);
   const derivable = Object.keys(entries).filter((k) => ['trip-planner:visa:v1', 'trip-planner:forecast:v2',
-    'trip-planner:weather:v2', 'trip-planner:rates:v1', 'trip-planner:geo:v3'].includes(k) || k.startsWith('fpl-planner:cache:'))
+    'trip-planner:weather:v2', 'trip-planner:rates:v1'].includes(k) || k.startsWith('fpl-planner:cache:'))
     .sort((a, b) => entries[b].length - entries[a].length);
-  const costly = ['trip-planner:venuegeo:v2'].filter((k) => k in entries);
-  return [...dead, ...derivable, ...costly];
+  return [...dead, ...derivable];
 }
 
 // What a full shevato.com origin holds besides caches: other apps' data, the
@@ -69,12 +69,13 @@ const KEEP = {
   'trip-planner:timefmt': '24',
   'trip-planner:passport': 'NZ',
   'trip-planner:places:ownerToken': 't'.repeat(40),
+  // they hold the traveller's picked places and hotels as well as lookups
+  'trip-planner:geo:v3': 'q'.repeat(1100),
+  'trip-planner:venuegeo:v2': 'p'.repeat(1600),
 };
 const CACHES = {
   'trip-planner:venuegeo:v1': 'o'.repeat(2700),
   'trip-planner:visa:v1': 'v'.repeat(37000),
-  'trip-planner:geo:v3': 'q'.repeat(1100),
-  'trip-planner:venuegeo:v2': 'p'.repeat(1600),
   'fpl-planner:cache:event/12/live': 'f'.repeat(51000),
   'fpl-planner:cache:fixtures': 'x'.repeat(43000),
 };
@@ -163,10 +164,14 @@ test('scales: a 2,000-item trip of 4,900-character notes stores once the derivab
 test('the cache lists name exactly this app\'s cache stores, and the FPL Planner\'s own derivable prefix', () => {
   const app = read('../js/app.js');
   const declared = (name) => (app.match(new RegExp(`const ${name} = '([^']+)'`)) || [])[1];
-  const live = ['GEO_KEY', 'VENUE_GEO_KEY', 'WEATHER_KEY', 'FORECAST_CACHE_KEY', 'RATES_KEY', 'VISA_KEY'].map(declared);
-  assert.ok(live.every(Boolean), JSON.stringify(live));
-  assert.deepEqual([...TL.OWN_CACHE_KEYS, ...TL.COSTLY_CACHE_KEYS].sort(), live.sort());
-  assert.deepEqual(TL.COSTLY_CACHE_KEYS, [declared('VENUE_GEO_KEY')], 'Google-backed points go last');
+  const live = ['WEATHER_KEY', 'FORECAST_CACHE_KEY', 'RATES_KEY', 'VISA_KEY'].map(declared);
+  const holdsPicks = ['GEO_KEY', 'VENUE_GEO_KEY'].map(declared);
+  assert.ok([...live, ...holdsPicks].every(Boolean), JSON.stringify([live, holdsPicks]));
+  assert.deepEqual([...TL.OWN_CACHE_KEYS].sort(), live.sort());
+  for (const k of holdsPicks) {
+    assert.equal([...TL.DEAD_CACHE_KEYS, ...TL.OWN_CACHE_KEYS].includes(k), false, `${k} holds picks: never a candidate`);
+    assert.equal(TL.SHARED_CACHE_PREFIXES.some((p) => k.startsWith(p)), false, k);
+  }
   for (const k of TL.DEAD_CACHE_KEYS) assert.equal(app.includes(`'${k}'`), false, `${k} is read by no build`);
   const fplPrefix = (read('../../fpl-planner/js/data/api.js').match(/export const CACHE_PREFIX = '([^']+)'/) || [])[1];
   assert.deepEqual(TL.SHARED_CACHE_PREFIXES, [fplPrefix]);
@@ -176,7 +181,7 @@ test('no reclaimable key is ever synced, so giving one up is never a delete on a
   const cfg = read('../../../sync-system/app-sync-init.js');
   const synced = [...cfg.matchAll(/^\s*'([^']+)',?\s*(\/\/.*)?$/gm)].map((m) => m[1]);
   assert.ok(synced.includes(LS_KEY), 'the key list was read');
-  for (const k of [...TL.DEAD_CACHE_KEYS, ...TL.OWN_CACHE_KEYS, ...TL.COSTLY_CACHE_KEYS]) assert.equal(synced.includes(k), false, k);
+  for (const k of [...TL.DEAD_CACHE_KEYS, ...TL.OWN_CACHE_KEYS]) assert.equal(synced.includes(k), false, k);
   for (const p of TL.SHARED_CACHE_PREFIXES) assert.equal(synced.some((k) => k.startsWith(p)), false, p);
 });
 
@@ -345,11 +350,11 @@ test('newestByAt keeps the newest entries by their stamp, and the typical-weathe
 // written out here from the removed pages (git show f535fc88^:tools/*.html),
 // not read from trip-logic, and so are the keys those pages kept that are NOT
 // caches: they must survive every boot.
-const RETIRED_CACHES = { 'wcf-players': JSON.stringify({ ts: 1, data: 'p'.repeat(7000) }), 'wcf-squads': '{"ts":1,"data":[]}', 'wcf-rounds': '{"ts":1,"data":[]}', 'sp-wc-cache': '{"ts":1,"events":[]}' };
-const RETIRED_NOT_CACHES = { 'wcf-squad': '[1,2,3]', 'sp-wc-key': 'k'.repeat(32), 'sp-wc-auto': '1', 'sp-wc-sound': '0', 'sp-wc-locks': '{"e1":{"h":1.9}}', 'sp-wc-results': '{"e1":"2-1"}', shopifySelectors: '{"a":1}', 'wcf-something-new': 'x' };
+const RETIRED_CACHES = { 'wcf-players': JSON.stringify({ ts: 1, data: 'p'.repeat(7000) }), 'wcf-squads': '{"ts":1,"data":[]}', 'wcf-rounds': '{"ts":1,"data":[]}', 'sp-wc-cache': '{"ts":1,"events":[]}', 'sp-wc-key': 'k'.repeat(32) };
+const RETIRED_NOT_CACHES = {  'wcf-squad': '[1,2,3]', 'sp-wc-auto': '1', 'sp-wc-sound': '0', 'sp-wc-locks': '{"e1":{"h":1.9}}', 'sp-wc-results': '{"e1":"2-1"}', shopifySelectors: '{"a":1}', 'wcf-something-new': 'x' };
 
 test('boot removes the retired tools\' caches by exact name, keeps everything else to the byte, and a second boot changes nothing', async () => {
-  assert.deepEqual([...TL.RETIRED_TOOL_CACHE_KEYS].sort(), Object.keys(RETIRED_CACHES).sort());
+  assert.deepEqual([...TL.RETIRED_TOOL_KEYS].sort(), Object.keys(RETIRED_CACHES).sort());
   const others = { [LS_KEY]: dbOf([plan()]), ...KEEP, ...CACHES, ...RETIRED_NOT_CACHES };
   const storage = makeStorage({ ...others, ...RETIRED_CACHES });
   // every key but the trip, which boot rewrites in its canonical form (repair on load, unrelated)
@@ -378,8 +383,8 @@ test('no code on the site writes or reads a retired key, and none is synced, so 
   };
   walk(root);
   const allowed = new Set([resolve(here, '../js/trip-logic.js'), resolve(here, 'storage-room.test.mjs'), resolve(here, 'cross-app-storage.test.mjs')]);
-  const hits = files.filter((f) => !allowed.has(f) && TL.RETIRED_TOOL_CACHE_KEYS.some((k) => readFileSync(f, 'utf8').includes(k)));
+  const hits = files.filter((f) => !allowed.has(f) && TL.RETIRED_TOOL_KEYS.some((k) => readFileSync(f, 'utf8').includes(k)));
   assert.deepEqual(hits.map((f) => f.slice(root.length + 1)), []);
   const synced = read('../../../sync-system/app-sync-init.js');
-  for (const k of TL.RETIRED_TOOL_CACHE_KEYS) assert.equal(synced.includes(`'${k}'`), false, k);
+  for (const k of TL.RETIRED_TOOL_KEYS) assert.equal(synced.includes(`'${k}'`), false, k);
 });

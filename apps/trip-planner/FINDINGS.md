@@ -34,10 +34,11 @@ quota refusal (`isQuotaError`: `QuotaExceededError`,
 `NS_ERROR_DOM_QUOTA_REACHED`, codes 22/1014) it gives up derivable caches one
 at a time and retries after each, stopping as soon as the write fits:
 dead stores first (`venuegeo:v1`, `weather:v1`), then the largest of this
-app's caches and of the keys under the FPL Planner's `CACHE_PREFIX`, and
-the Google-backed `venuegeo:v2` last because re-resolving it spends Places
-quota. Nothing else is ever a candidate: no other app's data, no `shevato:*`
-sync key, no setting. None of the candidates is in a sync namespace, so giving
+app's caches (visa, forecasts, climate normals, rates) and of the keys under
+the FPL Planner's `CACHE_PREFIX`. Nothing else is ever a candidate: no other
+app's data, no `shevato:*` sync key, no setting, and neither the geocode nor
+the venue store, because both hold places the traveller picked (see "Picked
+places are data" below). None of the candidates is in a sync namespace, so giving
 one up is never a delete on another device. On the owner's state the dead
 `venuegeo:v1` alone made room and all 27 still-pending changes applied (the
 28th already matched the trip, so it stays a card reading "changes nothing").
@@ -71,18 +72,54 @@ the owner's report the claim happened to be true; a serialization error or a
 removed at boot (`DEAD_CACHE_KEYS`; caches, never the traveller's data), and
 the typical-weather store `weather:v2` (one ~70-character entry per place and
 month, never expired) keeps its newest 300 by `at` (`newestByAt`). The other
-stores were already bounded: geocodes 500, venues 300, forecasts by age, the
-visa dataset one copy refreshed monthly. These are entry caps, not
-character limits: about 0.49M at today's entry sizes, nearly all of it the
-visa dataset.
+stores were already bounded: automatic geocodes 500, automatic venue points
+300, forecasts by age, the visa dataset one copy refreshed monthly. These are
+entry caps, not character limits: about 0.49M at today's entry sizes, nearly
+all of it the visa dataset.
 
-**The retired World Cup tools' caches go at boot too.** `wcf-players`,
-`wcf-squads`, `wcf-rounds` and `sp-wc-cache` (0.84M on the owner's device)
-were written by the tools removed on 2026-07-19 and are read, written or
-synced by nothing now (`storage-room.test.mjs` searches every source file).
-They are removed by exact name (`RETIRED_TOOL_CACHE_KEYS`), never by prefix:
-the same tools kept a saved squad (`wcf-squad`), an entered API key, two
-settings and kickoff odds under the same prefixes, and those stay. The removal
+**Picked places are data, not cache (2026-12-10).** Two stores mix the
+traveller's choices with automatic lookups under the same keys every reader
+uses. `geo:v3` holds the free geocoder's answers AND the hotels and places
+picked from the Stay and Place lists (`rememberPickedHotel`,
+`rememberPickedPlace`); `venuegeo:v2` holds Google's and Photon's venue points
+AND venues picked from the activity title list (`rememberPickedVenue`, stored
+when the item is saved). Before, a pick was just another line: the geocode
+cap's 500 (oldest inserted first) and the venue cap's 300 could drop it, the
+venue store's 29-day expiry did, a Google answer for the same venue
+overwrote it, and both stores were candidates for the trip's quota reclaim.
+Now:
+- a pick is written with `picked: true`;
+- only entries KNOWN to be automatic are trimmed: a geocode entry carrying
+  `kind` (every Nominatim answer since 2026-08-23, never a pick;
+  `trimGeoCache`, used by every write), a venue entry without the marker
+  (`rememberVenue`, `normalizeVenueCache`);
+- a picked venue never expires and an automatic answer never replaces it;
+- a pick is persisted with `setItemMakingRoom`, so a full origin gives up a
+  cache rather than the pick, and a failure is logged;
+- neither store is a reclaim candidate at all.
+
+What could not be settled, and how it is handled: picks are OLDER than `kind`
+(the pickers date from 2026-07-26/27), so a geocode entry with neither `kind`
+nor `picked` may be an old pick or an old lookup. It is never trimmed or
+given up; there is a finite number of them and every new entry carries one
+marker or the other. An unmarked VENUE entry cannot be told from Google's
+coordinates, which Service Specific Terms 14.3 lets us keep only 30 days, so
+unmarked venue entries keep the 29-day expiry they always had; a venue picked
+before this change therefore still lapses on that schedule, and the row falls
+back to its normal lookup. A pick is Photon's (OpenStreetMap) point, not
+Google's, which is why a marked pick may be kept. Guards:
+`tests/picked-places.test.mjs` (9 of its 11 fail on the code before; the other
+two pin behaviour that was already right), and `e2e/ui.mjs` blocks H and V
+assert a real pick is stored marked.
+
+**What the retired World Cup tools left goes at boot too.** `wcf-players`,
+`wcf-squads`, `wcf-rounds`, `sp-wc-cache` (0.84M on the owner's device) and,
+with the owner's approval, the odds-provider API key `sp-wc-key` were written
+by the tools removed on 2026-07-19 and are read, written or synced by nothing
+now (`storage-room.test.mjs` searches every source file). They are removed by
+exact name (`RETIRED_TOOL_KEYS`), never by prefix: the same tools kept a
+saved squad (`wcf-squad`), two settings and kickoff odds with their results
+under the same prefixes, and the owner chose to keep those. The removal
 lives here because this is the app the full origin hurt and its boot already
 drops dead stores; `assets/js/main.js` would reach every page, but it is an
 unversioned jQuery-wrapped script with no unit harness.
@@ -99,11 +136,10 @@ three of its four fail.
 `new Error('QuotaExceededError')`, whose `name` is `Error`, which is exactly
 the misclassification this round removed; they were corrected.
 
-**Open, not this app's to change:** 0.47-0.62M of `shevato:sync-conflict:*`
-copies (user data, bounded by count only) and 37K of non-cache World Cup keys.
-Neither is a candidate, and deleting either needs the owner; the root FINDINGS,
-"One localStorage origin, one budget", has the measurements and a recommended
-size budget for conflict copies.
+**Not this app's:** `shevato:sync-conflict:*` copies are user data and never
+a candidate; the sync engine bounds them itself (root FINDINGS, "One
+localStorage origin, one budget"). The World Cup keys the owner kept are
+never touched.
 
 ## Planning state is not booking status (2026-12-09)
 

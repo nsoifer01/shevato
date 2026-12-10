@@ -21,12 +21,13 @@ space, measured on read-only copies of the owner's Chrome profile on
 | What | Size | Kind | Bound |
 | --- | --- | --- | --- |
 | `fpl-planner:cache:*` | 2.0M (12-09), 0 (12-10) | derivable | was none: one ~0.5M `event/N/live` per gameweek, never read once N passed; now `PERSIST_BUDGET_CHARS` = 1.2M characters, enforced, oldest dropped before a write |
-| `wcf-players`, `wcf-squads`, `wcf-rounds`, `sp-wc-cache` | 0.84M | caches of the World Cup tools removed 2026-07-19 (f535fc88) | removed at Trip Planner boot by exact name (`RETIRED_TOOL_CACHE_KEYS`) |
-| `wcf-squad`, `sp-wc-key`, `sp-wc-auto`, `sp-wc-sound`, `sp-wc-locks`, `sp-wc-results` | 37K | what those tools kept that is not a cache: a saved squad, an entered API key, two settings, odds frozen at kickoff and the results scored against them | no reader since 2026-07-19, cannot grow; kept, the owner's to delete |
+| `wcf-players`, `wcf-squads`, `wcf-rounds`, `sp-wc-cache`, `sp-wc-key` | 0.84M | caches of the World Cup tools removed 2026-07-19 (f535fc88), and the odds-provider API key their pages stored | removed at Trip Planner boot by exact name (`RETIRED_TOOL_KEYS`); the key with the owner's approval |
+| `wcf-squad`, `sp-wc-auto`, `sp-wc-sound`, `sp-wc-locks`, `sp-wc-results` | 37K | what those tools kept that is not a cache: a saved squad, two settings, odds frozen at kickoff and the results scored against them | no reader since 2026-07-19, cannot grow; kept by the owner's decision |
 | `shopifySelectors` | 0.3K | unknown: never in this repository's history | kept |
-| `shevato:sync-conflict:*` | 0.47M (12-09), 0.62M (12-10) | recovery copies of user data | at most 20 by COUNT (`MAX_CONFLICT_COPIES`), no size bound; see below |
+| `shevato:sync-conflict:*` | 0.47M (12-09), 0.62M (12-10) | recovery copies of user data | at most 20 and 1.0M characters together, never the newest copy of a value; see below |
 | `trip-planner:visa:v1` | 0.37M | derivable | one dataset, refetched monthly; its size is set upstream |
-| other Trip Planner caches | ~0.03M | derivable | entry caps: geocodes 500 (~65K at today's ~130 per entry), venues 300 (~32K), typical weather 300 (~19K), forecasts by age, rates one copy; two dead stores removed at boot |
+| other Trip Planner caches | ~0.03M | derivable | entry caps: typical weather 300 (~19K), forecasts by age, rates one copy; two dead stores removed at boot |
+| `trip-planner:geo:v3`, `trip-planner:venuegeo:v2` | ~0.03M | automatic lookups (derivable) AND the places, hotels and venues the traveller picked (data) | automatic entries capped (geocodes 500, ~65K at ~130 per entry; venues 300, ~32K); picks never trimmed or expired; never given up to make room (Trip Planner FINDINGS, "Picked places are data") |
 | `maptapRivalsDailyCities/<date>` | 41K over 182 days | per-day puzzle cities | ~82K a year; past days feed its predictions, so not treated as a cache |
 | apps' own data and `shevato:sync-base:*` | ~1.4M | user data | grows with use |
 
@@ -52,7 +53,7 @@ read order and timing in code the FPL regression rules guard, for room the
 budget already leaves free. Revisit it only if a cache that cannot be
 bounded small enough appears.
 
-**Conflict copies: what they are, and the decision still open.** The sync
+**Conflict copies: what they are, and how they are bounded.** The sync
 engine (`preserveConflictCopy` in `sync-system/storage-sync-robust.js`) keeps
 the LOSING side of a conflict as a plain device-local key: when a record both
 devices changed keeps the cloud's version (`record-conflict`, this device's
@@ -71,23 +72,36 @@ therefore save nothing for the trip. Exact duplicates were 4 of 20 copies,
 either. Six of the trip copies were made within one hour on 2026-12-06 (two
 devices editing the same trip), each a full trip.
 
-Recommended policy, NOT implemented (it deletes older recovery copies sooner
-than today, so it is the owner's decision): keep the count cap of 20 and add
-a size budget of 1.0M characters for all copies together, dropping the oldest
-first but never the newest copy of each key, so the latest loss of every value
-stays recoverable. Today's 0.62M fits; the worst case falls from ~3M (20 full
-trips) to 1.0M plus at most one copy per synced key. With it, enforced caches
-(1.2M) plus conflict copies (1.0M) plus the Trip Planner's capped caches
-(~0.49M) leave about 2.5M of the 5.24M for user data, which today is ~1.6M
-including the trip. The trade-off: a run of conflicts on one big value (the
-12-06 hour) would keep roughly six full trips instead of up to twenty
-versions. A per-key cap would cut the same run more bluntly and is not
-recommended.
+The retention policy (owner-approved 2026-12-10,
+`planConflictRetention` in `sync-system/sync-helpers.mjs`): at most 20 copies
+(`CONFLICT_COPY_MAX_COUNT`) and 1,000,000 characters for all copies together
+(`CONFLICT_COPY_MAX_CHARS`, key plus value as stored). Over either limit, the
+oldest copies go first, but never the newest copy of each key, so the latest
+loss of every value stays recoverable. When the protected copies alone exceed
+a limit (one copy larger than 1.0M, or more than 20 keys each with one copy)
+they are all kept and the engine logs a warning: the budget gives way, the
+only copy of a value does not. Worst case: 1.0M, plus at most one copy per
+synced key beyond it. With it, enforced caches (1.2M) plus conflict copies
+(1.0M) plus the Trip Planner's capped caches (~0.49M) leave about 2.5M of the
+5.24M for user data, which today is ~1.6M including the trip. The cost: a run
+of conflicts on one big value (the 12-06 hour) keeps roughly six full trips
+instead of up to twenty versions.
 
-**Open, owner decisions.** The conflict-copy size budget above; whether to
-delete the non-cache World Cup keys (37K, including a stored third-party API
-key on a page that no longer exists); and the 20 existing conflict copies,
-which nothing here deletes.
+The policy runs only when a new copy is written, so the copies already on a
+device stay as they are until then (the owner's 20, 0.62M, fit it anyway).
+When the browser refuses the new copy, the engine first removes unprotected
+copies oldest-first, retrying after each; if that is not enough, the copy is
+kept in memory for the page, still readable and downloadable, the conflict's
+record says `stored: false`, and both notices (`assets/js/sync-status.js`,
+the Gym Tracker's own) say storage is full and the version could not be kept,
+and offer "Download the copy" instead of claiming it was saved. Guards: the
+RETENTION cases in `sync-system/tests/storage-sync-conflicts.test.mjs` (four
+fail on the engine before) and the unstored-copy case in
+`apps/gym-tracker/tests/sync-status.test.mjs`.
+
+**The owner's remaining keys.** The non-cache World Cup keys (`wcf-squad`,
+`sp-wc-auto`, `sp-wc-sound`, `sp-wc-locks`, `sp-wc-results`),
+`shopifySelectors` and MapTap Rivals' data stay by the owner's decision.
 
 ## What accretes here is untracked, and the tracked tree is already clean (2026-09-17)
 

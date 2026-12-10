@@ -37,7 +37,11 @@ import {
   requeueFailedWrites,
   isPermanentWriteError,
   splitIntoChunks,
-  planFlushBatches
+  planFlushBatches,
+  planConflictRetention,
+  isQuotaRefusal,
+  CONFLICT_COPY_MAX_COUNT,
+  CONFLICT_COPY_MAX_CHARS
 } from './sync-helpers.mjs';
 
 // Configuration
@@ -141,8 +145,9 @@ const SYNC_REV_KEY_PREFIX = 'shevato:sync-revs:';
 // cloud's; restoreRevisions does not trust that base (see there).
 const REV_RECORD_ENGINE = 2;
 // A device that conflicts repeatedly must not fill its own storage with
-// evidence of it.
-const MAX_CONFLICT_COPIES = 20;
+// evidence of it: the retention policy is planConflictRetention
+// (sync-helpers.mjs), 20 copies and 1,000,000 characters, the newest copy of
+// every value always kept.
 // How many of this client's own published snapshots to remember per key, so
 // their echoes off the watch stream are recognised as ours. A handful covers
 // the pipeline depth of a debounced flush; the agreed-base hash covers
@@ -257,6 +262,10 @@ class StorageSyncManager {
     // Conflict copies written this session, newest last, so a page can offer
     // recovery without re-reading storage.
     this.conflictRecords = [];
+    // Recovery copies the browser refused to store (the shared quota was full
+    // even after the older copies the policy may drop were dropped): held for
+    // this page's life so "Download the saved copy" can still hand them over.
+    this.unstoredConflictCopies = new Map();
     this.chunkFetches = new Map(); // `${key}:${hash}:${rev}` -> { state, flight }
     // Keys the page has been told did not reach the cloud, per namespace
     // (`syncWriteRejected`). Emptied key by key as each one is acknowledged;
@@ -1684,8 +1693,11 @@ class StorageSyncManager {
    *
    * Deliberately a plain localStorage key outside every namespace's key set:
    * it must never sync (a conflict copy is device-local evidence, not shared
-   * state) and must never be mistaken for the live value. Capped, oldest
-   * first, so a device that conflicts repeatedly cannot fill its own storage.
+   * state) and must never be mistaken for the live value. Retained by
+   * planConflictRetention: the oldest copies go first, but never the newest
+   * copy of any value. A copy the browser will not store even after that is
+   * kept in memory for this page and marked `stored: false`, so the notice
+   * can say so and still offer the download: never lost silently.
    */
   preserveConflictCopy(key, value, reason, recordIds) {
     if (value === null || value === undefined) return;
@@ -1696,25 +1708,68 @@ class StorageSyncManager {
       at: new Date().toISOString(),
       value,
     };
+    const id = `${CONFLICT_KEY_PREFIX}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    let stored = false;
     try {
       const setItem = this.originalMethods?.setItem || localStorage.setItem.bind(localStorage);
       const getItem = this.originalMethods?.getItem || localStorage.getItem.bind(localStorage);
       const removeItem = this.originalMethods?.removeItem || localStorage.removeItem.bind(localStorage);
       let index = [];
       try { index = JSON.parse(getItem(CONFLICT_INDEX_KEY) || '[]') || []; } catch (_) { index = []; }
-      const id = `${CONFLICT_KEY_PREFIX}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      setItem(id, JSON.stringify(entry));
-      index.push({ id, key, reason, at: entry.at });
-      while (index.length > MAX_CONFLICT_COPIES) {
-        const dropped = index.shift();
-        try { removeItem(dropped.id); } catch (_) { /* already gone */ }
+      if (!Array.isArray(index)) index = [];
+      const json = JSON.stringify(entry);
+      const write = () => {
+        try { setItem(id, json); return null; } catch (err) { return err || new Error('setItem failed'); }
+      };
+      let err = write();
+      if (err && isQuotaRefusal(err)) {
+        // Room from the copies the policy would drop first: older copies of a
+        // value that has a newer one. The newest copy of each value stays,
+        // this one's own key included, until this copy is actually stored.
+        const newestOfKey = new Map();
+        for (const e of index) newestOfKey.set(e.key, e.id);
+        const kept = new Set(newestOfKey.values());
+        const removed = new Set();
+        for (const e of index) {
+          if (!err || !isQuotaRefusal(err)) break;
+          if (kept.has(e.id)) continue;
+          try { removeItem(e.id); } catch (_) { continue; }
+          removed.add(e.id);
+          err = write();
+        }
+        if (removed.size) index = index.filter((e) => !removed.has(e.id));
       }
-      setItem(CONFLICT_INDEX_KEY, JSON.stringify(index));
-      this.conflictRecords.push({ id, key, reason, at: entry.at });
+      if (!err) {
+        stored = true;
+        index.push({ id, key, reason, at: entry.at });
+        const sized = index.map((e) => {
+          const raw = getItem(e.id);
+          return { id: e.id, key: e.key, size: raw == null ? 0 : e.id.length + raw.length };
+        });
+        const plan = planConflictRetention(sized, { maxCount: CONFLICT_COPY_MAX_COUNT, maxChars: CONFLICT_COPY_MAX_CHARS });
+        const dropped = new Set(plan.drop);
+        for (const dropId of plan.drop) {
+          try { removeItem(dropId); } catch (_) { /* already gone */ }
+        }
+        index = index.filter((e) => !dropped.has(e.id));
+        if (plan.overBudget) {
+          console.warn('Sync: the newest recovery copy of each value is kept although together they exceed the budget', { copies: index.length, budgetChars: CONFLICT_COPY_MAX_CHARS });
+        }
+      }
+      // The index lists what is stored; an unindexed copy would still be
+      // readable by id, but the next policy pass could not see it.
+      try { setItem(CONFLICT_INDEX_KEY, JSON.stringify(index)); } catch (indexErr) {
+        console.error('Sync: the recovery-copy index could not be updated', indexErr && indexErr.name);
+      }
     } catch (_) {
       // A conflict copy we cannot store must not stop the resolution: the
       // merge or the winner still applies, and the page is still told.
     }
+    if (!stored) {
+      this.unstoredConflictCopies.set(id, entry);
+      console.error('Sync: this device could not store a recovery copy; it can be downloaded until this page closes', { key, reason });
+    }
+    this.conflictRecords.push({ id, key, reason, at: entry.at, stored });
   }
 
   /**
@@ -1749,6 +1804,8 @@ class StorageSyncManager {
 
   /** One recovery copy by id, or null when it has aged out of the cap. */
   readConflictCopy(id) {
+    const unstored = this.unstoredConflictCopies && this.unstoredConflictCopies.get(String(id));
+    if (unstored) return unstored;
     try {
       const getItem = this.originalMethods?.getItem || localStorage.getItem.bind(localStorage);
       const raw = getItem(String(id));

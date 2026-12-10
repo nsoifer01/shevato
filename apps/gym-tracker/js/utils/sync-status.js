@@ -78,6 +78,8 @@ let writeFailure = null;
 let initFailed = false;
 let conflictNotice = null;
 let conflictCopies = [];
+// the copy is held in memory only (the engine could not store it)
+let conflictUnstored = false;
 
 /**
  * Pure classifier — exported for unit tests so we can assert state
@@ -162,12 +164,16 @@ export function reconnectMessage(state) {
  * The copy a conflict wrote (the newest for its key, and only when it wrote
  * one: a clean merge writes none). Same rule as the shared widget.
  */
-function conflictCopyIds(detail) {
+function conflictCopy(detail) {
     const merged = detail && detail.resolution === 'merged';
     const conflicted = merged && Array.isArray(detail.conflictedRecordIds) ? detail.conflictedRecordIds.length : 0;
     const ofKey = (detail && Array.isArray(detail.copies) ? detail.copies : [])
         .filter((c) => c && c.id && (!detail.key || c.key === detail.key));
-    return (!merged || conflicted) && ofKey.length ? [ofKey[ofKey.length - 1].id] : [];
+    return (!merged || conflicted) && ofKey.length ? ofKey[ofKey.length - 1] : null;
+}
+function conflictCopyIds(detail) {
+    const copy = conflictCopy(detail);
+    return copy ? [copy.id] : [];
 }
 
 /** "Download the saved copy": the engine hands the copy over as a file. */
@@ -176,7 +182,7 @@ function conflictAction() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'sync-banner__action';
-    button.textContent = 'Download the saved copy';
+    button.textContent = conflictUnstored ? 'Download the copy' : 'Download the saved copy';
     const ids = conflictCopies.slice();
     button.addEventListener('click', () => window.__shevatoDownloadConflictCopies(ids));
     return button;
@@ -185,11 +191,19 @@ function conflictAction() {
 function conflictMessage(detail) {
     const merged = detail && detail.resolution === 'merged';
     const conflicted = merged && Array.isArray(detail.conflictedRecordIds) ? detail.conflictedRecordIds.length : 0;
+    // A copy the browser refused to store (`stored: false`) is held only until
+    // this page closes; "saved on this device" would be false.
+    const copy = conflictCopy(detail);
+    const unstored = !!copy && copy.stored === false;
     if (!merged) {
-        return 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.';
+        return unstored
+            ? 'This was edited in another session too. The newer version is in use. This device\'s storage is full, so the other version could not be kept: download it before closing this page.'
+            : 'This was edited in another session too. The newer version is in use, and a copy of the other one was saved on this device.';
     }
     return conflicted
-        ? `Changes from another session were merged; ${conflicted} item${conflicted === 1 ? '' : 's'} differed and a copy of yours was saved on this device`
+        ? `Changes from another session were merged; ${conflicted} item${conflicted === 1 ? '' : 's'}${unstored
+            ? ' differed. This device\'s storage is full, so your copy could not be kept: download it before closing this page'
+            : ' differed and a copy of yours was saved on this device'}`
         : 'Changes from another session were merged in';
 }
 
@@ -421,6 +435,7 @@ export function mountSyncStatusPill() {
         if (!isGymEvent(detail)) return;
         conflictNotice = conflictMessage(detail);
         conflictCopies = conflictCopyIds(detail);
+        conflictUnstored = !!conflictCopy(detail) && conflictCopy(detail).stored === false;
         renderNow();
     }));
 }
