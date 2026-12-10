@@ -1,6 +1,310 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-10T22:41:44.668Z",
+      "totals": {
+        "seasons": 68317,
+        "delta": 29
+      },
+      "shapeCounts": {
+        "rebound": 9872,
+        "big-finale": 11956,
+        "u-shaped": 2687,
+        "rollercoaster": 13584,
+        "mid-peak": 4401,
+        "consistent": 2570,
+        "bad-finale": 4394,
+        "front-loaded": 3125,
+        "slow-burn": 4000,
+        "declining": 1671,
+        "saved-best-for-last": 1388,
+        "shape-drift": 1410,
+        "rising": 2388
+      },
+      "shapeDeltas": {
+        "rebound": 5,
+        "big-finale": 3,
+        "u-shaped": -1,
+        "rollercoaster": 8,
+        "mid-peak": 9,
+        "consistent": -5,
+        "bad-finale": 1,
+        "front-loaded": 2,
+        "slow-burn": -12,
+        "declining": 3,
+        "shape-drift": -1,
+        "rising": 2
+      },
+      "added": [
+        {
+          "seriesId": "tt13574668",
+          "title": "Erlebnis Erde",
+          "season": 1,
+          "seasonYear": 2013
+        },
+        {
+          "seriesId": "tt51129935",
+          "title": "Chaalchitro: The Ekchala Murders",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0069608",
+          "title": "Match Game",
+          "season": 2,
+          "seasonYear": 1974
+        },
+        {
+          "seriesId": "tt32499877",
+          "title": "Deep Lurk",
+          "season": 1,
+          "seasonYear": 2024
+        },
+        {
+          "seriesId": "tt0318912",
+          "title": "Natural World",
+          "season": 18,
+          "seasonYear": 1999
+        },
+        {
+          "seriesId": "tt0172754",
+          "title": "The Industry",
+          "season": 4,
+          "seasonYear": 2001
+        },
+        {
+          "seriesId": "tt0862624",
+          "title": "The Shoe People",
+          "season": 1,
+          "seasonYear": 1987
+        },
+        {
+          "seriesId": "tt5332206",
+          "title": "Signal",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0077082",
+          "title": "The South Bank Show",
+          "season": 13,
+          "seasonYear": 1989
+        },
+        {
+          "seriesId": "tt0388255",
+          "title": "Melodifestivalen",
+          "season": 53,
+          "seasonYear": 2014
+        },
+        {
+          "seriesId": "tt9040904",
+          "title": "It Could Have Been Worse",
+          "season": 1,
+          "seasonYear": 2018
+        },
+        {
+          "seriesId": "tt8460774",
+          "title": "The Art Detectives",
+          "season": 5,
+          "seasonYear": 2021
+        },
+        {
+          "seriesId": "tt1694027",
+          "title": "Disko Krali",
+          "season": 1,
+          "seasonYear": 2008
+        },
+        {
+          "seriesId": "tt9272742",
+          "title": "Couples Therapy",
+          "season": 3,
+          "seasonYear": 2019
+        },
+        {
+          "seriesId": "tt15065432",
+          "title": "Joshiochi!: 2-kai kara Onnanoko ga... Futtekita!?",
+          "season": 1,
+          "seasonYear": 2018
+        },
+        {
+          "seriesId": "tt48313964",
+          "title": "La masacre de Flores",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt49276654",
+          "title": "Lost10",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt38811120",
+          "title": "The Good Boss",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt0096617",
+          "title": "Island Son",
+          "season": 1,
+          "seasonYear": 1989
+        },
+        {
+          "seriesId": "tt11310352",
+          "title": "Canal Boat Diaries",
+          "season": 7,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt11299488",
+          "title": "The Promise of Chang'an",
+          "season": 1,
+          "seasonYear": 2020
+        },
+        {
+          "seriesId": "tt24043356",
+          "title": "Harem Camp!",
+          "season": 1,
+          "seasonYear": 2022
+        },
+        {
+          "seriesId": "tt31961490",
+          "title": "Lucky My Love",
+          "season": 1,
+          "seasonYear": 2023
+        },
+        {
+          "seriesId": "tt32557328",
+          "title": "Oppdrag Europa",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt34498591",
+          "title": "Namkeen Kisse",
+          "season": 1,
+          "seasonYear": 2024
+        },
+        {
+          "seriesId": "tt33049822",
+          "title": "Spring Break Murders",
+          "season": 2,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt43608089",
+          "title": "Skimmer",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt15267458",
+          "title": "Dream of Chang'An",
+          "season": 1,
+          "seasonYear": 2021
+        },
+        {
+          "seriesId": "tt49815439",
+          "title": "Crown of Deceit: Inside the Miss Universe Scandal",
+          "season": 1,
+          "seasonYear": 2026
+        }
+      ],
+      "removed": [],
+      "ratingSwings": [
+        {
+          "seriesId": "tt38734657",
+          "title": "River of No Return",
+          "season": 1,
+          "from": 8.59,
+          "to": 5.48,
+          "delta": -3.11
+        },
+        {
+          "seriesId": "tt13587828",
+          "title": "Kanunsuz Topraklar",
+          "season": 1,
+          "from": 7.33,
+          "to": 4.57,
+          "delta": -2.76
+        },
+        {
+          "seriesId": "tt1087884",
+          "title": "Pusat",
+          "season": 1,
+          "from": 8.97,
+          "to": 7.35,
+          "delta": -1.62
+        },
+        {
+          "seriesId": "tt21337664",
+          "title": "Immortal Samsara",
+          "season": 1,
+          "from": 7.76,
+          "to": 9.15,
+          "delta": 1.39
+        },
+        {
+          "seriesId": "tt11279454",
+          "title": "The Oath of Love",
+          "season": 1,
+          "from": 9.53,
+          "to": 8.28,
+          "delta": -1.25
+        },
+        {
+          "seriesId": "tt16752712",
+          "title": "Ace Troops",
+          "season": 1,
+          "from": 9.67,
+          "to": 8.49,
+          "delta": -1.18
+        },
+        {
+          "seriesId": "tt5778482",
+          "title": "Kehribar",
+          "season": 1,
+          "from": 8.19,
+          "to": 7.15,
+          "delta": -1.04
+        },
+        {
+          "seriesId": "tt22467658",
+          "title": "Miracle of Love",
+          "season": 1,
+          "from": 7.55,
+          "to": 6.67,
+          "delta": -0.88
+        },
+        {
+          "seriesId": "tt0845088",
+          "title": "Back Streets",
+          "season": 4,
+          "from": 6.52,
+          "to": 5.75,
+          "delta": -0.77
+        },
+        {
+          "seriesId": "tt0845088",
+          "title": "Back Streets",
+          "season": 3,
+          "from": 5.1,
+          "to": 4.4,
+          "delta": -0.7
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 24167,
+        "avgRating": 1555,
+        "shapes": 261,
+        "seriesRating": 614,
+        "episodeCount": 92,
+        "poster": 1,
+        "overview": 1
+      }
+    },
+    {
       "builtAt": "2026-12-09T20:42:10.202Z",
       "totals": {
         "seasons": 68288,
@@ -6793,238 +7097,6 @@
         "poster": 4,
         "overview": 6,
         "providers": 2
-      }
-    },
-    {
-      "builtAt": "2026-11-11T14:10:02.416Z",
-      "totals": {
-        "seasons": 67832,
-        "delta": 17
-      },
-      "shapeCounts": {
-        "rebound": 9813,
-        "big-finale": 11875,
-        "u-shaped": 2653,
-        "rollercoaster": 13513,
-        "mid-peak": 4390,
-        "consistent": 2545,
-        "bad-finale": 4374,
-        "front-loaded": 3093,
-        "slow-burn": 4003,
-        "declining": 1651,
-        "saved-best-for-last": 1380,
-        "shape-drift": 1393,
-        "rising": 2390
-      },
-      "shapeDeltas": {
-        "rebound": -3,
-        "u-shaped": -1,
-        "rollercoaster": 8,
-        "mid-peak": -2,
-        "consistent": 4,
-        "bad-finale": 2,
-        "front-loaded": -1,
-        "slow-burn": 1,
-        "declining": 3,
-        "saved-best-for-last": 2,
-        "shape-drift": 1,
-        "rising": 1
-      },
-      "added": [
-        {
-          "seriesId": "tt34587949",
-          "title": "The Chief",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt42007258",
-          "title": "The Mob",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt16967326",
-          "title": "1000-lb Best Friends",
-          "season": 2,
-          "seasonYear": 2023
-        },
-        {
-          "seriesId": "tt34587949",
-          "title": "The Chief",
-          "season": 1,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt5850144",
-          "title": "Secrets of the Dead",
-          "season": 2,
-          "seasonYear": 2000
-        },
-        {
-          "seriesId": "tt2795196",
-          "title": "Ben Fogle: New Lives in the Wild",
-          "season": 20,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt12048116",
-          "title": "Book of Mormon Videos",
-          "season": 3,
-          "seasonYear": 2019
-        },
-        {
-          "seriesId": "tt13218362",
-          "title": "Taskmaster Norway",
-          "season": 13,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt6610988",
-          "title": "Ta paliopaida t' atithasa",
-          "season": 1,
-          "seasonYear": 1980
-        },
-        {
-          "seriesId": "tt28453452",
-          "title": "A Body in the Basement",
-          "season": 3,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt32245065",
-          "title": "The Mothers of Penguins",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt32792277",
-          "title": "Slay the Gods",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt1468453",
-          "title": "Çok Güzel Hareketler Bunlar",
-          "season": 2,
-          "seasonYear": 2008
-        },
-        {
-          "seriesId": "tt1468453",
-          "title": "Çok Güzel Hareketler Bunlar",
-          "season": 3,
-          "seasonYear": 2009
-        },
-        {
-          "seriesId": "tt37442772",
-          "title": "The Dynasty: UConn Huskies",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt40548109",
-          "title": "Citizens of Heaven",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt49605615",
-          "title": "The Vermilion Mask",
-          "season": 1,
-          "seasonYear": 2026
-        }
-      ],
-      "removed": [],
-      "ratingSwings": [
-        {
-          "seriesId": "tt5152426",
-          "title": "Evli ve Öfkeli",
-          "season": 1,
-          "from": 3.73,
-          "to": 2.04,
-          "delta": -1.69
-        },
-        {
-          "seriesId": "tt3418430",
-          "title": "Escape",
-          "season": 2,
-          "from": 8.33,
-          "to": 7.26,
-          "delta": -1.07
-        },
-        {
-          "seriesId": "tt40649134",
-          "title": "Le Charles",
-          "season": 1,
-          "from": 6.22,
-          "to": 5.18,
-          "delta": -1.04
-        },
-        {
-          "seriesId": "tt4148744",
-          "title": "PJ Masks",
-          "season": 6,
-          "from": 8.27,
-          "to": 7.25,
-          "delta": -1.02
-        },
-        {
-          "seriesId": "tt3418430",
-          "title": "Escape",
-          "season": 1,
-          "from": 8.57,
-          "to": 7.56,
-          "delta": -1.01
-        },
-        {
-          "seriesId": "tt41256134",
-          "title": "Humrahi",
-          "season": 1,
-          "from": 9.9,
-          "to": 8.98,
-          "delta": -0.92
-        },
-        {
-          "seriesId": "tt14874502",
-          "title": "Verdades Sumergidas",
-          "season": 1,
-          "from": 8.13,
-          "to": 7.31,
-          "delta": -0.82
-        },
-        {
-          "seriesId": "tt29488884",
-          "title": "Santos",
-          "season": 1,
-          "from": 6.8,
-          "to": 6,
-          "delta": -0.8
-        },
-        {
-          "seriesId": "tt16428772",
-          "title": "Baba",
-          "season": 2,
-          "from": 5.95,
-          "to": 5.21,
-          "delta": -0.74
-        },
-        {
-          "seriesId": "tt16428772",
-          "title": "Baba",
-          "season": 1,
-          "from": 8.21,
-          "to": 7.51,
-          "delta": -0.7
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 18539,
-        "avgRating": 1170,
-        "shapes": 197,
-        "seriesRating": 292,
-        "episodeCount": 75,
-        "poster": 3,
-        "overview": 1
       }
     }
   ]
