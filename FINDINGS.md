@@ -8,6 +8,49 @@ shared `assets/` (CSS, JS, the auth modal, the sync banner), `sync-system/`,
 lives in `apps/<app>/FINDINGS.md`; this file follows the same living-document
 rule (rewrite, merge, delete; never an append-only diary).
 
+## One localStorage origin, one budget (2026-12-10)
+
+Every app on shevato.com writes to ONE localStorage quota: 5,242,880
+characters (key plus value) in Chromium, measured by filling it. A Trip
+Planner batch of 28 updates was refused on 2026-12-09 because the owner's
+origin was within 1,106 characters of that limit, and most of it was
+re-downloadable copies (Trip Planner FINDINGS, "A full origin"). What holds the
+space, measured on read-only copies of the owner's Chrome profile on
+2026-12-09 and 2026-12-10:
+
+| What | Size | Kind | Bound |
+| --- | --- | --- | --- |
+| `fpl-planner:cache:*` | 2.0M (12-09), 0 (12-10) | derivable | was none: one ~0.5M `event/N/live` per gameweek, never read once N passed; now `PERSIST_BUDGET_CHARS` = 1.2M, oldest dropped before a write |
+| `wcf-*`, `sp-wc-*` | 0.88M | orphaned | no code reads or writes them since the WC tools were removed (PR #281), so they cannot grow; only the owner may delete them |
+| `shevato:sync-conflict:*` | 0.47M (12-09), 0.62M (12-10) | recovery copies of user data | at most 20 by COUNT (`MAX_CONFLICT_COPIES`), no size bound: a copy is a whole value, up to the 151K trip, so 20 could hold ~3M |
+| `trip-planner:visa:v1` | 0.37M | derivable | one dataset, refetched monthly |
+| other Trip Planner caches | ~0.06M | derivable | geocodes 500, venues 300, typical weather 300 entries, forecasts by age; two dead stores dropped at boot |
+| `maptapRivalsDailyCities/<date>` | 41K over 182 days | per-day puzzle cities | ~82K a year; past days feed its predictions, so not treated as a cache |
+| apps' own data and `shevato:sync-base:*` | ~1.4M | user data | grows with use |
+
+**The policy.** Derivable caches are bounded so the origin keeps room for
+data: the FPL Planner's persisted cache at 1.2M (its working set is ~0.99M:
+fixtures, the current gameweek's live data, the manager's own entries) and the
+Trip Planner's by per-store entry caps (~0.45M, almost all the visa dataset).
+Together that is under a third of the quota. Every cache write is best effort:
+a refused write keeps the copy in memory and never fails a request. On top of
+that, the one write that must not fail, the Trip Planner's trip, reclaims
+derivable caches on a genuine `QuotaExceededError` (`setItemMakingRoom`):
+the reactive fallback for an origin filled by anything else.
+
+**Why not IndexedDB.** Its quota is a share of the disk rather than 5 MiB, so
+moving the big caches there would also stop them competing with data. It was
+not done because the problem was unbounded growth, which a budget fixes with a
+few lines in one function, while IndexedDB is asynchronous: the FPL client
+reads its cache synchronously inside `fetchPath`, and moving it would change
+read order and timing in code the FPL regression rules guard, for room the
+budget already leaves free. Revisit it only if a cache that cannot be
+bounded small enough appears.
+
+**Open, owner decisions.** Whether to delete the orphaned `wcf-*`/`sp-wc-*`
+keys on the owner's devices, and whether conflict copies should get a size
+bound (one would delete older copies sooner than the count does).
+
 ## What accretes here is untracked, and the tracked tree is already clean (2026-09-17)
 
 A full stale-artifact sweep of the repository found **nothing removable under

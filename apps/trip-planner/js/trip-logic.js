@@ -4406,6 +4406,20 @@ const TripLogic = (() => {
   // derivable", outside its sync namespace); a test holds the two together.
   const SHARED_CACHE_PREFIXES = ['fpl-planner:cache:'];
 
+  // The newest `max` entries of a cache object keyed by anything, by their `at`
+  // stamp (an entry without one counts as oldest). A new object; the input is
+  // untouched. For the per-place caches that otherwise only ever grow.
+  function newestByAt(cache, max) {
+    if (!cache || typeof cache !== 'object') return {};
+    const keys = Object.keys(cache);
+    if (keys.length <= max) return { ...cache };
+    const at = k => (cache[k] && Number.isFinite(cache[k].at) ? cache[k].at : -Infinity);
+    const keep = keys.sort((a, b) => at(b) - at(a)).slice(0, max);
+    const out = {};
+    for (const k of keep) out[k] = cache[k];
+    return out;
+  }
+
   // Chrome, Safari and Firefox name it differently; old engines only set a code.
   function isQuotaError(err) {
     if (!err || typeof err !== 'object') return false;
@@ -13638,7 +13652,7 @@ const TripLogic = (() => {
     sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
     AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_AI_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, TEXT_KEPT_WHOLE, DETAILS_MAX,
     packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
-    isQuotaError, setItemMakingRoom, reclaimableKeys, DEAD_CACHE_KEYS, OWN_CACHE_KEYS, COSTLY_CACHE_KEYS, SHARED_CACHE_PREFIXES,
+    isQuotaError, setItemMakingRoom, reclaimableKeys, newestByAt, DEAD_CACHE_KEYS, OWN_CACHE_KEYS, COSTLY_CACHE_KEYS, SHARED_CACHE_PREFIXES,
     canonicalItem, canonicalTrip, canonicalTripFile, canonicalKey,
     CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_PLACE_FIELDS, CANONICAL_ESSENTIAL_FIELDS, CANONICAL_PACKING_FIELDS, CANONICAL_FILE_FIELDS,
     textHash,

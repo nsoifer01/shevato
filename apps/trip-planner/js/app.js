@@ -158,7 +158,7 @@
     proposalAttention, proposalBase, planProposalBatch, itemFieldChanges, wordDiff, diffExcerpt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
     agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
-    packDetailsForStorage, unpackDetailsFromStorage, setItemMakingRoom, isQuotaError, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
+    packDetailsForStorage, unpackDetailsFromStorage, setItemMakingRoom, isQuotaError, newestByAt, DEAD_CACHE_KEYS, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown, parseNote,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -188,6 +188,10 @@
     readBudgetRange, normalizeBudgetFrom, budgetFigure,
     matchSampleTrip, sampleTripOptions, buildSampleTrip,
   } = window.TripLogic;
+  // Stores this app renamed away and no build reads (trip-logic
+  // DEAD_CACHE_KEYS): caches, never the traveller's data, so they go at boot
+  // instead of holding room in the origin every app shares until a save fails.
+  for (const k of DEAD_CACHE_KEYS) { try { localStorage.removeItem(k); } catch { /* best effort */ } }
 
   // ---------- state ----------
   // An older copy that rewrote the visible part of a long note left its
@@ -3892,6 +3896,10 @@
   // v2: the value changed meaning (a 5-year normal, not one year's readings), so
   // a cached v1 number would be a different claim under the same label.
   const WEATHER_KEY = 'trip-planner:weather:v2';
+  // One place+month per entry, about 70 characters, and nothing ever expired
+  // them: the newest 300 are kept, which covers far more destinations than any
+  // trip has, so a cap never costs a re-download a traveller would notice.
+  const WEATHER_CACHE_MAX = 300;
   let weatherCache = {};
   try { weatherCache = JSON.parse(localStorage.getItem(WEATHER_KEY) || '{}') || {}; } catch { weatherCache = {}; }
   const weatherInflight = new Map();
@@ -4053,6 +4061,7 @@
       if (s.lo == null || s.hi == null) return null;
       const rec = { at: Date.now(), lo: s.lo, hi: s.hi, wet: s.wet };
       weatherCache[key] = rec;
+      weatherCache = newestByAt(weatherCache, WEATHER_CACHE_MAX);
       try { localStorage.setItem(WEATHER_KEY, JSON.stringify(weatherCache)); } catch { /* best effort */ }
       return rec;
     })()

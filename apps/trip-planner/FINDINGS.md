@@ -21,10 +21,12 @@ empty origin the same file applied all 28. Most of the origin was derivable
 caches: the FPL Planner's client cache (2.0M: three finished gameweeks' live
 data at about 0.5M each, plus fixtures), this app's visa dataset (370K) and a
 venue store no build reads any more (`venuegeo:v1`, 27K). The trip itself was
-150K. The FPL cache writes until a write fails and only then trims its own
-entries (`apps/fpl-planner/js/data/api.js`, `writeCache`), so it fills
-whatever room exists; any fix that only freed room once would be undone by
-the next FPL visit.
+150K. The FPL cache wrote until a write failed and only then trimmed its own
+entries (`apps/fpl-planner/js/data/api.js`, `writeCache`), and each finished
+gameweek's live data was never read again, so it filled whatever room existed;
+freeing room once would have been undone by the next FPL visit. It now has a
+budget (FPL FINDINGS, ledger row 59, and the root FINDINGS, "One localStorage
+origin, one budget"), so the reclaim below is the fallback, not the routine.
 
 **The fix.** `writeDb` is the one write of the trip (save and undo/redo both
 go through it), and it calls `setItemMakingRoom` (trip-logic). On a GENUINE
@@ -64,15 +66,31 @@ the owner's report the claim happened to be true; a serialization error or a
   path awaits them. Block L of `e2e/bulk-proposals.mjs` holds every Photon
   request unanswered while it applies 40 updates.
 
+**Bounded caches of its own.** Two of this app's stores only ever grew:
+`venuegeo:v1` and `weather:v1`, renamed away and read by no build, are
+removed at boot (`DEAD_CACHE_KEYS`; caches, never the traveller's data), and
+the typical-weather store `weather:v2` (one ~70-character entry per place and
+month, never expired) keeps its newest 300 by `at` (`newestByAt`). The other
+stores were already bounded: geocodes 500, venues 300, forecasts by age, the
+visa dataset one copy refreshed monthly.
+
+**Across apps.** `tests/cross-app-storage.test.mjs` runs the real FPL client
+and this app on ONE quota-limited storage seeded with the owner's measured
+mix: a season of FPL visits between trip edits, the owner's pre-fix state (an
+old FPL client's 2M and a full origin) with a 28-update long-notes import,
+50 back-and-forth switches, and a genuinely full origin. Against master's code
+three of its four fail.
+
 **Trap for tests:** a fake full storage must throw a real
 `DOMException(..., 'QuotaExceededError')`. Three older tests threw
 `new Error('QuotaExceededError')`, whose `name` is `Error`, which is exactly
 the misclassification this round removed; they were corrected.
 
-**Open, not this app's to change:** the origin still holds about 0.76M of
-`wcf-players` and `wcf-rounds` from the retired FIFA World Cup fantasy tool
-and 0.47M of `shevato:sync-conflict:*` copies (user data). Neither is a
-candidate, and deleting them needs the owner.
+**Open, not this app's to change:** the origin still holds about 0.88M of
+`wcf-*` and `sp-wc-*` keys from the retired World Cup tools (no code reads
+them) and 0.47-0.62M of `shevato:sync-conflict:*` copies (user data, bounded
+by count only). Neither is a candidate, and deleting either needs the owner;
+the root FINDINGS, "One localStorage origin, one budget", has the measurements.
 
 ## Planning state is not booking status (2026-12-09)
 

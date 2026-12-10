@@ -298,7 +298,8 @@ test('a refusal that is NOT a full storage is not called one, and no cache is gi
   const all = app.toasts().join(' | ');
   assert.ok(app.toasts().some((m) => m === 'Could not save (the browser refused the write: SecurityError), so nothing was changed.'), all);
   assert.equal(/storage is full|storage for shevato\.com is full/.test(all), false, all);
-  for (const [k, v] of Object.entries(CACHES)) assert.equal(storage.get(k), v, k);
+  // (the dead stores went at boot, by design; every live cache is untouched)
+  for (const [k, v] of Object.entries(CACHES)) if (!TL.DEAD_CACHE_KEYS.includes(k)) assert.equal(storage.get(k), v, k);
   assert.equal(card.classList.contains('done'), false);
 });
 
@@ -313,4 +314,29 @@ test('a display preference refused for another reason is not called a full stora
     const msg = app.toasts().find((m) => /could not be saved on this device/.test(m)) || '';
     assert.match(msg, said, app.toasts().join(' | '));
   }
+});
+
+test('boot drops only the stores no build reads; every other key, cache or data, is left as it was', async () => {
+  const dead = { 'trip-planner:venuegeo:v1': 'o'.repeat(2700), 'trip-planner:weather:v1': 'w'.repeat(1200) };
+  const live = Object.fromEntries(Object.entries(CACHES).filter(([k]) => !(k in dead)));
+  const storage = makeStorage({ [LS_KEY]: dbOf([plan()]), ...KEEP, ...live, ...dead });
+  const app = bootApp({ storage });
+  await app.settle();
+  for (const k of Object.keys(dead)) assert.equal(storage.get(k), null, `${k} removed`);
+  for (const [k, v] of Object.entries({ ...KEEP, ...live })) assert.equal(storage.get(k), v, `${k} kept`);
+  assert.deepEqual(Object.keys(dead).sort(), [...TL.DEAD_CACHE_KEYS].sort());
+});
+
+test('newestByAt keeps the newest entries by their stamp, and the typical-weather store is capped with it', () => {
+  const cache = {};
+  for (let i = 0; i < 400; i++) cache[`place${i}|0${(i % 9) + 1}`] = { at: 1000 + i, lo: 1, hi: 2, wet: 3 };
+  cache.unstamped = { lo: 1 };
+  const kept = TL.newestByAt(cache, 300);
+  const want = Object.keys(cache).filter((k) => k !== 'unstamped').sort((a, b) => cache[b].at - cache[a].at).slice(0, 300);
+  assert.deepEqual(Object.keys(kept).sort(), want.sort());
+  assert.equal(Object.keys(cache).length, 401, 'the input is untouched');
+  assert.deepEqual(TL.newestByAt({ a: { at: 1 } }, 300), { a: { at: 1 } });
+  const app = read('../js/app.js');
+  assert.match(app, /const WEATHER_CACHE_MAX = 300;/);
+  assert.match(app, /weatherCache = newestByAt\(weatherCache, WEATHER_CACHE_MAX\);\s*try \{ localStorage\.setItem\(WEATHER_KEY/);
 });

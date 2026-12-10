@@ -11,6 +11,20 @@
 // derivable, so syncing them would burn quota to move public data around.
 
 export const CACHE_PREFIX = 'fpl-planner:cache:';
+
+// The persisted cache's share of the origin, in characters (2026-12-10).
+// shevato.com's apps share ONE localStorage quota (5,242,880 characters in
+// Chromium, measured), and this cache used to write until that quota refused
+// it: one ~0.5 MB `event/N/live` key per gameweek, read only while N is the
+// current gameweek and never again, so three finished gameweeks held 1.5 MB on
+// the owner's device and a Trip Planner save was refused for want of room.
+// What a visit actually reads back is fixtures (~0.44 MB), the current
+// gameweek's live data (~0.51 MB) and the manager's own entries (~0.03 MB),
+// about 0.99 MB measured on 2026-12-09; player histories are read `quiet` and
+// never stored. The budget holds that working set with room to spare and
+// leaves the rest of the origin to the other apps' own data. Entries past it
+// are dropped oldest first BEFORE a write, not after the origin is full.
+export const PERSIST_BUDGET_CHARS = 1200000;
 export const PROXY_URL = '/.netlify/functions/fpl';
 export const DIRECT_BASE = 'https://fantasy.premierleague.com/api/';
 
@@ -354,6 +368,23 @@ export function createFplApi({
 
     const key = CACHE_PREFIX + path;
     const payload = JSON.stringify(entry);
+    const size = key.length + payload.length;
+    // One copy bigger than the whole budget is kept for the session only, like
+    // the bootstrap; an older stored copy of it would only be a stale fallback.
+    if (size > PERSIST_BUDGET_CHARS) {
+      try { store.removeItem(key); } catch { /* best effort */ }
+      return;
+    }
+    // Inside the budget first: the oldest of this app's entries go until the
+    // new copy fits, so the cache never grows into room other apps' data needs.
+    try {
+      let used = storedCacheSize(key);
+      while (used + size > PERSIST_BUDGET_CHARS) {
+        const freed = evictOldest(key);
+        if (!freed) break;
+        used -= freed;
+      }
+    } catch { /* a storage that cannot be read is handled by the write below */ }
     try {
       store.setItem(key, payload);
     } catch {
@@ -372,15 +403,28 @@ export function createFplApi({
     try { store.setItem(key, payload); return true; } catch { return false; }
   }
 
-  // Drop the least recently received entry this app owns. Returns false when
-  // there is nothing left to drop, so the caller stops rather than looping.
-  function evictOldest() {
-    if (!store) return false;
+  // Characters this app's stored entries take, the one at `except` aside.
+  function storedCacheSize(except) {
+    let used = 0;
+    for (let i = 0; i < store.length; i++) {
+      const k = store.key(i);
+      if (!k || k === except || !k.startsWith(CACHE_PREFIX)) continue;
+      const v = store.getItem(k);
+      used += k.length + (v ? v.length : 0);
+    }
+    return used;
+  }
+
+  // Drop the least recently received entry this app owns, never `except`.
+  // Returns the characters freed, 0 when there is nothing left to drop, so the
+  // caller stops rather than looping.
+  function evictOldest(except) {
+    if (!store) return 0;
     let oldestKey = null;
     let oldestAt = Infinity;
     for (let i = 0; i < store.length; i++) {
       const k = store.key(i);
-      if (!k || !k.startsWith(CACHE_PREFIX)) continue;
+      if (!k || k === except || !k.startsWith(CACHE_PREFIX)) continue;
       let at = 0;
       try {
         const parsed = JSON.parse(store.getItem(k));
@@ -388,9 +432,10 @@ export function createFplApi({
       } catch { at = 0; }
       if (at < oldestAt) { oldestAt = at; oldestKey = k; }
     }
-    if (!oldestKey) return false;
+    if (!oldestKey) return 0;
+    const v = store.getItem(oldestKey);
     store.removeItem(oldestKey);
-    return true;
+    return oldestKey.length + (v ? v.length : 0);
   }
 
   function clearStoredCache(prefix = '') {
