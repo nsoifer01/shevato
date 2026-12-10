@@ -158,7 +158,7 @@
     proposalAttention, proposalBase, planProposalBatch, itemFieldChanges, wordDiff, diffExcerpt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
     agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
-    packDetailsForStorage, unpackDetailsFromStorage, setItemMakingRoom, isQuotaError, newestByAt, DEAD_CACHE_KEYS, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
+    packDetailsForStorage, unpackDetailsFromStorage, setItemMakingRoom, isQuotaError, newestByAt, DEAD_CACHE_KEYS, RETIRED_TOOL_CACHE_KEYS, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown, parseNote,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -189,9 +189,11 @@
     matchSampleTrip, sampleTripOptions, buildSampleTrip,
   } = window.TripLogic;
   // Stores this app renamed away and no build reads (trip-logic
-  // DEAD_CACHE_KEYS): caches, never the traveller's data, so they go at boot
+  // DEAD_CACHE_KEYS), and the caches the retired World Cup tools left
+  // (RETIRED_TOOL_CACHE_KEYS): caches, never anyone's data, so they go at boot
   // instead of holding room in the origin every app shares until a save fails.
-  for (const k of DEAD_CACHE_KEYS) { try { localStorage.removeItem(k); } catch { /* best effort */ } }
+  // By exact name, so running it again removes nothing more.
+  for (const k of [...DEAD_CACHE_KEYS, ...RETIRED_TOOL_CACHE_KEYS]) { try { localStorage.removeItem(k); } catch { /* best effort */ } }
 
   // ---------- state ----------
   // An older copy that rewrote the visible part of a long note left its

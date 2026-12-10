@@ -13,7 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import vm from 'node:vm';
@@ -339,4 +339,47 @@ test('newestByAt keeps the newest entries by their stamp, and the typical-weathe
   const app = read('../js/app.js');
   assert.match(app, /const WEATHER_CACHE_MAX = 300;/);
   assert.match(app, /weatherCache = newestByAt\(weatherCache, WEATHER_CACHE_MAX\);\s*try \{ localStorage\.setItem\(WEATHER_KEY/);
+});
+
+// The retired World Cup tools' caches (2026-12-10). The expected list is
+// written out here from the removed pages (git show f535fc88^:tools/*.html),
+// not read from trip-logic, and so are the keys those pages kept that are NOT
+// caches: they must survive every boot.
+const RETIRED_CACHES = { 'wcf-players': JSON.stringify({ ts: 1, data: 'p'.repeat(7000) }), 'wcf-squads': '{"ts":1,"data":[]}', 'wcf-rounds': '{"ts":1,"data":[]}', 'sp-wc-cache': '{"ts":1,"events":[]}' };
+const RETIRED_NOT_CACHES = { 'wcf-squad': '[1,2,3]', 'sp-wc-key': 'k'.repeat(32), 'sp-wc-auto': '1', 'sp-wc-sound': '0', 'sp-wc-locks': '{"e1":{"h":1.9}}', 'sp-wc-results': '{"e1":"2-1"}', shopifySelectors: '{"a":1}', 'wcf-something-new': 'x' };
+
+test('boot removes the retired tools\' caches by exact name, keeps everything else to the byte, and a second boot changes nothing', async () => {
+  assert.deepEqual([...TL.RETIRED_TOOL_CACHE_KEYS].sort(), Object.keys(RETIRED_CACHES).sort());
+  const others = { [LS_KEY]: dbOf([plan()]), ...KEEP, ...CACHES, ...RETIRED_NOT_CACHES };
+  const storage = makeStorage({ ...others, ...RETIRED_CACHES });
+  // every key but the trip, which boot rewrites in its canonical form (repair on load, unrelated)
+  const want = Object.fromEntries([...storage.map].filter(([k]) => k !== LS_KEY && !(k in RETIRED_CACHES) && !TL.DEAD_CACHE_KEYS.includes(k)));
+  await bootApp({ storage }).settle();
+  for (const k of Object.keys(RETIRED_CACHES)) assert.equal(storage.get(k), null, `${k} removed`);
+  const after1 = Object.fromEntries(storage.map);
+  for (const [k, v] of Object.entries(want)) assert.equal(after1[k], v, `${k} kept, whole value`);
+  // nothing else removed; the one key boot adds is which trip is open
+  assert.deepEqual(Object.keys(after1).filter((k) => k !== LS_KEY && k !== 'trip-planner:open-trip').sort(), Object.keys(want).sort());
+  assert.equal(after1[LS_KEY].includes('Keep me exactly.'), true);
+  await bootApp({ storage }).settle();
+  assert.deepEqual(Object.fromEntries(storage.map), after1, 'idempotent: a second boot removes nothing more');
+});
+
+test('no code on the site writes or reads a retired key, and none is synced, so removing one never takes live data', () => {
+  const root = resolve(here, '../../..');
+  const files = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (['node_modules', '.git', 'dist', '.features', '.reports', '.screenshots', 'vendor', 'data'].includes(e.name)) continue;
+      const p = resolve(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/\.(m?js|html)$/.test(e.name)) files.push(p);
+    }
+  };
+  walk(root);
+  const allowed = new Set([resolve(here, '../js/trip-logic.js'), resolve(here, 'storage-room.test.mjs'), resolve(here, 'cross-app-storage.test.mjs')]);
+  const hits = files.filter((f) => !allowed.has(f) && TL.RETIRED_TOOL_CACHE_KEYS.some((k) => readFileSync(f, 'utf8').includes(k)));
+  assert.deepEqual(hits.map((f) => f.slice(root.length + 1)), []);
+  const synced = read('../../../sync-system/app-sync-init.js');
+  for (const k of TL.RETIRED_TOOL_CACHE_KEYS) assert.equal(synced.includes(`'${k}'`), false, k);
 });

@@ -4384,17 +4384,26 @@ const TripLogic = (() => {
 
   // ---------- room for the trip: data before caches (2026-12-09) ----------
   //
-  // Every app on shevato.com shares ONE localStorage quota (about 5 MiB in
-  // Chrome), and the derivable caches in it grow until a write fails: the FPL
-  // Planner's client cache keeps writing until the origin is full and only then
-  // trims itself. A traveller's 28-change batch then met a full origin and was
-  // refused, while megabytes of re-downloadable copies sat beside it. So the
-  // trip write, and only on a genuine quota refusal, reclaims derivable caches
-  // and tries again. User data in any app (and the sync engine's own keys) is
+  // Every app on shevato.com shares ONE localStorage quota (5,242,880
+  // characters in Chrome). A traveller's 28-change batch met a full origin and
+  // was refused while megabytes of re-downloadable copies sat beside it, most
+  // of them the FPL Planner's cache, which then had no bound (it has a budget
+  // since, `PERSIST_BUDGET_CHARS`). Caches are bounded where they are written;
+  // this is the fallback for an origin full anyway: the trip write, and only
+  // on a genuine quota refusal, reclaims derivable caches and tries again. User data in any app (and the sync engine's own keys) is
   // never a candidate: only the keys and prefixes listed here.
   //
   // Stores no build reads any more (renamed away), dropped first.
   const DEAD_CACHE_KEYS = ['trip-planner:venuegeo:v1', 'trip-planner:weather:v1'];
+  // Caches the World Cup tools removed on 2026-07-19 (f535fc88) left behind:
+  // wc-fantasy.html's FIFA feeds (`'wcf-' + 'players' | 'squads' | 'rounds'`)
+  // and the 6-hour odds cache both tools shared. Nothing on the site reads or
+  // writes them now and none is synced, so they only take room (0.84M on the
+  // owner's device). Removed at boot by EXACT name: the same tools also kept
+  // things that are not caches and stay (the saved squad `wcf-squad`, an
+  // entered API key `sp-wc-key`, two settings, odds frozen at kickoff
+  // `sp-wc-locks`, and the results those were scored against `sp-wc-results`).
+  const RETIRED_TOOL_CACHE_KEYS = ['wcf-players', 'wcf-squads', 'wcf-rounds', 'sp-wc-cache'];
   // This app's caches, each refetched on demand: the visa dataset, forecasts,
   // climate normals, exchange rates and the free geocoder's answers.
   const OWN_CACHE_KEYS = ['trip-planner:visa:v1', 'trip-planner:forecast:v2', 'trip-planner:weather:v2',
@@ -13652,7 +13661,7 @@ const TripLogic = (() => {
     sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
     AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_AI_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, TEXT_KEPT_WHOLE, DETAILS_MAX,
     packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
-    isQuotaError, setItemMakingRoom, reclaimableKeys, newestByAt, DEAD_CACHE_KEYS, OWN_CACHE_KEYS, COSTLY_CACHE_KEYS, SHARED_CACHE_PREFIXES,
+    isQuotaError, setItemMakingRoom, reclaimableKeys, newestByAt, DEAD_CACHE_KEYS, RETIRED_TOOL_CACHE_KEYS, OWN_CACHE_KEYS, COSTLY_CACHE_KEYS, SHARED_CACHE_PREFIXES,
     canonicalItem, canonicalTrip, canonicalTripFile, canonicalKey,
     CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_PLACE_FIELDS, CANONICAL_ESSENTIAL_FIELDS, CANONICAL_PACKING_FIELDS, CANONICAL_FILE_FIELDS,
     textHash,

@@ -72,7 +72,20 @@ removed at boot (`DEAD_CACHE_KEYS`; caches, never the traveller's data), and
 the typical-weather store `weather:v2` (one ~70-character entry per place and
 month, never expired) keeps its newest 300 by `at` (`newestByAt`). The other
 stores were already bounded: geocodes 500, venues 300, forecasts by age, the
-visa dataset one copy refreshed monthly.
+visa dataset one copy refreshed monthly. These are entry caps, not
+character limits: about 0.49M at today's entry sizes, nearly all of it the
+visa dataset.
+
+**The retired World Cup tools' caches go at boot too.** `wcf-players`,
+`wcf-squads`, `wcf-rounds` and `sp-wc-cache` (0.84M on the owner's device)
+were written by the tools removed on 2026-07-19 and are read, written or
+synced by nothing now (`storage-room.test.mjs` searches every source file).
+They are removed by exact name (`RETIRED_TOOL_CACHE_KEYS`), never by prefix:
+the same tools kept a saved squad (`wcf-squad`), an entered API key, two
+settings and kickoff odds under the same prefixes, and those stay. The removal
+lives here because this is the app the full origin hurt and its boot already
+drops dead stores; `assets/js/main.js` would reach every page, but it is an
+unversioned jQuery-wrapped script with no unit harness.
 
 **Across apps.** `tests/cross-app-storage.test.mjs` runs the real FPL client
 and this app on ONE quota-limited storage seeded with the owner's measured
@@ -86,11 +99,11 @@ three of its four fail.
 `new Error('QuotaExceededError')`, whose `name` is `Error`, which is exactly
 the misclassification this round removed; they were corrected.
 
-**Open, not this app's to change:** the origin still holds about 0.88M of
-`wcf-*` and `sp-wc-*` keys from the retired World Cup tools (no code reads
-them) and 0.47-0.62M of `shevato:sync-conflict:*` copies (user data, bounded
-by count only). Neither is a candidate, and deleting either needs the owner;
-the root FINDINGS, "One localStorage origin, one budget", has the measurements.
+**Open, not this app's to change:** 0.47-0.62M of `shevato:sync-conflict:*`
+copies (user data, bounded by count only) and 37K of non-cache World Cup keys.
+Neither is a candidate, and deleting either needs the owner; the root FINDINGS,
+"One localStorage origin, one budget", has the measurements and a recommended
+size budget for conflict copies.
 
 ## Planning state is not booking status (2026-12-09)
 

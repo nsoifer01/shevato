@@ -20,23 +20,28 @@ space, measured on read-only copies of the owner's Chrome profile on
 
 | What | Size | Kind | Bound |
 | --- | --- | --- | --- |
-| `fpl-planner:cache:*` | 2.0M (12-09), 0 (12-10) | derivable | was none: one ~0.5M `event/N/live` per gameweek, never read once N passed; now `PERSIST_BUDGET_CHARS` = 1.2M, oldest dropped before a write |
-| `wcf-*`, `sp-wc-*` | 0.88M | orphaned | no code reads or writes them since the WC tools were removed (PR #281), so they cannot grow; only the owner may delete them |
-| `shevato:sync-conflict:*` | 0.47M (12-09), 0.62M (12-10) | recovery copies of user data | at most 20 by COUNT (`MAX_CONFLICT_COPIES`), no size bound: a copy is a whole value, up to the 151K trip, so 20 could hold ~3M |
-| `trip-planner:visa:v1` | 0.37M | derivable | one dataset, refetched monthly |
-| other Trip Planner caches | ~0.06M | derivable | geocodes 500, venues 300, typical weather 300 entries, forecasts by age; two dead stores dropped at boot |
+| `fpl-planner:cache:*` | 2.0M (12-09), 0 (12-10) | derivable | was none: one ~0.5M `event/N/live` per gameweek, never read once N passed; now `PERSIST_BUDGET_CHARS` = 1.2M characters, enforced, oldest dropped before a write |
+| `wcf-players`, `wcf-squads`, `wcf-rounds`, `sp-wc-cache` | 0.84M | caches of the World Cup tools removed 2026-07-19 (f535fc88) | removed at Trip Planner boot by exact name (`RETIRED_TOOL_CACHE_KEYS`) |
+| `wcf-squad`, `sp-wc-key`, `sp-wc-auto`, `sp-wc-sound`, `sp-wc-locks`, `sp-wc-results` | 37K | what those tools kept that is not a cache: a saved squad, an entered API key, two settings, odds frozen at kickoff and the results scored against them | no reader since 2026-07-19, cannot grow; kept, the owner's to delete |
+| `shopifySelectors` | 0.3K | unknown: never in this repository's history | kept |
+| `shevato:sync-conflict:*` | 0.47M (12-09), 0.62M (12-10) | recovery copies of user data | at most 20 by COUNT (`MAX_CONFLICT_COPIES`), no size bound; see below |
+| `trip-planner:visa:v1` | 0.37M | derivable | one dataset, refetched monthly; its size is set upstream |
+| other Trip Planner caches | ~0.03M | derivable | entry caps: geocodes 500 (~65K at today's ~130 per entry), venues 300 (~32K), typical weather 300 (~19K), forecasts by age, rates one copy; two dead stores removed at boot |
 | `maptapRivalsDailyCities/<date>` | 41K over 182 days | per-day puzzle cities | ~82K a year; past days feed its predictions, so not treated as a cache |
 | apps' own data and `shevato:sync-base:*` | ~1.4M | user data | grows with use |
 
-**The policy.** Derivable caches are bounded so the origin keeps room for
-data: the FPL Planner's persisted cache at 1.2M (its working set is ~0.99M:
-fixtures, the current gameweek's live data, the manager's own entries) and the
-Trip Planner's by per-store entry caps (~0.45M, almost all the visa dataset).
-Together that is under a third of the quota. Every cache write is best effort:
-a refused write keeps the copy in memory and never fails a request. On top of
-that, the one write that must not fail, the Trip Planner's trip, reclaims
-derivable caches on a genuine `QuotaExceededError` (`setItemMakingRoom`):
-the reactive fallback for an origin filled by anything else.
+**The policy, and what is actually enforced.** Derivable caches are bounded
+so the origin keeps room for data. The FPL Planner's persisted cache is the
+one CHARACTER budget in code: 1.2M (its working set is ~0.99M: fixtures, the
+current gameweek's live data, the manager's own entries). The Trip Planner's
+caches are bounded by ENTRY counts, not characters: at their caps and today's
+entry sizes they come to about 0.49M, almost all of it the visa dataset, whose
+size nobody here controls. Together that is about 1.7M, roughly a third of the
+quota, and every cache write is best effort (a refused write keeps the copy in
+memory and never fails a request). On top of that, the one write that must not
+fail, the Trip Planner's trip, reclaims derivable caches on a genuine
+`QuotaExceededError` (`setItemMakingRoom`): the fallback for an origin filled
+anyway.
 
 **Why not IndexedDB.** Its quota is a share of the disk rather than 5 MiB, so
 moving the big caches there would also stop them competing with data. It was
@@ -47,9 +52,42 @@ read order and timing in code the FPL regression rules guard, for room the
 budget already leaves free. Revisit it only if a cache that cannot be
 bounded small enough appears.
 
-**Open, owner decisions.** Whether to delete the orphaned `wcf-*`/`sp-wc-*`
-keys on the owner's devices, and whether conflict copies should get a size
-bound (one would delete older copies sooner than the count does).
+**Conflict copies: what they are, and the decision still open.** The sync
+engine (`preserveConflictCopy` in `sync-system/storage-sync-robust.js`) keeps
+the LOSING side of a conflict as a plain device-local key: when a record both
+devices changed keeps the cloud's version (`record-conflict`, this device's
+value saved), when one whole value replaces another (`local-superseded`,
+`remote-superseded`), and when signed-out work meets the account's parked data
+(`parked-account-work`). Derived keys never get one. The notice that announces
+a conflict offers the copy as a JSON download
+(`__shevatoDownloadConflictCopies`); nothing restores it automatically. Every
+copy is the WHOLE value, and the cap is 20 copies, oldest dropped. On the
+owner's device on 2026-12-10, 9 of the 20 were `trip-planner:v1` (0.53M of
+0.62M), and every one of them named a single conflicting record, `trips`:
+the trip value's records are its top-level fields, so the record that
+conflicted IS the whole trip list. Keeping only the conflicting records would
+therefore save nothing for the trip. Exact duplicates were 4 of 20 copies,
+24K of 617K, so de-duplicating is not worth a change to the sync engine
+either. Six of the trip copies were made within one hour on 2026-12-06 (two
+devices editing the same trip), each a full trip.
+
+Recommended policy, NOT implemented (it deletes older recovery copies sooner
+than today, so it is the owner's decision): keep the count cap of 20 and add
+a size budget of 1.0M characters for all copies together, dropping the oldest
+first but never the newest copy of each key, so the latest loss of every value
+stays recoverable. Today's 0.62M fits; the worst case falls from ~3M (20 full
+trips) to 1.0M plus at most one copy per synced key. With it, enforced caches
+(1.2M) plus conflict copies (1.0M) plus the Trip Planner's capped caches
+(~0.49M) leave about 2.5M of the 5.24M for user data, which today is ~1.6M
+including the trip. The trade-off: a run of conflicts on one big value (the
+12-06 hour) would keep roughly six full trips instead of up to twenty
+versions. A per-key cap would cut the same run more bluntly and is not
+recommended.
+
+**Open, owner decisions.** The conflict-copy size budget above; whether to
+delete the non-cache World Cup keys (37K, including a stored third-party API
+key on a page that no longer exists); and the 20 existing conflict copies,
+which nothing here deletes.
 
 ## What accretes here is untracked, and the tracked tree is already clean (2026-09-17)
 

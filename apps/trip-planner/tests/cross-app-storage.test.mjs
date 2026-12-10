@@ -23,10 +23,12 @@ const OWNER_DATA = {
   maptapRivalsGames: 'm'.repeat(486078), gymTrackerSessions: 'g'.repeat(308395), maptapRivalsDays: 'd'.repeat(88825),
   marioKartWorldRaces: 'k'.repeat(60756), marioKartWorldAutoBackup: 'b'.repeat(50302), gymTrackerAchievements: 'a'.repeat(38699),
   fplPlannerPlanHistory: 'h'.repeat(24724), footballH2HGames: 'f'.repeat(15924), 'shevato:sync-base:gymTrackerApp': 's'.repeat(101909),
-  // retired tools' keys: no code reads or writes them, and no app may delete them
-  'wcf-players': 'w'.repeat(758428), 'wcf-rounds': 'r'.repeat(72699),
+  // what the retired World Cup tools kept that is not a cache: never removed
+  'wcf-squad': '[1,2,3]', 'sp-wc-key': 'k'.repeat(32), 'sp-wc-locks': 'l'.repeat(14896), 'sp-wc-results': 'r'.repeat(21895),
   ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`shevato:sync-conflict:c${i}`, 'c'.repeat(30850)])),
 };
+// The retired tools' caches, at the owner's sizes: the Trip Planner's boot removes them.
+const RETIRED = { 'wcf-players': 'w'.repeat(758417), 'wcf-rounds': 'r'.repeat(72689), 'wcf-squads': 's'.repeat(3518), 'sp-wc-cache': 'o'.repeat(8425) };
 const TP_CACHES = { 'trip-planner:visa:v1': 'v'.repeat(370292), 'trip-planner:venuegeo:v2': 'p'.repeat(16694), 'trip-planner:geo:v3': 'q'.repeat(11331) };
 
 const sumOf = (map, pred) => [...map].filter(([k]) => pred(k)).reduce((n, [k, v]) => n + k.length + v.length, 0);
@@ -102,9 +104,10 @@ const storedNotes = (storage, id) => { const db = storage.json(LS_KEY); TL.unpac
 const unchanged = (storage, keys) => keys.filter((k) => storage.get(k) !== (OWNER_DATA[k] ?? TP_CACHES[k]));
 
 test('prolonged use: a season of FPL visits between Trip Planner edits never fills the origin, and no trip save ever has to give a cache up', async () => {
-  const { storage, view, used } = sharedOrigin({ [LS_KEY]: dbOf([bigTrip()]), ...OWNER_DATA, ...TP_CACHES });
+  const { storage, view, used } = sharedOrigin({ [LS_KEY]: dbOf([bigTrip()]), ...OWNER_DATA, ...TP_CACHES, ...RETIRED });
   const app = bootApp({ storage });
   await app.settle();
+  for (const k of Object.keys(RETIRED)) assert.equal(storage.get(k), null, `${k}: the retired tool's cache went at boot`);
   const clock = { t: NOW };
   const { api } = fpl(view, clock);
   let maxUsed = 0;
