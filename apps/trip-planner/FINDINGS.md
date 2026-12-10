@@ -4,6 +4,76 @@ Living document. State the best current understanding; rewrite rather than
 append. Read together with `README.md` (what the app is) - this file is the
 why, the traps, and the invariants.
 
+## A full origin: the trip outranks the caches (2026-12-09)
+
+The owner's report: a 28-update reply (gym logistics, notes up to 4,112
+characters) was recognized, "Apply all (28)" said "Could not save (this
+device's storage is full), so none of the 28 changes was applied", and the
+console showed a Photon request timing out.
+
+**Root cause, measured.** The storage really was full. A read-only copy of the
+owner's Chrome profile held 478 shevato.com localStorage keys totalling
+5,241,774 characters, against Chromium's limit of about 5 MiB per origin,
+which every app on the site shares. Re-running the real file over that exact
+state reproduced the refusal: `setItem('trip-planner:v1', ...)` threw
+`QuotaExceededError` for a 163,246-character value (150,585 stored). Over an
+empty origin the same file applied all 28. Most of the origin was derivable
+caches: the FPL Planner's client cache (2.0M: three finished gameweeks' live
+data at about 0.5M each, plus fixtures), this app's visa dataset (370K) and a
+venue store no build reads any more (`venuegeo:v1`, 27K). The trip itself was
+150K. The FPL cache writes until a write fails and only then trims its own
+entries (`apps/fpl-planner/js/data/api.js`, `writeCache`), so it fills
+whatever room exists; any fix that only freed room once would be undone by
+the next FPL visit.
+
+**The fix.** `writeDb` is the one write of the trip (save and undo/redo both
+go through it), and it calls `setItemMakingRoom` (trip-logic). On a GENUINE
+quota refusal (`isQuotaError`: `QuotaExceededError`,
+`NS_ERROR_DOM_QUOTA_REACHED`, codes 22/1014) it gives up derivable caches one
+at a time and retries after each, stopping as soon as the write fits:
+dead stores first (`venuegeo:v1`, `weather:v1`), then the largest of this
+app's caches and of the keys under the FPL Planner's `CACHE_PREFIX`, and
+the Google-backed `venuegeo:v2` last because re-resolving it spends Places
+quota. Nothing else is ever a candidate: no other app's data, no `shevato:*`
+sync key, no setting. None of the candidates is in a sync namespace, so giving
+one up is never a delete on another device. On the owner's state the dead
+`venuegeo:v1` alone made room and all 27 still-pending changes applied (the
+28th already matched the trip, so it stays a card reading "changes nothing").
+
+**The other half: the message was a guess.** `save()` caught every exception
+and every caller said "storage is full". It now records why (`saveFailure`:
+`'quota'` or the exception's name, logged to the console), and every message
+reads it (`saveFailureText`): the batch, one card, the agenda and JSON
+imports, the banner, the first-failure toast and display preferences. On
+the owner's report the claim happened to be true; a serialization error or a
+`SecurityError` would have been reported as a full storage too.
+
+**What was verified, and how.**
+- *The batch is one write.* `bulkCommit` applies every proposal to a copy of
+  the items and calls `save()` once (`commitProposalWrite`); undo history is
+  in memory only, so no intermediate write or snapshot reaches storage. One
+  card and a batch share `commitProposalWrite`, so they share the write path.
+- *A refusal is atomic.* `commitProposalWrite` puts the items array back,
+  the cards stay pending, and the stored value is untouched (the browser
+  keeps the old value when `setItem` throws).
+- *Local and cloud agree.* `sync-system/sync-immediate.js` calls the native
+  `setItem` BEFORE forwarding, so a refused write never reaches the sync layer;
+  `storage-room.test.mjs` runs that script for real to pin it.
+- *Photon is independent.* Venue lookups (`fetchVenuePoint`, 7-second abort)
+  run from the Days view's distance chips after a render; nothing on the save
+  path awaits them. Block L of `e2e/bulk-proposals.mjs` holds every Photon
+  request unanswered while it applies 40 updates.
+
+**Trap for tests:** a fake full storage must throw a real
+`DOMException(..., 'QuotaExceededError')`. Three older tests threw
+`new Error('QuotaExceededError')`, whose `name` is `Error`, which is exactly
+the misclassification this round removed; they were corrected.
+
+**Open, not this app's to change:** the origin still holds about 0.76M of
+`wcf-players` and `wcf-rounds` from the retired FIFA World Cup fantasy tool
+and 0.47M of `shevato:sync-conflict:*` copies (user data). Neither is a
+candidate, and deleting them needs the owner.
+
 ## Planning state is not booking status (2026-12-09)
 
 **Report.** An optional bar, the boat trip not chosen and a beach club that

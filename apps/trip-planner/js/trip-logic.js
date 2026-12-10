@@ -4382,6 +4382,78 @@ const TripLogic = (() => {
     return rewritten;
   }
 
+  // ---------- room for the trip: data before caches (2026-12-09) ----------
+  //
+  // Every app on shevato.com shares ONE localStorage quota (about 5 MiB in
+  // Chrome), and the derivable caches in it grow until a write fails: the FPL
+  // Planner's client cache keeps writing until the origin is full and only then
+  // trims itself. A traveller's 28-change batch then met a full origin and was
+  // refused, while megabytes of re-downloadable copies sat beside it. So the
+  // trip write, and only on a genuine quota refusal, reclaims derivable caches
+  // and tries again. User data in any app (and the sync engine's own keys) is
+  // never a candidate: only the keys and prefixes listed here.
+  //
+  // Stores no build reads any more (renamed away), dropped first.
+  const DEAD_CACHE_KEYS = ['trip-planner:venuegeo:v1', 'trip-planner:weather:v1'];
+  // This app's caches, each refetched on demand: the visa dataset, forecasts,
+  // climate normals, exchange rates and the free geocoder's answers.
+  const OWN_CACHE_KEYS = ['trip-planner:visa:v1', 'trip-planner:forecast:v2', 'trip-planner:weather:v2',
+    'trip-planner:rates:v1', 'trip-planner:geo:v3'];
+  // Google-resolved venue points cost Places quota to look up again, so they go last.
+  const COSTLY_CACHE_KEYS = ['trip-planner:venuegeo:v2'];
+  // Other apps' caches their own code declares derivable. fpl-planner's
+  // js/data/api.js CACHE_PREFIX ("large, identical for every user and fully
+  // derivable", outside its sync namespace); a test holds the two together.
+  const SHARED_CACHE_PREFIXES = ['fpl-planner:cache:'];
+
+  // Chrome, Safari and Firefox name it differently; old engines only set a code.
+  function isQuotaError(err) {
+    if (!err || typeof err !== 'object') return false;
+    return err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED'
+      || err.code === 22 || err.code === 1014;
+  }
+
+  // The order caches are given up in: dead stores, then the largest derivable
+  // entry first (fewest refetches for the room needed), costly ones last.
+  function reclaimableKeys(storage, keep) {
+    const keys = [];
+    for (let i = 0; i < storage.length; i++) { const k = storage.key(i); if (k != null) keys.push(k); }
+    const present = new Set(keys);
+    const size = k => { const v = storage.getItem(k); return v == null ? 0 : v.length; };
+    const dead = DEAD_CACHE_KEYS.filter(k => present.has(k) && k !== keep);
+    const middle = keys.filter(k => k !== keep && (OWN_CACHE_KEYS.includes(k)
+      || SHARED_CACHE_PREFIXES.some(p => k.startsWith(p))));
+    middle.sort((a, b) => size(b) - size(a));
+    const costly = COSTLY_CACHE_KEYS.filter(k => present.has(k) && k !== keep);
+    return [...dead, ...middle, ...costly];
+  }
+
+  /**
+   * setItem(key, value). On a quota refusal, removes reclaimable caches one
+   * at a time and retries after each, stopping as soon as the write fits.
+   * Never throws. Returns { ok, quota, error, evicted }: `quota` true when the
+   * origin is still full with nothing left to reclaim, `error` the exception
+   * when it was anything other than a quota refusal (nothing is evicted then).
+   */
+  function setItemMakingRoom(storage, key, value) {
+    const attempt = () => {
+      try { storage.setItem(key, value); return null; }
+      catch (err) { return err || new Error('setItem failed'); }
+    };
+    let err = attempt();
+    if (!err) return { ok: true, quota: false, error: null, evicted: [] };
+    if (!isQuotaError(err)) return { ok: false, quota: false, error: err, evicted: [] };
+    const evicted = [];
+    for (const k of reclaimableKeys(storage, key)) {
+      try { storage.removeItem(k); } catch { continue; }
+      evicted.push(k);
+      err = attempt();
+      if (!err) return { ok: true, quota: false, error: null, evicted };
+      if (!isQuotaError(err)) return { ok: false, quota: false, error: err, evicted };
+    }
+    return { ok: false, quota: true, error: err, evicted };
+  }
+
   // ---------- canonical JSON order (2026-12-09) ----------
   //
   // Every JSON the app writes (export, backup, storage, share link, assistant
@@ -13566,6 +13638,7 @@ const TripLogic = (() => {
     sameAgendaEntry, agendaMatch, isReplaceableAgendaItem, agendaApprovalKey, agendaScheduleClashes,
     AGENDA_MAX_CHARS, AGENDA_MAX_ITEMS, AGENDA_TYPES, AGENDA_STATUSES, AGENDA_AI_STATUSES, AGENDA_FIELDS, AGENDA_TEXT_CAPS, TEXT_KEPT_WHOLE, DETAILS_MAX,
     packDetailsForStorage, unpackDetailsFromStorage, LEGACY_DETAILS_MAX, DETAILS_STORE_MAX,
+    isQuotaError, setItemMakingRoom, reclaimableKeys, DEAD_CACHE_KEYS, OWN_CACHE_KEYS, COSTLY_CACHE_KEYS, SHARED_CACHE_PREFIXES,
     canonicalItem, canonicalTrip, canonicalTripFile, canonicalKey,
     CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_PLACE_FIELDS, CANONICAL_ESSENTIAL_FIELDS, CANONICAL_PACKING_FIELDS, CANONICAL_FILE_FIELDS,
     textHash,

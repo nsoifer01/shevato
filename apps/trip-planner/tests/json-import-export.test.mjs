@@ -197,12 +197,12 @@ test('a refused write (storage full) takes every imported trip back out', async 
   const app = bootApp({ storage: makeStorage({ [LS_KEY]: dbOf([tokyo()]) }) });
   const stored = app.storage.get(LS_KEY);
   const set = app.storage.map.set.bind(app.storage.map);
-  app.storage.map.set = (k, v) => { if (k === LS_KEY) throw new Error('QuotaExceededError'); return set(k, v); };
+  app.storage.map.set = (k, v) => { if (k === LS_KEY) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return set(k, v); };
   await app.pickImportFile(file(JSON.stringify(dbOf([trip('t-2', 'Lisbon', [item()]), trip('t-3', 'Porto', [item()])]))));
   await app.settle();
   app.storage.map.set = set;
   assert.equal(app.storage.get(LS_KEY), stored, 'storage holds exactly what it held before');
-  assert.match(app.toasts().at(-1), /out of storage space\. Nothing was changed/);
+  assert.match(app.toasts().at(-1), /out of storage space \(every app on shevato\.com shares it\)\. Nothing was changed/);
   // the in-memory db was rolled back too: the next ordinary save writes no Lisbon
   await app.menu('export-all');
   const payload = JSON.parse(await app.downloadText(app.downloads.length - 1));
@@ -238,7 +238,7 @@ test('a refused import keeps an earlier unsaved edit\'s warning: it restores the
   let cleared = 0;
   app.$('#saveBanner').remove = () => { cleared++; };
   const set = app.storage.map.set.bind(app.storage.map);
-  app.storage.map.set = (k, v) => { if (k === LS_KEY) throw new Error('QuotaExceededError'); return set(k, v); };
+  app.storage.map.set = (k, v) => { if (k === LS_KEY) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return set(k, v); };
   await app.menu('duplicate-trip'); // an ordinary edit fails: it exists only in memory now
   await app.settle();
   await app.pickImportFile(file(JSON.stringify(dbOf([trip('t-9', 'Porto', [item()])]))));

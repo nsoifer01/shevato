@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 101;
+  const TP_BUILD = 102;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -158,7 +158,7 @@
     proposalAttention, proposalBase, planProposalBatch, itemFieldChanges, wordDiff, diffExcerpt,
     findAgendaPayloads, combineAgendaPayloads, agendaNeedsReview, planAgendaImport, AGENDA_MAX_CHARS,
     agendaApprovalKey, agendaScheduleClashes, DETAILS_MAX, DETAILS_STORE_MAX, TEXT_KEPT_WHOLE,
-    packDetailsForStorage, unpackDetailsFromStorage, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
+    packDetailsForStorage, unpackDetailsFromStorage, setItemMakingRoom, isQuotaError, textHash, canonicalTripFile, canonicalKey, CANONICAL_ITEM_FIELDS, CANONICAL_TRIP_FIELDS, CANONICAL_FILE_FIELDS,
     planReplyIncomplete, PLAN_REPAIR_REQUEST,
     buildPlanRequest, groupProposals, linkifySegments, parseMarkdown, parseNote,
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
@@ -305,6 +305,25 @@
   // in the canonical key order every export uses (canonicalTripFile).
   const serializeDb = () => JSON.stringify(canonicalTripFile(packDetailsForStorage(db)));
   function markSaved() { lastSaved = serializeDb(); lastSavedKey = historyKey(); }
+  // Why the last refused write was refused: 'quota' (the origin is full even
+  // after the derivable caches were given up, see setItemMakingRoom) or the
+  // exception's name. Every "could not save" message reads it, so none of them
+  // says "storage is full" about an error that was something else.
+  let saveFailure = null;
+  // The ONE write of the trip db. Throws nothing; a refusal is recorded above.
+  function writeDb(text) {
+    const r = setItemMakingRoom(localStorage, LS_KEY, text);
+    if (r.ok) return true;
+    saveFailure = r.quota ? 'quota' : ((r.error && r.error.name) || 'Error');
+    if (!r.quota) console.error('Trip Planner: the trip could not be stored', r.error);
+    return false;
+  }
+  // The reason, worded to sit inside "Could not save (...)".
+  function saveFailureText() {
+    return saveFailure === 'quota'
+      ? 'this device\'s storage for shevato.com is full; every app on the site shares it, and this app\'s re-downloadable caches were already cleared to make room'
+      : `the browser refused the write: ${saveFailure || 'unknown error'}`;
+  }
   function noteRewrittenNotes(n) { if (n > 0) rewrittenNotesPending += n; }
 
   // `okMsg` is the confirmation for this change. It is passed in rather than
@@ -322,7 +341,7 @@
     // (the item form stamping a picked venue's coordinates, an accept writing
     // its place record), so none of them can key a place off a stale city.
     resetPlaceContext();
-    let ok = true;
+    let ok = false;
     try {
       // The synced activeTripId is left as it arrived (see openTripId) unless
       // it names a trip that no longer exists: older copies of the app answer a
@@ -334,16 +353,23 @@
       // quota-exceeded setItem left the history believing this state was
       // stored when it never reached disk, so the next Undo reversed a change
       // that only ever existed in memory.
-      localStorage.setItem(LS_KEY, next);
-      if (!outsideHistory && lastSavedKey !== null && key !== lastSavedKey) {
-        undoPast.push(lastSaved);
-        if (undoPast.length > HISTORY_MAX) undoPast.shift();
-        undoFuture.length = 0;
+      ok = writeDb(next);
+      if (ok) {
+        if (!outsideHistory && lastSavedKey !== null && key !== lastSavedKey) {
+          undoPast.push(lastSaved);
+          if (undoPast.length > HISTORY_MAX) undoPast.shift();
+          undoFuture.length = 0;
+        }
+        lastSaved = next;
+        lastSavedKey = key;
       }
-      lastSaved = next;
-      lastSavedKey = key;
     }
-    catch (err) { ok = false; }
+    catch (err) {
+      // a throw before the write (serialising the db) is not a full storage
+      ok = false;
+      saveFailure = (err && err.name) || 'Error';
+      console.error('Trip Planner: the trip could not be stored', err);
+    }
     setSaveFailed(!ok);
     if (ok && okMsg) toast(okMsg, undoFn ? undoThisSave(undoFn) : null);
     return ok;
@@ -373,7 +399,9 @@
     // and clears the state (an import) says it in its own words instead.
     if (failed) {
       queueMicrotask(() => {
-        if (saveFailed) toastError('Could not save: this device\'s storage is full. Your changes stay in this tab only until it closes.');
+        if (saveFailed) toastError(saveFailure === 'quota'
+          ? 'Could not save: this device\'s storage is full (every app on shevato.com shares it). Your changes stay in this tab only until it closes.'
+          : `Could not save (${saveFailureText()}). Your changes stay in this tab only until it closes.`);
       });
     }
   }
@@ -385,7 +413,7 @@
     b.id = 'saveBanner';
     b.className = 'save-banner';
     b.innerHTML = `
-      <span class="sb-text">⚠️ Changes are NOT being saved (storage may be full). They will be lost when you close this tab.</span>
+      <span class="sb-text">⚠️ Changes are NOT being saved (${esc(saveFailure === 'quota' ? 'this device\'s storage is full' : saveFailureText())}). They will be lost when you close this tab.</span>
       <span class="sb-actions"><button type="button" class="btn primary" id="saveBannerBackup">Download a backup of all data</button></span>`;
     const wrap = document.querySelector('.tp-wrap');
     wrap.insertBefore(b, wrap.firstChild);
@@ -406,8 +434,10 @@
     const restored = db.trips.find(t => !had.has(t.id));
     if (restored) setOpenTrip(restored.id);
     lastSavedKey = historyKey();
-    try { localStorage.setItem(LS_KEY, serializeDb()); setSaveFailed(false); }
-    catch { setSaveFailed(true); }
+    let stored = false;
+    try { stored = writeDb(serializeDb()); }
+    catch (err) { saveFailure = (err && err.name) || 'Error'; }
+    setSaveFailed(!stored);
     render();
   }
   // Accepting a proposal consumes its card. Undo puts the trip back, so it has
@@ -6180,7 +6210,7 @@
           // already failed to save is still only in memory, so its warning stays
           setSaveFailed(failedBefore);
           render();
-          toastError('Import failed: this device is out of storage space. Nothing was changed.');
+          toastError(`Import failed: ${saveFailure === 'quota' ? 'this device is out of storage space (every app on shevato.com shares it)' : `the trip could not be saved (${saveFailureText()})`}. Nothing was changed.`);
           return;
         }
         render();
@@ -11887,7 +11917,7 @@
       // as they were before the import, as the JSON import does
       setSaveFailed(failedBefore);
       render();
-      toastError('The trip could not be saved (storage may be full), so nothing was added.');
+      toastError(`The trip could not be saved (${saveFailureText()}), so nothing was added.`);
       return false;
     }
     const snapshot = lastSaved;
@@ -14332,7 +14362,7 @@
     assistUndo.set(entry, fn);
     if (assistUndo.size > HISTORY_MAX) assistUndo.delete(assistUndo.keys().next().value);
   }
-  const PROPOSAL_SAVE_FAILED = 'Could not save (this device\'s storage is full), so nothing was changed.';
+  const proposalSaveFailed = () => `Could not save (${saveFailureText()}), so nothing was changed.`;
 
   // What a closed-hours refusal says, for the card's dialog and the batch's
   // note alike. A date Google flags as special (a holiday or an event) says
@@ -14503,7 +14533,7 @@
     if (done.aborted) { assistActions.delete(pid); markProposalStale(card); refreshBulkBarOf(card); return; }
     // Storage refused the write and the trip is back as it was: the card stays
     // exactly as it is, ready to be pressed again, and says nothing happened.
-    if (done.failed) { putCardBack(); toastError(PROPOSAL_SAVE_FAILED); refreshBulkBarOf(card); return; }
+    if (done.failed) { putCardBack(); toastError(proposalSaveFailed()); refreshBulkBarOf(card); return; }
     if (keptEdited) toast('You edited the earlier pick, so it was kept; the new choice was added alongside it.');
     // the undo history covers the DATA via the save() choke point; the card is
     // not data, so its restore rides along on the same history entry
@@ -14828,7 +14858,7 @@
       // Nothing was written and nothing in memory changed: every card stays
       // exactly as it was, so the traveller can try again once there is room.
       const msg = done.failed
-        ? `Could not save (this device's storage is full), so none of the ${plural(sorted.apply.length, 'change')} was applied.`
+        ? `Could not save (${saveFailureText()}), so none of the ${plural(sorted.apply.length, 'change')} was applied. The suggestions are still here: apply them again once there is room.`
         : 'The trip changed while applying, so nothing was applied. Try again.';
       toastError(msg);
       setBulkStatus(box, msg);
@@ -15279,8 +15309,8 @@
   function toastError(msg) { toast(msg, null, { error: true }); }
   // A display preference applies at once; a full storage only costs keeping it.
   function storePref(key, value, msg) {
-    try { localStorage.setItem(key, value); } catch {
-      toastError(`${msg} for this visit. It could not be saved on this device (storage is full).`);
+    try { localStorage.setItem(key, value); } catch (err) {
+      toastError(`${msg} for this visit. It could not be saved on this device (${isQuotaError(err) ? 'storage is full' : `the browser refused the write: ${(err && err.name) || 'unknown error'}`}).`);
       return;
     }
     toast(msg);

@@ -3591,7 +3591,10 @@ recorded here is the shape, because the next seam will look like these.
   budget shared with every other app on the domain, persisting it spent more
   than half the quota to save at most one refetch per session, and the old quota
   handler responded to one failure by deleting every FPL key including the one
-  it had just written. Eviction is now oldest-first.
+  it had just written. Eviction is now oldest-first. Because this cache fills
+  whatever room is free, the Trip Planner reclaims keys under `CACHE_PREFIX`
+  when a trip save meets a full origin (`setItemMakingRoom` in its
+  trip-logic); its `storage-room.test.mjs` fails if the prefix is renamed.
 - **A key that is written and never read is not persistence.**
   `fplPlannerSquadSnapshot` was saved on every plan and had no readers, so a
   hand-built pre-season squad was lost on reload during the one week when
