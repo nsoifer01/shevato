@@ -69,7 +69,7 @@ const CURRENT = {
   // activities with their city, and their coordinates are saved with the item
   // (synced and exported, not shared); Open-Meteo's answers name each city's
   // time zone, kept on the device for sunrise and sunset.
-  date: '10 December 2026',
+  date: '11 December 2026',
   digest: 'fcfa609508f55e3e5373e4c5d9b6bc13694bd5c2f01a1bbff47b6d990effaa5d',
 };
 
