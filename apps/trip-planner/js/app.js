@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 108;
+  const TP_BUILD = 109;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -7538,12 +7538,18 @@
   // answer is the better one (it is the place the card links to). Waiting a
   // beat means the common case never asks Photon at all.
   const VENUE_LOOKUP_DELAY = 1500;
+  // The public Photon instance is best-effort. Stop background traffic on
+  // the first failed request; retry only on later demand, with one probe.
+  const VENUE_BACKOFF_MIN = 60000;
+  const VENUE_BACKOFF_MAX = 300000;
   const venueQueue = [];
   const venueQueued = new Set();
   const venueMisses = new Set();
   let venueBusy = 0;
   let venueLookups = 0;
   let venueTimer = 0;
+  let venueBlockedUntil = 0;
+  let venueBackoff = VENUE_BACKOFF_MIN;
 
   // `wanted` holds LOOKUPS ({ query, key, city }), so the free Photon top-up is
   // keyed and checked exactly the way the billed Google lookup is - including
@@ -7551,7 +7557,7 @@
   // wrong region (see fetchVenuePoint). Photon is as capable of answering
   // "Royce Chocolate Tokyo Station" with a Hokkaido pin as Google was.
   function queueVenueLookups(wanted) {
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || Date.now() < venueBlockedUntil) return;
     let added = 0;
     for (const w of wanted) {
       if (added >= VENUE_PASS_MAX || venueLookups + venueQueue.length >= VENUE_SESSION_MAX) break;
@@ -7570,13 +7576,41 @@
     venueTimer = setTimeout(() => { venueTimer = 0; pumpVenue(); }, VENUE_LOOKUP_DELAY);
   }
 
+  function clearVenueQueue() {
+    for (const job of venueQueue) venueQueued.delete(job.key);
+    venueQueue.length = 0;
+  }
+
   function pumpVenue() {
-    while (venueBusy < VENUE_CONCURRENCY && venueQueue.length) {
+    if (!navigator.onLine || Date.now() < venueBlockedUntil) {
+      clearVenueQueue();
+      return;
+    }
+    // After the cooldown only one request may test the service. A success
+    // from an older, already in-flight request cannot close the circuit.
+    while (venueBusy < (venueBlockedUntil ? 1 : VENUE_CONCURRENCY) && venueQueue.length) {
       const job = venueQueue.shift();
-      if (venueRec(job.key)) { venueQueued.delete(job.key); continue; }
+      if (venueRec(job.key) || placesQueue.isPending(job.key)) {
+        venueQueued.delete(job.key);
+        continue;
+      }
+      const probe = venueBlockedUntil !== 0;
       venueBusy++;
       venueLookups++;
-      fetchVenuePoint(job).finally(() => {
+      fetchVenuePoint(job).then(ok => {
+        if (!ok) {
+          if (!venueBlockedUntil || probe) {
+            venueBlockedUntil = Date.now() + venueBackoff;
+            venueBackoff = Math.min(VENUE_BACKOFF_MAX, venueBackoff * 2);
+          }
+          // Dropped jobs are eligible on a later repaint, not permanent misses.
+          // No retry timer: a hidden/idle tab must not poll a failing service.
+          clearVenueQueue();
+        } else if (probe) {
+          venueBlockedUntil = 0;
+          venueBackoff = VENUE_BACKOFF_MIN;
+        }
+      }).finally(() => {
         venueBusy--;
         venueQueued.delete(job.key);
         pumpVenue();
@@ -7608,8 +7642,9 @@
     return fetch(`${HOTEL_API}?q=${encodeURIComponent(job.query)}&limit=5&lang=en`, { signal: ctrl.signal })
       .then(r => { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
       .then(json => {
+        if (!json || !Array.isArray(json.features)) throw new Error('invalid Photon response');
         const hit = pickVenueFeature(job.query, json);
-        if (!hit) { venueMisses.add(job.key); return; }
+        if (!hit) { venueMisses.add(job.key); return true; }
         // THE GATE HAS TO BE EVIDENCE, AND THERE HAS TO BE SOME (owner report,
         // 2026-09-06). This asked cityAnchor for the anchor and then let the
         // hit through when it answered null - so on exactly the destinations
@@ -7636,20 +7671,21 @@
         if (!gate) {
           placesLog('photon point refused: nothing can vouch for this area', { key: job.key, city: job.city, hit });
           venueMisses.add(job.key);
-          return;
+          return true;
         }
         if (!plausiblePlacePoint(hit, gate)) {
           placesLog('photon point rejected: outside its own city', { key: job.key, city: job.city, hit, gate });
           venueMisses.add(job.key);
-          return;
+          return true;
         }
         rememberVenuePoint(job.key, hit);
         saveVenueCache();
         scheduleDistanceRepaint();
+        return true;
       })
-      // offline, rate-limited or simply unfindable: the row keeps whatever the
-      // city centroid gave it, which is usually no chip at all
-      .catch(() => { /* leave the row without a chip */ })
+      // A failed request is different from a successful search with no match.
+      // Leave the row unresolved and let the queue back off on service errors.
+      .catch(() => false)
       .finally(() => clearTimeout(timer));
   }
 

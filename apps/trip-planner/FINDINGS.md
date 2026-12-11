@@ -26,6 +26,8 @@ address. PR #723 EXPOSED it rather than caused it: it started naming
 city-centre stand-ins as "not located" (before, they were drawn at the
 centre and skipped without a word), so every unrated row became visible.
 
+**Photon outage handling (2026-12-10).** Chrome reported repeated `ERR_CONNECTION_TIMED_OUT` failures about ten seconds after loading Days. The automatic distance queue waited 1.5 seconds, allowed two requests at once, and advanced to the next queued request after each failure; a failed request was not a session miss, so another repaint could queue it again. The public server's actual availability was not established by the console. The automatic queue now pauses after the first transport, timeout, HTTP or invalid-response failure; it drops pending jobs without marking them as not found, keeps successful in-flight results, and retries one probe on later demand after a 60-second cooldown (doubling after failed probes, capped at five minutes). A valid search with no acceptable point is still a session miss; a successful probe reopens the queue. There is no periodic retry, change to cached/picked coordinates, paid fallback, or change to the manual Photon pickers. The browser may still log the first failed requests; application catches cannot suppress Chrome's own network errors.
+
 **Decision: Nominatim by name and city, started by the traveller, answers
 stored on the item (2026-12-09, revised 2026-12-10).** The app already used
 Nominatim for cities. Asked for the place NAME with the city ("Kinkaku-ji,
