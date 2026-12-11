@@ -8085,7 +8085,7 @@
   //
   // This ladder can answer with a doorstep or with a whole city, and until now
   // it said which only in a comment. So a leg could measure a venue's front
-  // door against a CENTROID and print the result as a fact: "Kata On Fire ->
+  // door against a CENTROID and print the result as a fact: "Kata Ember Grill ->
   // Coral Lagoon Hotel" is a 450 m walk, but the hotel had no verified
   // coordinate, fell to the centroid of "Phuket" - which Nominatim answers with
   // the PROVINCE, 14.2 km away - and the card read "~27 min by taxi, ~14 km".

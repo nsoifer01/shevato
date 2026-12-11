@@ -156,8 +156,8 @@ test('INVARIANT: a centroid standing in for a NAMED venue cannot start a leg', (
   // The 14 km phantom, with the roles swapped: an unresolved activity fell to
   // the province centroid, became the origin of "Return to hotel", and the card
   // read "~27 min by taxi" for a 450 m walk.
-  const standin = pt(7.9366, 98.3529, { precision: 'city', standin: true, label: 'Kata On Fire' });
-  const hotel = pt(7.8203, 98.2988, { key: 'v:sugar', label: 'Coral Lagoon' });
+  const standin = pt(7.9366, 98.3529, { precision: 'city', standin: true, label: 'Kata Ember Grill' });
+  const hotel = pt(7.8233, 98.3008, { key: 'v:lagoon', label: 'Coral Lagoon' });
   assert.equal(L.unmeasurableLeg(standin, hotel), true);
 });
 
@@ -166,12 +166,12 @@ test('a day anchor that is OPENLY the city still measures across town', () => {
   // the city, the traveller can see what it is, and suppressing it would strip
   // the chip from every trip whose hotel was typed rather than picked.
   const cityAnchor = pt(7.9366, 98.3529, { precision: 'city', label: 'Phuket' });
-  const venue = pt(7.8203, 98.2988, { key: 'v:kof', label: 'Kata On Fire' });
+  const venue = pt(7.8233, 98.3008, { key: 'v:ember', label: 'Kata Ember Grill' });
   assert.equal(L.unmeasurableLeg(cityAnchor, venue), false);
 });
 
 test('a leg ENDING on a centroid inside its own city is still refused', () => {
-  const venue = pt(7.8203, 98.2988, { key: 'v:kof' });
+  const venue = pt(7.8233, 98.3008, { key: 'v:ember' });
   const centroid = pt(7.9366, 98.3529, { precision: 'city' });
   assert.equal(L.unmeasurableLeg(venue, centroid), true);
 });
@@ -399,13 +399,13 @@ test('the meal slot travels to the resolver but is NOT part of the cache key', (
 });
 
 test('a directions link carries the canonical identity of both ends when it has one', () => {
-  const url = L.directionsUrl('Coral Lagoon', 'Kata On Fire', 'walking',
-    { origin: 'ChIJsugar', destination: 'ChIJkata' });
-  assert.match(url, /origin_place_id=ChIJsugar/);
+  const url = L.directionsUrl('Coral Lagoon', 'Kata Ember Grill', 'walking',
+    { origin: 'ChIJlagoon', destination: 'ChIJkata' });
+  assert.match(url, /origin_place_id=ChIJlagoon/);
   assert.match(url, /destination_place_id=ChIJkata/);
   assert.match(url, /travelmode=walking/);
   // and a row nobody resolved links exactly as it always did
-  const plain = L.directionsUrl('Coral Lagoon', 'Kata On Fire', 'walking');
+  const plain = L.directionsUrl('Coral Lagoon', 'Kata Ember Grill', 'walking');
   assert.ok(!plain.includes('place_id'));
-  assert.match(plain, /destination=Kata%20On%20Fire/);
+  assert.match(plain, /destination=Kata%20Ember%20Grill/);
 });

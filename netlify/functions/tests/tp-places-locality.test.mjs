@@ -67,10 +67,10 @@ const ANNAS = {
     { longText: 'Thailand', shortText: 'TH' },
   ],
 };
-const KATA_ON_FIRE = {
-  name: 'Kata On Fire Bar and Grill',
+const KATA_EMBER = {
+  name: 'Kata Ember Grill Bar and Grill',
   rating: 4.6, userRatingCount: 430, mapsUri: 'https://maps.google.com/?cid=12',
-  lat: 7.8180, lon: 98.2980,
+  lat: 7.8210, lon: 98.3000,
   address: '100/10 Kata Rd, Karon, Mueang Phuket District, Phuket 83100, Thailand',
   addressComponents: [
     { longText: 'Karon', shortText: 'Karon' },
@@ -176,7 +176,7 @@ test('B. THE REGRESSION: a sub-locality destination does not refuse a real venue
   const cases = [
     { city: 'Railay Beach', country: 'Thailand', place: ANNAS, q: "Anna's Restaurant Railay Beach" },
     { city: 'Ko Phi Phi', country: 'Thailand', place: ANNAS, q: "Anna's Restaurant Ko Phi Phi" },
-    { city: 'Kata Beach', country: 'Thailand', place: KATA_ON_FIRE, q: 'Kata On Fire Bar and Grill Kata Beach' },
+    { city: 'Kata Beach', country: 'Thailand', place: KATA_EMBER, q: 'Kata Ember Grill Bar and Grill Kata Beach' },
     { city: 'Oia', country: 'Greece', place: OIA_TAVERNA, q: 'Taverna Katina Oia' },
     { city: 'Ubud', country: 'Indonesia', place: UBUD_WARUNG, q: 'Warung Biah Biah Ubud' },
   ];
@@ -285,18 +285,18 @@ test('THE CHAIN SIBLING: a neighbouring property of the same chain is not "the s
   // 350 m up the same beach, and the old name gate scored it 0.80. Geography
   // cannot separate two hotels on one beach; only the name can, and the
   // discriminating word is the one the two names disagree about.
-  const SUGAR_POP = {
+  const LAGOON_SUN = {
     name: 'Coral Lagoon Hotel -SUN- Kata Beach',
     address: '10 Kata Rd, Karon, Mueang Phuket District, Phuket 83100, Thailand',
     addressComponents: [{ longText: 'Karon', shortText: 'Karon' },
       { longText: 'Phuket', shortText: 'Phuket' }, { longText: 'Thailand', shortText: 'TH' }],
     rating: 4.3, userRatingCount: 1500, mapsUri: 'https://maps.google.com/?cid=31',
-    lat: 7.8233, lon: 98.2990,
+    lat: 7.8263, lon: 98.3010,
   };
   const r = await resolveQueries({
     queries: [{ q: 'Coral Lagoon Hotel -SEASIDE- Kata Beach', id: 'k',
       city: 'Kata Beach', country: 'Thailand' }],
-    cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(SUGAR_POP),
+    cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(LAGOON_SUN),
   });
   assert.equal(r.results[0].status, 'no_match');
   assert.equal(r.results[0].reason, 'low_confidence');
@@ -305,18 +305,18 @@ test('THE CHAIN SIBLING: a neighbouring property of the same chain is not "the s
 });
 
 test('THE CHAIN SIBLING: the property that WAS asked for still resolves', async () => {
-  const SUGAR_FASHION = {
+  const LAGOON_SEASIDE = {
     name: 'Coral Lagoon Hotel -SEASIDE- Kata Beach',
-    address: '4/70 Karon Rd, Karon, Mueang Phuket District, Phuket 83100, Thailand',
+    address: '58 Karon Rd, Karon, Mueang Phuket District, Phuket 83100, Thailand',
     addressComponents: [{ longText: 'Karon', shortText: 'Karon' },
       { longText: 'Phuket', shortText: 'Phuket' }, { longText: 'Thailand', shortText: 'TH' }],
     rating: 4.4, userRatingCount: 1200, mapsUri: 'https://maps.google.com/?cid=32',
-    lat: 7.8203, lon: 98.2988,
+    lat: 7.8233, lon: 98.3008,
   };
   const r = await resolveQueries({
     queries: [{ q: 'Coral Lagoon Hotel -SEASIDE- Kata Beach', id: 'k',
       city: 'Kata Beach', country: 'Thailand' }],
-    cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(SUGAR_FASHION),
+    cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(LAGOON_SEASIDE),
   });
   assert.equal(r.results[0].status, 'ok');
   assert.ok(RESOLVED(r.results[0]));
@@ -386,11 +386,11 @@ test('E2. a venue whose NAME the query does not account for is refused, area or 
   // BUSINESS, and it rejects on its own with no geography involved. Here the
   // provider hands back a real Kata restaurant for a query naming a different
   // one, in the right city - so ONLY the name gate can catch it.
-  const m = matchConfidence('Moonlight Lagoon Bistro', KATA_ON_FIRE.name);
+  const m = matchConfidence('Moonlight Lagoon Bistro', KATA_EMBER.name);
   assert.equal(m.confident, false);
   const { results } = await resolveQueries({
     queries: [{ q: 'Moonlight Lagoon Bistro', id: 'k', city: 'Kata Beach', country: 'Thailand' }],
-    cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(KATA_ON_FIRE),
+    cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(KATA_EMBER),
   });
   assert.equal(results[0].reason, 'low_confidence');
   assert.equal(results[0].name, undefined, 'and the other business does not ride back');
@@ -403,25 +403,25 @@ test('K. every failure mode reports its OWN reason, never one generic miss', asy
   const add = r => seen.set(r.reason, (seen.get(r.reason) || 0) + 1);
 
   // a category, not a venue: refused before anything is billed
-  add(await resolve('best seafood restaurant', { city: 'Kata Beach', country: 'Thailand' }, [KATA_ON_FIRE]));
+  add(await resolve('best seafood restaurant', { city: 'Kata Beach', country: 'Thailand' }, [KATA_EMBER]));
   // a name nothing matches
-  add(await resolve('Moonlight Lagoon Bistro', { city: 'Kata Beach', country: 'Thailand' }, [KATA_ON_FIRE]));
+  add(await resolve('Moonlight Lagoon Bistro', { city: 'Kata Beach', country: 'Thailand' }, [KATA_EMBER]));
   // a query answered by a different business entirely
   add((await resolveQueries({
     queries: [{ q: 'Moonlight Lagoon Bistro', id: 'k', city: 'Kata Beach', country: 'Thailand' }],
-    cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(KATA_ON_FIRE),
+    cache: memCache(), now: NOW, budget: 4, ...alwaysProvider(KATA_EMBER),
   })).results[0]);
   // a real name, answered in the wrong hemisphere
   add(await resolve("Royce' Chocolate Tokyo Station",
     { city: 'Tokyo', country: 'Japan', lat: 35.6812, lon: 139.7671 }, [ROYCE_HOKKAIDO]));
   // the budget is gone before the call can be made
-  add(await resolve('Kata On Fire Bar and Grill', { city: 'Kata Beach', country: 'Thailand' }, [KATA_ON_FIRE], 0));
+  add(await resolve('Kata Ember Grill Bar and Grill', { city: 'Kata Beach', country: 'Thailand' }, [KATA_EMBER], 0));
 
   assert.deepEqual([...seen.keys()].sort(),
     ['generic_query', 'low_confidence', 'not_found', 'quota', 'wrong_area']);
   // and the upstream failure is its own state too, distinct from "not found"
   const upstream = await resolveQueries({
-    queries: [{ q: 'Kata On Fire Bar and Grill', id: 'k', city: 'Kata Beach', country: 'Thailand' }],
+    queries: [{ q: 'Kata Ember Grill Bar and Grill', id: 'k', city: 'Kata Beach', country: 'Thailand' }],
     cache: memCache(), now: NOW, budget: 4,
     findPlaceId: async () => { throw new Error('502'); },
     fetchDetails: async () => null,
@@ -433,13 +433,13 @@ test('K. every failure mode reports its OWN reason, never one generic miss', asy
 test('K2. an unresolvable candidate never costs the batch its other answers', async () => {
   // One query in a batch failing must not touch the rest. This is the batch
   // level of acceptance criterion C.
-  const p = provider([ANNAS, KATA_ON_FIRE]);
+  const p = provider([ANNAS, KATA_EMBER]);
   const { results } = await resolveQueries({
     queries: [
       { q: 'Moonlight Lagoon Bistro', id: 'fake', city: 'Ao Nang', country: 'Thailand' },
       { q: "Anna's Restaurant", id: 'annas', city: 'Ao Nang', country: 'Thailand' },
       { q: 'lunch somewhere nice', id: 'generic', city: 'Ao Nang', country: 'Thailand' },
-      { q: 'Kata On Fire Bar and Grill', id: 'kof', city: 'Kata Beach', country: 'Thailand' },
+      { q: 'Kata Ember Grill Bar and Grill', id: 'ember', city: 'Kata Beach', country: 'Thailand' },
     ],
     cache: memCache(), now: NOW, budget: 8, ...p,
   });
@@ -447,7 +447,7 @@ test('K2. an unresolvable candidate never costs the batch its other answers', as
   assert.equal(RESOLVED(by.fake), false);
   assert.equal(RESOLVED(by.generic), false);
   assert.equal(RESOLVED(by.annas), true, 'a real place survives its neighbours failing');
-  assert.equal(RESOLVED(by.kof), true);
+  assert.equal(RESOLVED(by.ember), true);
 });
 
 // ---------- C/D. graceful degradation over a whole day's batch ----------
@@ -518,7 +518,7 @@ test('C/D. ten candidates, eight real: the answer is the eight, not an apology',
 test('L. discovery returns real candidates for a sub-locality destination', async () => {
   // The replacement loop applied the same locality rule to its own candidates,
   // so when the model's picks failed there was nothing to replace them with.
-  const p = provider([ANNAS, KATA_ON_FIRE]);
+  const p = provider([ANNAS, KATA_EMBER]);
   let left = 6;
   const { results } = await discoverPlaces({
     query: 'seafood restaurants Railay Beach',
@@ -545,7 +545,7 @@ test('discovery still refuses candidates it CANNOT constrain', async () => {
 });
 
 test('discovery honours the exclusion list, so a replacement is never a duplicate', async () => {
-  const p = provider([ANNAS, KATA_ON_FIRE]);
+  const p = provider([ANNAS, KATA_EMBER]);
   let left = 6;
   const { results } = await discoverPlaces({
     query: 'seafood restaurants Railay Beach',

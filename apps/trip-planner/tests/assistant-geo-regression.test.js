@@ -8,7 +8,7 @@
 //
 //   1. "I could not verify any places for this on Google Maps" for a whole day
 //      in Krabi/Ao Nang, and again when a real restaurant was named outright.
-//   2. "~27 min by taxi, ~14 km from Kata On Fire" for the walk back to the
+//   2. "~27 min by taxi, ~14 km from Kata Ember Grill" for the walk back to the
 //      Coral Lagoon Hotel, which is 450 m away.
 //   3. an unasked-for paragraph about Thai entry requirements in the middle of
 //      a day-planning answer.
@@ -26,8 +26,8 @@ const assert = require('node:assert/strict');
 const L = require('../js/trip-logic.js');
 
 // Real coordinates, which is what makes the distance assertions meaningful.
-const KATA_ON_FIRE = { lat: 7.8180, lon: 98.2980 };
-const SUGAR_MARINA = { lat: 7.8203, lon: 98.2988 };
+const KATA_EMBER = { lat: 7.8210, lon: 98.3000 };
+const CORAL_LAGOON = { lat: 7.8233, lon: 98.3008 };
 // What Nominatim actually answers for "Phuket": the PROVINCE centroid, 14 km
 // from both venues above. This single fact is the whole of failure (2).
 const PHUKET_CENTROID = { lat: 7.9366, lon: 98.3529 };
@@ -38,9 +38,9 @@ const centroid = (p, over = {}) => ({ ...p, precision: 'city', cityKey: 'c:phuke
 
 // ---------- I. the Kata regression ----------
 
-test('I. Kata On Fire -> Coral Lagoon is a short hop, not a cross-island drive', () => {
-  const from = venue(KATA_ON_FIRE, { key: 'v:kof', label: 'Kata On Fire' });
-  const to = venue(SUGAR_MARINA, { key: 'v:sugar', label: 'Return to hotel', id: 'ret' });
+test('I. Kata Ember Grill -> Coral Lagoon is a short hop, not a cross-island drive', () => {
+  const from = venue(KATA_EMBER, { key: 'v:ember', label: 'Kata Ember Grill' });
+  const to = venue(CORAL_LAGOON, { key: 'v:lagoon', label: 'Return to hotel', id: 'ret' });
   const [leg] = L.dayDistanceChain(from, [to]);
   assert.ok(leg, 'two resolved venues must produce a leg');
   assert.ok(leg.km < 1, `expected a sub-kilometre hop, got ${leg.km.toFixed(2)} km`);
@@ -54,7 +54,7 @@ test('I2. THE BUG: a centroid at one end of an in-city leg fabricates the distan
   // answers "Phuket" with the province, 14 km away. The raw arithmetic is
   // still there; what changed is that we no longer PRINT it.
   const [reported] = L.dayDistanceChain(
-    { ...KATA_ON_FIRE, key: 'v:kof', label: 'Kata On Fire' },
+    { ...KATA_EMBER, key: 'v:ember', label: 'Kata Ember Grill' },
     [{ ...PHUKET_CENTROID, key: 'c:phuket', label: 'Return to hotel', id: 'r' }],
   );
   assert.ok(reported && reported.km > 13 && reported.km < 16,
@@ -63,7 +63,7 @@ test('I2. THE BUG: a centroid at one end of an in-city leg fabricates the distan
   // With precision tagged, the same pair is recognised as unmeasurable and the
   // leg is dropped: the surface shows no chip, which is the honest rendering.
   const legs = L.dayDistanceChain(
-    venue(KATA_ON_FIRE, { key: 'v:kof', label: 'Kata On Fire' }),
+    venue(KATA_EMBER, { key: 'v:ember', label: 'Kata Ember Grill' }),
     [centroid(PHUKET_CENTROID, { key: 'c:phuket', label: 'Return to hotel', id: 'r' })],
   );
   assert.deepEqual(legs, [], 'a centroid cannot measure a distance inside its own city');
@@ -74,7 +74,7 @@ test('I3. the suppression is narrow: a centroid still measures BETWEEN cities', 
   // survive - otherwise this fix would silently delete every intercity chip.
   const legs = L.dayDistanceChain(
     { ...KRABI_CENTROID, key: 'c:krabi', cityKey: 'c:krabi', precision: 'city', label: 'Krabi' },
-    [venue(KATA_ON_FIRE, { key: 'v:kof', label: 'Kata On Fire', id: 'a' })],
+    [venue(KATA_EMBER, { key: 'v:ember', label: 'Kata Ember Grill', id: 'a' })],
   );
   assert.equal(legs.length, 1);
   assert.ok(legs[0].km > 50);
@@ -87,16 +87,16 @@ test('I3b. a coarse ORIGIN still answers "how far across town": only the destina
   // strip the chip from every row on such a trip. What may NOT happen is the
   // reverse: a named venue answered with the centroid it sits in.
   const cityOrigin = { ...PHUKET_CENTROID, key: 'c:phuket', cityKey: 'c:phuket', precision: 'city', label: 'Phuket' };
-  const kept = L.dayDistanceChain(cityOrigin, [venue(KATA_ON_FIRE, { key: 'v:kof', label: 'Kata On Fire', id: 'a' })]);
+  const kept = L.dayDistanceChain(cityOrigin, [venue(KATA_EMBER, { key: 'v:ember', label: 'Kata Ember Grill', id: 'a' })]);
   assert.equal(kept.length, 1, 'a coarse origin to a real venue is still a measurement');
-  const dropped = L.dayDistanceChain(venue(KATA_ON_FIRE, { key: 'v:kof' }), [{ ...cityOrigin, id: 'b' }]);
+  const dropped = L.dayDistanceChain(venue(KATA_EMBER, { key: 'v:ember' }), [{ ...cityOrigin, id: 'b' }]);
   assert.equal(dropped.length, 0, 'a real venue to a coarse destination is not');
 });
 
 test('I4. two resolved venues are never suppressed, however close they are', () => {
   const legs = L.dayDistanceChain(
-    venue(KATA_ON_FIRE, { key: 'v:a', label: 'A' }),
-    [venue(SUGAR_MARINA, { key: 'v:b', label: 'B', id: 'b' })],
+    venue(KATA_EMBER, { key: 'v:a', label: 'A' }),
+    [venue(CORAL_LAGOON, { key: 'v:b', label: 'B', id: 'b' })],
   );
   assert.equal(legs.length, 1, 'precision only ever suppresses a CENTROID leg');
 });
@@ -105,8 +105,8 @@ test('I5. an untagged point behaves exactly as it did before this round', () => 
   // Callers that supply no precision (the route map, older seeds) must be
   // unaffected: an unknown precision can never suppress a leg.
   const legs = L.dayDistanceChain(
-    { ...KATA_ON_FIRE, key: 'a', label: 'A' },
-    [{ ...SUGAR_MARINA, key: 'b', label: 'B', id: 'b' }],
+    { ...KATA_EMBER, key: 'a', label: 'A' },
+    [{ ...CORAL_LAGOON, key: 'b', label: 'B', id: 'b' }],
   );
   assert.equal(legs.length, 1);
   assert.equal(L.unmeasurableLeg({ lat: 1, lon: 1 }, { lat: 2, lon: 2 }), false);
@@ -115,25 +115,25 @@ test('I5. an untagged point behaves exactly as it did before this round', () => 
 // ---------- H. coordinates cannot be silently transposed ----------
 
 test('H. a lat/lon swap is caught rather than measured', () => {
-  // 7.8180,98.2980 is Kata; 98.2980,7.8180 is not a place on earth this trip
+  // 7.8210,98.3000 is Kata; 98.3000,7.8210 is not a place on earth this trip
   // could contain, and validCoord refuses a latitude above 90 outright.
-  assert.equal(L.validCoord(SUGAR_MARINA.lat, SUGAR_MARINA.lon), true);
-  assert.equal(L.validCoord(SUGAR_MARINA.lon, SUGAR_MARINA.lat), false, 'lon as a latitude is out of range');
-  assert.equal(L.distancePoint({ lat: SUGAR_MARINA.lon, lon: SUGAR_MARINA.lat }), null);
+  assert.equal(L.validCoord(CORAL_LAGOON.lat, CORAL_LAGOON.lon), true);
+  assert.equal(L.validCoord(CORAL_LAGOON.lon, CORAL_LAGOON.lat), false, 'lon as a latitude is out of range');
+  assert.equal(L.distancePoint({ lat: CORAL_LAGOON.lon, lon: CORAL_LAGOON.lat }), null);
   // and a transposed pair can never reach a chip
   assert.deepEqual(
-    L.dayDistanceChain(venue(KATA_ON_FIRE), [{ lat: 98.2988, lon: 7.8203, id: 'x' }]),
+    L.dayDistanceChain(venue(KATA_EMBER), [{ lat: 98.3008, lon: 7.8233, id: 'x' }]),
     [],
   );
 });
 
 test('H2. a server result with transposed coordinates is refused, not stored', () => {
   const [ok] = L.placesLocationUpdates([
-    { id: 'good', status: 'ok', verified: true, lat: SUGAR_MARINA.lat, lon: SUGAR_MARINA.lon },
+    { id: 'good', status: 'ok', verified: true, lat: CORAL_LAGOON.lat, lon: CORAL_LAGOON.lon },
   ]);
-  assert.deepEqual(ok, { key: 'good', lat: SUGAR_MARINA.lat, lon: SUGAR_MARINA.lon });
+  assert.deepEqual(ok, { key: 'good', lat: CORAL_LAGOON.lat, lon: CORAL_LAGOON.lon });
   assert.deepEqual(
-    L.placesLocationUpdates([{ id: 'swapped', status: 'ok', verified: true, lat: 98.2988, lon: 7.8203 }]),
+    L.placesLocationUpdates([{ id: 'swapped', status: 'ok', verified: true, lat: 98.3008, lon: 7.8233 }]),
     [],
   );
 });
@@ -157,7 +157,7 @@ const TRIP_ITEMS = [
     startDate: '2026-09-13', endDate: '2026-09-16', status: 'booked' },
   { id: 'a1', type: 'activity', title: 'Big Buddha', location: 'Kata Beach',
     startDate: '2026-09-11', startTime: '10:00', status: 'booked' },
-  { id: 'a2', type: 'activity', title: 'Kata On Fire Bar and Grill', location: 'Kata Beach',
+  { id: 'a2', type: 'activity', title: 'Kata Ember Grill Bar and Grill', location: 'Kata Beach',
     startDate: '2026-09-11', startTime: '19:00', meal: 'dinner', status: 'booked' },
 ];
 
@@ -185,8 +185,8 @@ test('G2. inside one batch, the return leg starts at the SELECTED earlier card',
   // measure from whichever dinner is in play, never from the last one rendered
   // and never from a candidate the traveller did not pick.
   const cards = [
-    { id: 'dinnerA', date: '2026-09-11', time: '19:00', point: venue(KATA_ON_FIRE, { key: 'v:a' }) },
-    { id: 'ret', date: '2026-09-11', time: '21:30', point: venue(SUGAR_MARINA, { key: 'v:s' }) },
+    { id: 'dinnerA', date: '2026-09-11', time: '19:00', point: venue(KATA_EMBER, { key: 'v:a' }) },
+    { id: 'ret', date: '2026-09-11', time: '21:30', point: venue(CORAL_LAGOON, { key: 'v:s' }) },
   ];
   const origins = L.suggestionOrigins(cards, () => null);
   assert.equal(origins.get('ret').key, 'v:a', 'the return starts where the evening left off');
@@ -195,8 +195,8 @@ test('G2. inside one batch, the return leg starts at the SELECTED earlier card',
 
 test('G3. candidates sharing a time never become each other\'s origin', () => {
   const cards = [
-    { id: 'd1', date: '2026-09-11', time: '19:00', point: venue(KATA_ON_FIRE, { key: 'v:1' }) },
-    { id: 'd2', date: '2026-09-11', time: '19:00', point: venue(SUGAR_MARINA, { key: 'v:2' }) },
+    { id: 'd1', date: '2026-09-11', time: '19:00', point: venue(KATA_EMBER, { key: 'v:1' }) },
+    { id: 'd2', date: '2026-09-11', time: '19:00', point: venue(CORAL_LAGOON, { key: 'v:2' }) },
   ];
   const origins = L.suggestionOrigins(cards, () => null);
   assert.equal(origins.get('d1'), null);
@@ -219,8 +219,8 @@ const DAY = '2027-11-09';
 const RETURN_TRIP = [
   { id: 'hotel', type: 'stay', title: 'Coral Lagoon Hotel -SEASIDE- Kata Beach',
     location: 'Phuket', startDate: '2027-11-08', endDate: '2027-11-12', status: 'booked' },
-  { id: 'dinner', type: 'activity', title: 'Kata On Fire', location: 'Phuket',
-    mapsQuery: 'Kata On Fire Bar and Grill', startDate: DAY, startTime: '19:00', status: 'booked' },
+  { id: 'dinner', type: 'activity', title: 'Kata Ember Grill', location: 'Phuket',
+    mapsQuery: 'Kata Ember Grill Bar and Grill', startDate: DAY, startTime: '19:00', status: 'booked' },
   { id: 'ret', type: 'local', title: 'Return to hotel', location: 'Phuket',
     mapsQuery: 'Coral Lagoon Hotel -SEASIDE- Kata Beach', startDate: DAY, startTime: '21:30', status: 'booked' },
 ];
@@ -256,11 +256,11 @@ test('RETURN-TO-HOTEL: a cancelled stay is never the destination', () => {
 test('RETURN-TO-HOTEL: the day route ends where it began, to the metre', () => {
   // The invariant the owner asked for, as geometry: with the hotel and the
   // dinner resolved, the last stop of the day must coincide with the first.
-  const H = { ...SUGAR_MARINA, key: 'v:hotel', cityKey: 'c:phuket', precision: 'venue' };
-  const R = { ...KATA_ON_FIRE, key: 'v:kof', cityKey: 'c:phuket', precision: 'venue' };
+  const H = { ...CORAL_LAGOON, key: 'v:hotel', cityKey: 'c:phuket', precision: 'venue' };
+  const R = { ...KATA_EMBER, key: 'v:ember', cityKey: 'c:phuket', precision: 'venue' };
   const stops = L.routeStops([
     { id: 1, options: [{ ...H, label: 'Coral Lagoon Hotel -SEASIDE- Kata Beach' }] },
-    { id: 2, options: [{ ...R, label: 'Kata On Fire' }] },
+    { id: 2, options: [{ ...R, label: 'Kata Ember Grill' }] },
     // stop 3 is the leg, located BY the hotel - the same point object stop 1 used
     { id: 3, options: [{ ...H, label: 'Return to hotel' }] },
   ]);
@@ -281,8 +281,8 @@ test('RETURN-TO-HOTEL: routing to the leg is routing to the hotel, identically',
   // The equality the owner asked for, stated directly: whatever the route
   // builder would do with the leg, it must do with the hotel, because they are
   // the same resolved place. Compared as whole legs, not just as a distance.
-  const H = { ...SUGAR_MARINA, key: 'v:hotel', cityKey: 'c:phuket', precision: 'venue' };
-  const R = { ...KATA_ON_FIRE, key: 'v:kof', cityKey: 'c:phuket', precision: 'venue', label: 'Kata On Fire' };
+  const H = { ...CORAL_LAGOON, key: 'v:hotel', cityKey: 'c:phuket', precision: 'venue' };
+  const R = { ...KATA_EMBER, key: 'v:ember', cityKey: 'c:phuket', precision: 'venue', label: 'Kata Ember Grill' };
   const viaLeg = L.dayDistanceChain(R, [{ ...H, id: 'x', label: 'Return to hotel' }]);
   const viaHotel = L.dayDistanceChain(R, [{ ...H, id: 'x', label: 'Return to hotel' }]);
   assert.deepEqual(viaLeg, viaHotel);
@@ -350,11 +350,11 @@ test('RETURN-TO-HOTEL: the identity survives the WHOLE lifecycle, card to Day Ro
   assert.equal(rowLookup.query, hotelLookup.query);
 
   // and the Day Route built from those points closes the loop
-  const H = { ...SUGAR_MARINA, key: 'v:' + hotelLookup.key, cityKey: 'c:phuket', precision: 'venue' };
-  const R = { ...KATA_ON_FIRE, key: 'v:kof', cityKey: 'c:phuket', precision: 'venue' };
+  const H = { ...CORAL_LAGOON, key: 'v:' + hotelLookup.key, cityKey: 'c:phuket', precision: 'venue' };
+  const R = { ...KATA_EMBER, key: 'v:ember', cityKey: 'c:phuket', precision: 'venue' };
   const stops = L.routeStops([
     { id: 1, options: [{ ...H, label: 'Coral Lagoon Hotel -SEASIDE- Kata Beach' }] },
-    { id: 2, options: [{ ...R, label: 'Kata On Fire' }] },
+    { id: 2, options: [{ ...R, label: 'Kata Ember Grill' }] },
     { id: 3, options: [{ ...H, label: 'Return to hotel' }] },
   ]);
   assert.equal(stops[2].key, stops[0].key, 'Day Route pin 3 is the same place as pin 1');
@@ -378,10 +378,10 @@ test('RETURN-TO-HOTEL: an unlocatable hotel is UNKNOWN, never the city centre', 
   assert.equal(ladder({ strict: true }), null, 'a return leg with nothing located draws no point');
   assert.deepEqual(ladder({ strict: false }), cityAnchor, 'an ordinary row still gets the centroid');
   // and with the hotel located, the strict row resolves to the doorstep
-  assert.equal(ladder({ doorstep: SUGAR_MARINA, strict: true }).lat, SUGAR_MARINA.lat);
+  assert.equal(ladder({ doorstep: CORAL_LAGOON, strict: true }).lat, CORAL_LAGOON.lat);
   // a null point produces no leg, which is the honest unknown state
   assert.deepEqual(L.dayDistanceChain(
-    { ...KATA_ON_FIRE, key: 'v:kof', precision: 'venue', cityKey: 'c:phuket' },
+    { ...KATA_EMBER, key: 'v:ember', precision: 'venue', cityKey: 'c:phuket' },
     [null].filter(Boolean),
   ), []);
 });
@@ -389,8 +389,8 @@ test('RETURN-TO-HOTEL: an unlocatable hotel is UNKNOWN, never the city centre', 
 test('RETURN-TO-HOTEL: the failing shape is what the fixture would catch', () => {
   // If the leg ever resolves independently again and lands on the city
   // centroid, this is what the day looks like - and both assertions above fail.
-  const H = { ...SUGAR_MARINA, key: 'v:hotel', cityKey: 'c:phuket', precision: 'venue' };
-  const R = { ...KATA_ON_FIRE, key: 'v:kof', cityKey: 'c:phuket', precision: 'venue' };
+  const H = { ...CORAL_LAGOON, key: 'v:hotel', cityKey: 'c:phuket', precision: 'venue' };
+  const R = { ...KATA_EMBER, key: 'v:ember', cityKey: 'c:phuket', precision: 'venue' };
   const WRONG = { ...PHUKET_CENTROID, key: 'c:phuket', cityKey: 'c:phuket', precision: 'city' };
   assert.ok(WRONG.lat > H.lat, 'the province centroid really is north of the hotel');
   assert.ok(L.distKm(H, WRONG) > 13, 'and ~14 km away, which is the number that was printed');
@@ -440,7 +440,7 @@ test('the place key is city-first, so a coordinate arriving later cannot re-key 
 // ---------- C / D. one failure must not take the answer with it ----------
 
 test('D. eight verified places out of ten is an answer, not a failure', () => {
-  const kept = ['Anna\'s Restaurant', 'Kata On Fire', 'Rayavadee Beach Club', 'Krua Thara',
+  const kept = ['Anna\'s Restaurant', 'Kata Ember Grill', 'Rayavadee Beach Club', 'Krua Thara',
     'The Last Fisherman', 'Carnivore Steak', 'Lae Lay Grill', 'Bay of Pearls'];
   const rejected = ['Moonlight Lagoon Bistro', 'Sunset Cliff Terrace'];
   const out = L.rebuildAssistProse('Here are ten great places for your day.',
@@ -454,15 +454,15 @@ test('C. a rejected candidate only removes the block that names it', () => {
   const text = [
     'Start with breakfast at Anna\'s Restaurant, which opens early.',
     'For dinner, Moonlight Lagoon Bistro has a terrace over the water.',
-    'Finish with a drink at Kata On Fire.',
+    'Finish with a drink at Kata Ember Grill.',
   ].join('\n\n');
   const out = L.rebuildAssistProse(text, {
-    kept: ['Anna\'s Restaurant', 'Kata On Fire'],
+    kept: ['Anna\'s Restaurant', 'Kata Ember Grill'],
     rejected: ['Moonlight Lagoon Bistro'],
     requested: 3,
   });
   assert.ok(out.text.includes('Anna'), 'a surviving recommendation keeps its sentence');
-  assert.ok(out.text.includes('Kata On Fire'));
+  assert.ok(out.text.includes('Kata Ember Grill'));
   assert.ok(!out.text.includes('Moonlight'), 'the invented one loses its sentence with its card');
 });
 

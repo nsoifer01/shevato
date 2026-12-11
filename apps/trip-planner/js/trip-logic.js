@@ -7596,7 +7596,7 @@ const TripLogic = (() => {
 
   // A leg nobody can actually measure. A CITY point is a centroid - Nominatim
   // answers "Phuket" with the province - and a centroid cannot resolve
-  // distances INSIDE its own city: the 450 m walk from Kata On Fire to the
+  // distances INSIDE its own city: the 450 m walk from Kata Ember Grill to the
   // Coral Lagoon printed as "~14 km by taxi" because the destination fell back
   // to that centroid (owner report, 2026-09-05).
   //
@@ -7633,7 +7633,7 @@ const TripLogic = (() => {
   //     chip from every row of a trip whose hotel was typed rather than picked.
   //
   //   a STOP that failed to resolve. It is labelled with a venue's name, so
-  //     "14 km from Kata On Fire" is a false statement about a specific
+  //     "14 km from Kata Ember Grill" is a false statement about a specific
   //     building - the same non-measurement the destination rule refuses, with
   //     the roles swapped, and reachable whenever an unresolved activity
   //     precedes the ride home.
