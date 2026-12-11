@@ -33,6 +33,13 @@ if [ "$1" = "--range" ] && [ -n "$2" ]; then
   range=$2
   base=${range%%...*}
   head=${range##*...}
+  # A range git cannot read (a base the checkout never fetched, ids a history
+  # rewrite replaced) would make every check below quietly count nothing.
+  if [ "$range" = "$base" ] || ! git rev-parse -q --verify "$base^{commit}" >/dev/null \
+    || ! git rev-parse -q --verify "$head^{commit}" >/dev/null || ! git merge-base "$base" "$head" >/dev/null; then
+    echo "private-data-guard: cannot read the range $range; nothing was checked." >&2
+    exit 2
+  fi
   report=$(git diff --name-only --diff-filter=ACMR "$range" | while IFS= read -r f; do
     case "$f" in apps/trip-planner/data/airports.json) continue ;; esac
     n=$(git diff -U0 --no-color "$range" -- "$f" | grep '^+' | grep -v '^+++ ' | grep -c -i -F -f "$patterns")
