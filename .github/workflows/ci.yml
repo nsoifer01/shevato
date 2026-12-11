@@ -97,8 +97,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          # a pull request's whole range, for the private data guard below
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          # a pull request's whole range, for the private data guard below. The
+          # depth is a STRING: a number 0 is falsy in an expression, so `&& 0 || 1`
+          # always gave 1 and the guard never saw the range.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
       - uses: actions/setup-node@v6
         with:
           node-version-file: '.nvmrc'

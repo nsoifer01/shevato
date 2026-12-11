@@ -354,7 +354,9 @@ repository secret `PRIVATE_DENYLIST` (the same one-string-per-line format,
 set with `gh secret set PRIVATE_DENYLIST < ~/.config/shevato/private-denylist.txt`).
 It prints paths and counts only, never a matched value, because CI logs are
 public and GitHub masks a secret only as a whole. While the secret is not set
-the step reports that it was skipped. It runs when a pull request is opened or
+the step reports that it was skipped. A range git cannot read (a base that was
+not fetched, or ids a history rewrite replaced) fails the step instead of
+passing unchecked. It runs when a pull request is opened or
 updated, so a title or body edited afterwards is checked at the next push.
 `apps/trip-planner/data/airports.json` is not checked: a public dataset that
 names every city and airport.
