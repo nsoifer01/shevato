@@ -21,7 +21,7 @@
 import {
   APP, recorder, freshIds, item, trip, dbOf,
   openApp, tpErrors, closePage, evaluate, waitForExpr, sleep,
-  clickSel, gotoHard, switchView, setValue, loadAllRatings,
+  clickSel, gotoHard, switchView, setValue, loadAllRatings, routesSettled,
 } from './helpers.mjs';
 import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 
@@ -140,7 +140,8 @@ async function paste(s, text) {
 }
 
 // Everything the traveller can read about distance on the rendered day.
-const readDay = s => evaluate(s, `(() => {
+const readDay = async s => (await routesSettled(s), readDayNow(s));
+const readDayNow = s => evaluate(s, `(() => {
   const card = document.querySelector('#daysList .day-card[data-date="${DAY}"]');
   if (!card) return null;
   const rows = [...card.querySelectorAll('.dc-event[data-dist-label]')].map(r => ({
@@ -501,7 +502,8 @@ export async function run({ base, cdpPort }) {
       await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="${MIDDLE}"]')`, { timeout: 20000 });
       await sleep(4000);
 
-      const warn = () => evaluate(s, `(() => {
+      const warn = async () => (await routesSettled(s), warnNow());
+      const warnNow = () => evaluate(s, `(() => {
         const out = { header: [], rows: [], footer: '' };
         for (const c of document.querySelectorAll('#daysList .day-card')) {
           const h = c.querySelector('.dc-anchor-warn');

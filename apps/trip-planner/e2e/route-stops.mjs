@@ -21,6 +21,10 @@
 // cards (a suggested note is not a stop either), and block D the one list that
 // is NOT a route and must keep counting a note's Location: visa destinations.
 //
+// Block G: a day's places are located from OpenStreetMap by name and city,
+// with no rating lookup, and the strip names only what the map does not have
+// (owner report, 2026-12-09).
+//
 // Block E checks where a day starts and ends (the bed slept in, tonight's
 // bed), and block F flight days: a flight is a break between two ground
 // segments, never a leg, with its airports placed only from the bundled
@@ -30,9 +34,9 @@
 // stops follow from the fixture by the rule, and distances are computed here
 // with the haversine formula from the fixture's own coordinates.
 import {
-  recorder, freshIds, item, trip, dbOf, iso,
+  APP, recorder, freshIds, item, trip, dbOf, iso, gotoHard,
   openApp, tpErrors, closePage, evaluate, waitForExpr, clickSel,
-  switchView, menuAct, escape, pressKey, setValue, expandTimeline, saveItem, readDb,
+  switchView, menuAct, escape, pressKey, setValue, expandTimeline, saveItem, readDb, routesSettled,
 } from './helpers.mjs';
 import { EXTERNAL_HOSTS } from '../../../tests/browser/cdp.mjs';
 import TripLogic from '../js/trip-logic.js';
@@ -271,7 +275,8 @@ const expectFor = cache => ({
 });
 const NOTE_TITLES = ['Gym: Cliffside Resort', 'Gym ideas', 'Gym: Tonsai Bay Hotel'];
 
-const readDay = (s, date) => evaluate(s, `(() => {
+const readDay = async (s, date) => (await routesSettled(s), readDayNow(s, date));
+const readDayNow = (s, date) => evaluate(s, `(() => {
   const card = document.querySelector('#daysList .day-card[data-date="${date}"]');
   if (!card) return null;
   const stops = [...card.querySelectorAll('.dc-event[data-dist-label]')].map(r => r.dataset.distLabel);
@@ -387,15 +392,11 @@ export async function run({ base, cdpPort }) {
       await t(`${tag}: the route is hotel, lagoon, the unlocated bar by name, back to the hotel, and nowhere else`,
         d2 && d2.gm.length === 1 && JSON.stringify(routeStops(d2.gm[0])) === JSON.stringify(d2Route),
         JSON.stringify(d2 && d2.gm.map(routeStops)), s);
-      if (cache === 'cold') {
-        await t(`${tag}: an activity nobody could locate is STILL named, and only it`,
-          d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot), d2 && d2.tot, s);
-      } else {
-        // a centroid stand-in measures nothing, and is now NAMED as not
-        // located rather than skipped without a word (2026-12-09)
-        await t(`${tag}: the unresolved activity on its city centroid draws no leg and is named as not located`,
-          d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot) && !d2.chips.includes('Unmapped Noodle Bar'), `${d2 && d2.tot} ${JSON.stringify(d2 && d2.chips)}`, s);
-      }
+      // nothing is looked up until the traveller asks (Place locations), so
+      // cold (no point) and populated (a centroid stand-in, never measured)
+      // say the same thing: the bar is named as not located, with no leg
+      await t(`${tag}: an activity nobody located is STILL named, and only it, with no leg`,
+        d2 && /· Unmapped Noodle Bar not located$/.test(d2.tot) && !d2.chips.includes('Unmapped Noodle Bar'), `${d2 && d2.tot} ${JSON.stringify(d2 && d2.chips)}`, s);
 
       // The note itself is unchanged on the card: its place label, its text
       // and its links.
@@ -750,17 +751,19 @@ export async function run({ base, cdpPort }) {
         rowExtra.order.indexOf('Sakura Lodge') >= 0 && rowExtra.order.indexOf('Sakura Lodge') < rowExtra.order.indexOf('Sakura Lodge to Bayview Grand Hotel'),
         JSON.stringify(rowExtra.order), s);
       // the day's legs, by the rule: lodge -> bay (the morning leg), bay -> aqua,
-      // aqua -> ramen, ramen -> dinner (the gallery is not located), dinner -> bay
-      const legs = [[H.LODGE, H.BAY], [H.BAY, H.AQUA], [H.AQUA, H.RAMEN], [H.RAMEN, H.DINNER], [H.DINNER, H.BAY]];
+      // aqua -> ramen, then NOTHING across the unlocated gallery (ramen ->
+      // dinner is not a leg anyone travels, 2026-12-10), and dinner -> bay
+      const legs = [[H.LODGE, H.BAY], [H.BAY, H.AQUA], [H.AQUA, H.RAMEN], [H.DINNER, H.BAY]];
       const wantMi = legs.reduce((a, [p, q]) => a + km(p, q), 0) / MI;
-      await t(`${L}: the total is the straight-line sum of those five legs (${wantMi.toFixed(2)} mi)`,
-        Math.abs(footerMiles(day.tot) - wantMi) <= Math.max(0.06, wantMi * 0.05), day.tot, s);
+      await t(`${L}: the total is the straight-line sum of those four legs (${wantMi.toFixed(2)} mi), marked partial`,
+        Math.abs(footerMiles(day.tot) - wantMi) <= Math.max(0.06, wantMi * 0.05) && /partial, straight-line/.test(day.tot), day.tot, s);
       // which rows carry a leg: the morning leg itself, then each located stop
-      await t(`${L}: the legs are the morning leg and the located stops, never the check-in`,
-        JSON.stringify(day.chips) === JSON.stringify(['Sakura Lodge to Bayview Grand Hotel', 'Aqua Park', 'Ramen Counter', 'Harbour Dinner']), JSON.stringify(day.chips), s);
+      // with a located stop before it (the dinner follows the gap: no chip)
+      await t(`${L}: the legs are the morning leg and the located stops after a located stop, never the check-in`,
+        JSON.stringify(day.chips) === JSON.stringify(['Sakura Lodge to Bayview Grand Hotel', 'Aqua Park', 'Ramen Counter']), JSON.stringify(day.chips), s);
       const strip = await evaluate(s, `(document.querySelector('${sel} .dc-route') || {}).textContent || ''`);
       await t(`${L}: the strip says what the figures are, and names the stop it could not place`,
-        /straight-line/.test(strip) && /ends at tonight's stay/.test(strip) && /Unmapped Gallery/.test(strip) && /not located/.test(strip), strip.replace(/\s+/g, ' '), s);
+        /straight-line/.test(strip) && /ends at tonight's stay/.test(strip) && /Unmapped Gallery/.test(strip) && /not located|not found on the map/.test(strip), strip.replace(/\s+/g, ' '), s);
       const stops = day.gm.length === 1 ? routeStops(day.gm[0]) : [];
       await t(`${L}: Google Maps gets every stop in order, the unlocated one by name, ending at tonight's hotel`,
         stops.length === 7 && /Sakura Lodge/.test(stops[0]) && /Bayview Grand Hotel/.test(stops[1]) && /Aqua Park/.test(stops[2])
@@ -953,10 +956,12 @@ export async function run({ base, cdpPort }) {
       await t(`${L}: saving an empty "Arrives at stay" deletes the field`,
         saved && !('toStay' in saved) && !('fromStay' in saved), JSON.stringify(saved), s);
 
-      const fromLodge = km(J.LODGE, J.AQUA) / MI;
+      // with the link gone the title names no hotel, so the 09:00 leg ends
+      // somewhere unknown: the 10:00 stop is not measured across it from the
+      // hotel slept in (that leg would skip a stop, 2026-12-10)
       const fallback = await aquaChip();
-      await t(`${L}: with the link gone the title names no hotel, so the stop is measured from the hotel slept in (${fromLodge.toFixed(2)} mi)`,
-        Math.abs(fallback - fromLodge) <= 0.06, String(fallback), s);
+      await t(`${L}: with the link gone the leg ends nowhere known, and nothing is measured across it`,
+        Number.isNaN(fallback), String(fallback), s);
 
       await switchView(s, 'timeline');
       await expandTimeline(s);
@@ -1100,6 +1105,111 @@ export async function run({ base, cdpPort }) {
       const stored = (await readDb(s)).trips[0].items;
       await t(`${L}: nothing was written`, JSON.stringify(stored.map(x => x.id)) === JSON.stringify(fx.items.map(x => x.id))
         && stored.find(x => x.id === S.id).arriveTime === '16:00', '', s);
+    });
+  }
+
+  /* =====================================================================
+     G. Place locations (owner report 2026-12-09, review 2026-12-10): the day
+     read "X and N more not located · Distances need located stops" until
+     each row's rating was fetched. Now nothing is searched until the
+     traveller asks: "Fix locations" on the day opens Place locations, its
+     lookup button searches OpenStreetMap by NAME (never by street address),
+     and a point typed by hand locates what the map does not have. A stub
+     Nominatim answers the city and two of three venues; the functions host
+     is refused, so any rating lookup would show up as a failure, not a
+     point. The day has no stay, so it starts at the city's centre (the
+     stub's city row): every expected total is a haversine sum of the stub's
+     own rows and the typed point.
+     ===================================================================== */
+  {
+    const L = 'tp-route G';
+    const DG = '2027-06-10';
+    const CENTRE = { lat: 48.8566, lon: 2.3522 }, LOUVRE = { lat: 48.8606, lon: 2.3376 }, ORSAY = { lat: 48.8600, lon: 2.3266 };
+    const NOODLE = { lat: 48.8530, lon: 2.3470 };
+    const asked = [], fnCalls = [];
+    const venue = (p, name, area) => [{ lat: String(p.lat), lon: String(p.lon), class: 'tourism', type: 'museum', addresstype: 'tourism', name, importance: 0.6,
+      display_name: `${name}, ${area}, Paris, Ile-de-France, France` }];
+    const net = (url) => {
+      if (/\/\.netlify\/functions\//.test(url)) { fnCalls.push(url); return 'fail'; }
+      if (/nominatim/.test(url)) {
+        const q = (new URL(url).searchParams.get('q') || '').trim().toLowerCase();
+        asked.push(q);
+        const rows = q === 'paris' ? [{ lat: String(CENTRE.lat), lon: String(CENTRE.lon), class: 'place', type: 'city', addresstype: 'city', name: 'Paris', importance: 0.9,
+          display_name: 'Paris, Ile-de-France, France', address: { city: 'Paris', country: 'France', country_code: 'fr' } }]
+          : /^louvre museum(, paris)?$/.test(q) ? venue(LOUVRE, 'Louvre Museum', 'Rue de Rivoli')
+            : /^musee d'orsay(, paris)?$/.test(q) ? venue(ORSAY, "Musee d'Orsay", "Rue de la Legion d'Honneur") : [];
+        return { body: JSON.stringify(rows), contentType: 'application/json' };
+      }
+      return EXTERNAL_HOSTS.test(url) ? 'fail' : null;
+    };
+    const t1 = trip({ name: 'Paris day', items: [
+      // the title names two places; the Maps query is a full street address
+      item({ title: 'Louvre + Tuileries', location: 'Paris', startDate: DG, startTime: '09:00', mapsQuery: 'Louvre Museum, Rue de Rivoli, 75001 Paris' }),
+      item({ title: "Musee d'Orsay (tickets booked)", location: 'Paris', startDate: DG, startTime: '13:00' }),
+      item({ title: 'Imaginary Noodle Counter', location: 'Paris', startDate: DG, startTime: '19:00' }),
+    ] });
+    const card = `#daysList .day-card[data-date="${DG}"]`;
+    await withPage(L, { db: dbOf([t1]), net }, async (s) => {
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('${card} .dc-route')`, { timeout: 8000 }).catch(() => false);
+      const cold = await readDay(s, DG);
+      await t(`${L}: before anyone asks, no venue is searched and the day says what is missing`,
+        asked.every(q => q === 'paris') && cold && /not located/.test(cold.tot), `${JSON.stringify(asked)} ${cold && cold.tot}`, s);
+
+      await clickSel(s, `${card} [data-act="fix-places"]`, { settle: 500 });
+      const opened = await evaluate(s, `document.getElementById('placesOverlay').classList.contains('open')`);
+      const rows0 = await evaluate(s, `document.querySelectorAll('#placesList .pl-row').length`);
+      await t(`${L}: Fix locations opens Place locations with the three places`, opened && rows0 === 3, `${opened} ${rows0}`, s);
+      // the place name readable (main.css paints b #555) and each row's lines
+      // full width (the Plan my day picker's global .pl-row centres items)
+      const look = await evaluate(s, `(() => { const r = document.querySelector('#placesList .pl-row'), b = r.querySelector('.pl-head b'), h = r.querySelector('.pl-head');
+        return { b: getComputedStyle(b).color, wide: Math.round(h.getBoundingClientRect().width) >= Math.round(r.clientWidth - 2 * parseFloat(getComputedStyle(r).paddingLeft)) - 1 }; })()`);
+      await t(`${L}: each place's name is in the text colour, not main.css's #555, and its lines are full width`,
+        look && look.b !== 'rgb(85, 85, 85)' && look.wide, JSON.stringify(look), s);
+      await clickSel(s, '#placesJob [data-pl="job"]', { settle: 300 });
+      await waitForExpr(s, `!document.querySelector('#placesJob [data-pl="stop"]') && /Looked up/.test(document.getElementById('placesJob').textContent)`, { timeout: 30000 }).catch(() => false);
+      const msg = await evaluate(s, `document.getElementById('placesJob').textContent.replace(/\\s+/g, ' ').trim()`);
+      await t(`${L}: the lookup reports two found and one not found`, /2 found, 0 need a choice, 1 not found/.test(msg), msg, s);
+
+      const day = await readDay(s, DG);
+      const wantMi = (km(CENTRE, LOUVRE) + km(LOUVRE, ORSAY)) / MI;
+      await t(`${L}: the two museums are measured without any rating lookup (${wantMi.toFixed(2)} mi), and the total says it is partial`,
+        day && Math.abs(footerMiles(day.tot) - wantMi) <= Math.max(0.03, wantMi * 0.05) && /partial, straight-line/.test(day.tot) && day.chips.includes("Musee d'Orsay (tickets booked)"), day && `${day.tot} ${JSON.stringify(day.chips)}`, s);
+      await t(`${L}: only the place the map does not have is named, and says why`,
+        day && /· Imaginary Noodle Counter not found on the map$/.test(day.tot) && !/Louvre|Orsay|Distances need located stops/.test(day.tot), day && day.tot, s);
+      await t(`${L}: nothing asked the rating service, and no street address was searched`,
+        fnCalls.length === 0 && !asked.some(q => /rue de rivoli|75001/.test(q)), JSON.stringify({ fnCalls: fnCalls.length, asked }), s);
+      const stored = (await readDb(s)).trips[0].items;
+      await t(`${L}: the points and the miss are stored on the items as OpenStreetMap's, never as Google's record`,
+        stored.filter(x => x.geo && x.geo.src === 'osm' && x.geo.status === 'ok').length === 2
+          && stored.filter(x => x.geo && x.geo.status === 'notfound').length === 1 && stored.every(x => !x.place),
+        JSON.stringify(stored.map(x => [x.title, x.geo, x.place])), s);
+
+      // a Google Maps link is refused; a typed point is kept and measured
+      const noodleSel = `#placesList .pl-row.pl-notfound`;
+      await setValue(s, `${noodleSel} .pl-input`, 'https://www.google.com/maps/@48.853,2.347,17z');
+      await clickSel(s, `${noodleSel} [data-pl="save"]`, { settle: 500 });
+      const still = (await readDb(s)).trips[0].items.find(x => x.title === 'Imaginary Noodle Counter');
+      await t(`${L}: a point from a Google Maps link is refused`, still && still.geo && still.geo.status === 'notfound', JSON.stringify(still && still.geo), s);
+      await setValue(s, `${noodleSel} .pl-input`, `${NOODLE.lat}, ${NOODLE.lon}`);
+      await clickSel(s, `${noodleSel} [data-pl="save"]`, { settle: 700 });
+      const saved = (await readDb(s)).trips[0].items.find(x => x.title === 'Imaginary Noodle Counter');
+      await t(`${L}: the typed point is saved as the traveller's own`, saved && saved.geo && saved.geo.src === 'manual' && saved.geo.lat === NOODLE.lat, JSON.stringify(saved && saved.geo), s);
+      await escape(s);
+      const full = await readDay(s, DG);
+      const fullMi = (km(CENTRE, LOUVRE) + km(LOUVRE, ORSAY) + km(ORSAY, NOODLE)) / MI;
+      await t(`${L}: with every stop located the day is complete (${fullMi.toFixed(2)} mi), not partial, and offers no fix`,
+        full && Math.abs(footerMiles(full.tot) - fullMi) <= Math.max(0.03, fullMi * 0.05) && !/partial|not located|not found/.test(full.tot)
+          && !(await evaluate(s, `!!document.querySelector('${card} [data-act="fix-places"]')`)), full && full.tot, s);
+
+      // a reload asks for nothing: every answer rides with the trip
+      const before = asked.length;
+      await gotoHard(s, `${base}${APP}`, { settle: 1200 });
+      await switchView(s, 'days');
+      const again = await readDay(s, DG);
+      await t(`${L}: after a reload the day is still measured and nothing more is searched`,
+        again && Math.abs(footerMiles(again.tot) - fullMi) <= Math.max(0.03, fullMi * 0.05) && asked.slice(before).every(q => q === 'paris'),
+        `${again && again.tot} ${JSON.stringify(asked.slice(before))}`, s);
     });
   }
 

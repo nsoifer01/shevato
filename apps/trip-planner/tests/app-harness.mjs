@@ -12,7 +12,8 @@
 // so a test observes what the app WROTE (storage, the innerHTML it assigned,
 // the toasts it appended), never layout. Timers never fire on their own
 // (`runTimers()` runs them), fetch is recorded and refused, and the device is
-// offline, so a run is deterministic and never touches the network.
+// offline, so a run is deterministic and never touches the network. A test
+// that passes `online: true` with its own `fetch` answers every request itself.
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';

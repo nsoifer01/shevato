@@ -11,6 +11,12 @@
 //   O3. Food & Drink as a real type + category (migration, form, filters,
 //       icon-only cards with an accessible category name)
 //   R. large-trip smoke: ~340 items render and stay interactive
+//   S3. sunrise and sunset on the day banner (zone from the country, or from
+//      the weather answer where a country has several; no weather, no zone,
+//      polar day, phone width)
+//   S4. the sun from a cold geo cache when the weather request fails
+//   S5. no sun from a low-confidence city point
+//   S6. ... but from a place located that day in that city
 import {
   LS_KEY, APP, recorder, freshIds, iso, item, trip, dbOf,
   openApp, readDb, rowCount, tpErrors,
@@ -795,6 +801,177 @@ export async function run({ base, cdpPort }) {
     // the 12/24-hour preference is untouched by the distance one
     const time12 = await evaluate(s, `/9:00 AM/.test(document.querySelector('#daysList').innerText)`);
     await t('tp-views S2: the clock format preference is independent', time12 === true, '', s);
+  });
+
+  /* ---- S3. sunrise and sunset on the day banner ------------------------- */
+  // Expected times are the U.S. Naval Observatory's (aa.usno.navy.mil, "Sun
+  // and Moon Data for One Day", Kyoto 35.0116 N 135.7681 E, 2027-01-14:
+  // rise 07:05, set 17:07 JST), not this app's; two minutes covers both
+  // sides' rounding (tests/sun-times.test.js). The zone is learned from the
+  // weather answer the app already fetches, so the stub answers the archive
+  // with Open-Meteo's own `timezone` field and nothing else is asked.
+  freshIds();
+  const geoRow = (lat, lon, name) => ({ lat, lon, name, cc: '', country: '', conf: 'confident', kind: 'city' });
+  const sunTrip = trip({ name: 'Sun trip', items: [
+    item({ title: 'Temple morning', location: 'Kyoto', startDate: '2027-01-14', startTime: '09:00' }),
+    item({ title: 'Somewhere unmapped', location: 'Atlantis', startDate: '2027-01-15', startTime: '09:00' }),
+  ] });
+  const sunStores = { 'trip-planner:geo:v3': { kyoto: geoRow(35.0116, 135.7681, 'Kyoto'), atlantis: geoRow(10, -30, 'Atlantis') } };
+  const archive = [];
+  const sunNet = (url) => {
+    if (/archive-api\.open-meteo\.com/.test(url)) {
+      archive.push(url);
+      const lat = Number(new URL(url).searchParams.get('latitude'));
+      // the real service names a point at sea with a nautical zone: Atlantis
+      // gets one, and must show no times
+      const tz = Math.abs(lat - 35.0116) < 0.01 ? 'Asia/Tokyo' : 'Etc/GMT+2';
+      return { body: JSON.stringify({ timezone: tz, daily: { time: ['2025-01-01', '2025-01-02'], temperature_2m_max: [9, 8], temperature_2m_min: [0, 1], precipitation_sum: [0, 0] } }), contentType: 'application/json' };
+    }
+    return /^https?:\/\/(localhost|127\.)/.test(url) ? null : 'fail';
+  };
+  const hmMin = hm => { const m = /(\d\d):(\d\d)/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
+  const readSun = (s, date) => evaluate(s, `(() => { const c = document.querySelector('#daysList .day-card[data-date="${date}"]');
+    const slot = c && c.querySelector('.dc-chip-sun'); const head = c && c.querySelector('.dc-head');
+    return slot ? { hidden: slot.hidden || getComputedStyle(slot).display === 'none', text: slot.textContent, title: slot.title,
+      rise: (slot.querySelector('.dc-sun-rise') || {}).textContent || '', set: (slot.querySelector('.dc-sun-set') || {}).textContent || '',
+      temp: (c.querySelector('.dc-chip-temp') || {}).textContent || '', over: head.scrollWidth - head.clientWidth } : null; })()`);
+  for (const [w, h] of [[1280, 900], [390, 844]]) {
+    await withPage(`tp-views S3 ${w}`, { db: dbOf([sunTrip]), stores: sunStores, net: sunNet, viewport: [w, h] }, async (s) => {
+      await switchView(s, 'days');
+      await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="2027-01-14"] .dc-chip-sun:not([hidden])')`, { timeout: 12000 }).catch(() => false);
+      const k = await readSun(s, '2027-01-14');
+      await t(`tp-views S3 ${w}: Kyoto's sunrise is USNO's 07:05 (+/- 2 min), in Kyoto time`,
+        k && !k.hidden && Math.abs(hmMin(k.rise) - (7 * 60 + 5)) <= 2, JSON.stringify(k), s);
+      await t(`tp-views S3 ${w}: and its sunset USNO's 17:07 (+/- 2 min)`,
+        k && Math.abs(hmMin(k.set) - (17 * 60 + 7)) <= 2, JSON.stringify(k), s);
+      await t(`tp-views S3 ${w}: a screen reader hears the words, the tooltip names the place's local time`,
+        k && /Sunrise/.test(k.rise) && /sunset/.test(k.set) && /Kyoto local time/.test(k.title), JSON.stringify(k), s);
+      const zone = await evaluate(s, `JSON.parse(localStorage.getItem('trip-planner:tz:v1') || '{}')`);
+      await t(`tp-views S3 ${w}: the zone came from the weather answer and is kept for offline`,
+        zone.kyoto === 'Asia/Tokyo' && !('atlantis' in zone), JSON.stringify(zone), s);
+      const a = await readSun(s, '2027-01-15');
+      await t(`tp-views S3 ${w}: a place with no civil time zone shows no times at all`, a && a.hidden, JSON.stringify(a), s);
+      await t(`tp-views S3 ${w}: the banner does not overflow`, k && k.over <= 0, JSON.stringify(k), s);
+    });
+  }
+
+  // offline with the zone kept, and no weather at all: the times still show
+  freshIds();
+  const polarTrip = trip({ name: 'Polar trip', items: [
+    item({ title: 'Harbour walk', location: 'Tromso', startDate: '2027-06-21', startTime: '10:00' }),
+    item({ title: 'Museum', location: 'Kyoto', startDate: '2027-06-22', startTime: '10:00' }),
+  ] });
+  await withPage('tp-views S3 polar', {
+    db: dbOf([polarTrip]),
+    stores: { 'trip-planner:geo:v3': { tromso: geoRow(69.6492, 18.9553, 'Tromso'), kyoto: geoRow(35.0116, 135.7681, 'Kyoto') },
+      'trip-planner:tz:v1': { tromso: 'Europe/Oslo', kyoto: 'Asia/Tokyo' } },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `document.querySelectorAll('#daysList .dc-chip-sun:not([hidden])').length === 2`, { timeout: 10000 }).catch(() => false);
+    const p = await readSun(s, '2027-06-21');
+    await t('tp-views S3: midnight sun says so instead of inventing times', p && !p.hidden && /Sun up all day/.test(p.text) && !/\d\d:\d\d/.test(p.text), JSON.stringify(p), s);
+    const k = await readSun(s, '2027-06-22');
+    await t('tp-views S3: with no weather loaded the times still show', k && !k.hidden && !k.temp && /\d\d:\d\d/.test(k.rise), JSON.stringify(k), s);
+  });
+
+  // NO WEATHER SERVICE AT ALL, and no zone ever learned: a city in a
+  // one-zone country takes its zone from the country (the IANA table built
+  // into trip-logic), so Kyoto's times are USNO's with every request refused
+  freshIds();
+  const jpTrip = trip({ name: 'Japan trip', items: [item({ title: 'Temple morning', location: 'Kyoto', startDate: '2027-01-14', startTime: '09:00' })] });
+  const refused = [];
+  await withPage('tp-views S3 no weather', {
+    db: dbOf([jpTrip]),
+    stores: { 'trip-planner:geo:v3': { kyoto: { ...geoRow(35.0116, 135.7681, 'Kyoto'), cc: 'JP', country: 'Japan' } } },
+    net: (url) => { if (/^https?:\/\/(localhost|127\.)/.test(url)) return null; refused.push(url); return 'fail'; },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="2027-01-14"] .dc-chip-sun:not([hidden])')`, { timeout: 10000 }).catch(() => false);
+    const k = await readSun(s, '2027-01-14');
+    await t('tp-views S3: with the weather service refused, Kyoto still shows USNO\'s 07:05 / 17:07 (+/- 2 min)',
+      k && !k.hidden && Math.abs(hmMin(k.rise) - (7 * 60 + 5)) <= 2 && Math.abs(hmMin(k.set) - (17 * 60 + 7)) <= 2, JSON.stringify(k), s);
+    const zone = await evaluate(s, `JSON.parse(localStorage.getItem('trip-planner:tz:v1') || '{}')`);
+    await t('tp-views S3: and no zone had to be learned from any service', !('kyoto' in zone), JSON.stringify(zone), s);
+  });
+
+  // S4: the same, from a COLD geo cache. The city's point comes from Nominatim
+  // and the weather request then fails: the sun used to be repainted only after
+  // a weather answer, so here it never appeared (found on a 40-day run).
+  const asked = [];
+  await withPage('tp-views S4 cold, no weather', {
+    db: dbOf([jpTrip]),
+    net: (url) => {
+      if (/^https?:\/\/(localhost|127\.)/.test(url)) return null;
+      if (/nominatim/.test(url)) {
+        asked.push(url);
+        return { body: JSON.stringify([{ lat: '35.0116', lon: '135.7681', name: 'Kyoto', display_name: 'Kyoto, Kyoto Prefecture, Japan', importance: 0.7,
+          class: 'boundary', type: 'administrative', addresstype: 'city', address: { city: 'Kyoto', country: 'Japan', country_code: 'jp' } }]), contentType: 'application/json' };
+      }
+      return 'fail';
+    },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="2027-01-14"] .dc-chip-sun:not([hidden])')`, { timeout: 15000 }).catch(() => false);
+    const k = await readSun(s, '2027-01-14');
+    await t('tp-views S4: the city located by Nominatim and the weather refused, Kyoto still shows 07:05 / 17:07 (+/- 2 min)',
+      asked.length > 0 && k && !k.hidden && Math.abs(hmMin(k.rise) - (7 * 60 + 5)) <= 2 && Math.abs(hmMin(k.set) - (17 * 60 + 7)) <= 2,
+      JSON.stringify({ k, asked: asked.length }), s);
+  });
+
+  // S5: a city name Nominatim answers only with a small namesake (an islet,
+  // low confidence) shows NO sun: that point can be hundreds of km from the
+  // place meant, and its times wrong by many minutes. The weather service is
+  // refused so nothing else can paint the slot.
+  const islet = [];
+  await withPage('tp-views S5 low-confidence city', {
+    db: dbOf([trip({ name: 'Islet trip', items: [item({ title: 'Snorkel morning', location: 'Isla Ejemplo', startDate: '2027-01-14', startTime: '09:00' })] })]),
+    net: (url) => {
+      if (/^https?:\/\/(localhost|127\.)/.test(url)) return null;
+      if (/nominatim/.test(url)) {
+        islet.push(url);
+        return { body: JSON.stringify([{ lat: '11.82', lon: '102.45', name: 'Isla', display_name: 'Isla, Somewhere District, Thailand', importance: 0.12,
+          class: 'place', type: 'islet', addresstype: 'islet', address: { country: 'Thailand', country_code: 'th' } }]), contentType: 'application/json' };
+      }
+      return 'fail';
+    },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `(JSON.parse(localStorage.getItem('trip-planner:geo:v3') || '{}')['isla ejemplo'] || {}).conf === 'low'`, { timeout: 15000 }).catch(() => false);
+    await waitForExpr(s, 'false', { timeout: 1500 }).catch(() => false);
+    const k = await readSun(s, '2027-01-14');
+    const conf = await evaluate(s, `(JSON.parse(localStorage.getItem('trip-planner:geo:v3') || '{}')['isla ejemplo'] || {}).conf || ''`);
+    await t('tp-views S5: a city located only with low confidence shows no sunrise or sunset', islet.length > 0 && conf === 'low' && k && k.hidden,
+      JSON.stringify({ k, conf, asked: islet.length }), s);
+  });
+
+  // S6: the same untrusted city, but the stay that night has a point the
+  // traveller set: the sun is calculated at the stay, never at the namesake,
+  // and the tooltip says whose position it is. (Which POINT is the question
+  // here; the solar arithmetic itself is held to USNO in S3.)
+  const lodgeAt = { lat: 7.74, lon: 98.77 };
+  await withPage('tp-views S6 untrusted city, located stay', {
+    db: dbOf([trip({ name: 'Islet trip', items: [
+      item({ type: 'stay', title: 'Harbour Lodge', location: 'Isla Ejemplo', startDate: '2027-01-13', endDate: '2027-01-16', status: 'booked',
+        geo: { src: 'manual', lat: lodgeAt.lat, lon: lodgeAt.lon, at: Date.now() } }),
+      item({ title: 'Snorkel morning', location: 'Isla Ejemplo', startDate: '2027-01-14', startTime: '09:00' }),
+    ] })]),
+    net: (url) => {
+      if (/^https?:\/\/(localhost|127\.)/.test(url)) return null;
+      if (/nominatim/.test(url)) {
+        return { body: JSON.stringify([{ lat: '11.82', lon: '102.45', name: 'Isla', display_name: 'Isla, Somewhere District, Thailand', importance: 0.12,
+          class: 'place', type: 'islet', addresstype: 'islet', address: { country: 'Thailand', country_code: 'th' } }]), contentType: 'application/json' };
+      }
+      return 'fail';
+    },
+  }, async (s) => {
+    await switchView(s, 'days');
+    await waitForExpr(s, `!!document.querySelector('#daysList .day-card[data-date="2027-01-14"] .dc-chip-sun:not([hidden])')`, { timeout: 15000 }).catch(() => false);
+    const k = await readSun(s, '2027-01-14');
+    const want = TripLogic.sunTimes('2027-01-14', lodgeAt.lat, lodgeAt.lon, 'Asia/Bangkok');
+    const namesake = TripLogic.sunTimes('2027-01-14', 11.82, 102.45, 'Asia/Bangkok');
+    await t('tp-views S6: the sun is the located stay\'s, not the low-confidence namesake\'s, and the tooltip names the stay',
+      k && !k.hidden && k.rise.includes(want.rise.hm) && k.set.includes(want.set.hm) && !k.set.includes(namesake.set.hm) && /position of Harbour Lodge/.test(k.title),
+      JSON.stringify({ k, want: [want.rise.hm, want.set.hm], namesake: [namesake.rise.hm, namesake.set.hm] }), s);
   });
 
   return R;

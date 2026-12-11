@@ -7279,7 +7279,7 @@ test('dayDistanceChain measures from the anchor, then from each located stop', (
   assert.ok(Math.abs(legs[1].km - 2 * KM_PER_UNIT) < 0.01);
 });
 
-test('dayDistanceChain skips checkout rows and rows nothing locates', () => {
+test('dayDistanceChain skips checkout rows; a row nothing locates breaks the chain', () => {
   const legs = L.dayDistanceChain(
     { key: 'hotel', label: 'Hotel', ...pt(0) },
     [
@@ -7291,11 +7291,11 @@ test('dayDistanceChain skips checkout rows and rows nothing locates', () => {
       { id: 'b', key: 'b', label: 'Ramen', ...pt(3) },
     ],
   );
-  assert.deepEqual(legs.map(l => l.id), ['a', 'b']);
-  // the unlocatable row did not break the chain: 'a' still measures from the hotel
-  assert.equal(legs[0].from, 'Hotel');
-  assert.ok(Math.abs(legs[0].km - 2 * KM_PER_UNIT) < 0.01);
-  assert.equal(legs[1].from, 'Museum');
+  // the unlocated row sits between the hotel and the museum, so hotel ->
+  // museum is not a leg anyone travels: 'a' has none, 'b' measures from 'a'
+  assert.deepEqual(legs.map(l => l.id), ['b']);
+  assert.equal(legs[0].from, 'Museum');
+  assert.ok(Math.abs(legs[0].km - 1 * KM_PER_UNIT) < 0.01);
 });
 
 test('dayDistanceChain drops a leg between two identical points, never "0.0 km"', () => {

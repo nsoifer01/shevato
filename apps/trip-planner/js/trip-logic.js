@@ -4526,8 +4526,9 @@ const TripLogic = (() => {
     'plan', 'planGroup', 'planActive',
     'status', 'noBooking', 'bookBy', 'confirmation',
     'cost', 'costCurrency', 'estCost', 'estCostCurrency', 'costNote', 'payment', 'paidBy', 'travelers', 'splitAmounts',
-    'mapsQuery', 'place', 'hoursOverride', 'details', 'createdAt'];
+    'mapsQuery', 'place', 'hoursOverride', 'geo', 'details', 'createdAt'];
   const CANONICAL_PLACE_FIELDS = ['id', 'city', 'lat', 'lon', 'verified', 'stale', 'at'];
+  const CANONICAL_GEO_FIELDS = ['src', 'status', 'lat', 'lon', 'key', 'host', 'confirmed', 'cands', 'at'];
   const CANONICAL_TRIP_FIELDS = ['id', 'name', 'currency', 'budget', 'budgetFrom', 'budgetCurrency',
     'travelers', 'visaExtras', 'essentials', 'packing', 'items', 'detailsOverflow'];
   const CANONICAL_ESSENTIAL_FIELDS = ['contactName', 'contactPhone', 'insurer', 'insurerPhone', 'medical'];
@@ -4535,7 +4536,7 @@ const TripLogic = (() => {
   const CANONICAL_OVERFLOW_FIELDS = ['id', 'head', 'rest'];
   // the envelope of a one-trip export, a full backup or stored db, and a share payload
   const CANONICAL_FILE_FIELDS = ['app', 'version', 'activeTripId', 'trip', 'trips'];
-  const CANONICAL_ITEM_SHAPE = { fields: CANONICAL_ITEM_FIELDS, nested: { place: { fields: CANONICAL_PLACE_FIELDS } } };
+  const CANONICAL_ITEM_SHAPE = { fields: CANONICAL_ITEM_FIELDS, nested: { place: { fields: CANONICAL_PLACE_FIELDS }, geo: { fields: CANONICAL_GEO_FIELDS } } };
   const CANONICAL_TRIP_SHAPE = {
     fields: CANONICAL_TRIP_FIELDS,
     nested: {
@@ -7020,6 +7021,535 @@ const TripLogic = (() => {
     return null;
   }
 
+  // ---------- OpenStreetMap locations (Nominatim), stored on the item ----------
+  // WHY THIS EXISTS (owner report, 2026-12-09). On a long trip almost every
+  // activity had no position, so most days read "X and 5 more not located".
+  // An activity got a point only from (a) Google's answer to "Check rating",
+  // persisted on the item, which Google's terms make us delete after 29 days,
+  // and (b) Photon, which refused every connection that day and is offered
+  // for "very occasional searches" only. Nominatim, which the app already uses
+  // for city centres, finds the same places for free when it is asked for the
+  // NAME and the city ("Kinkaku-ji, Kyoto"), and its answers are ODbL data
+  // that may be kept and synced with attribution, so each place is looked up
+  // once, ever, rather than once a month per device.
+  //
+  // The searches for one item, best first, at most three: a full street address
+  // is the worst Nominatim query there is (Japanese street addresses mostly
+  // find nothing), so the head of the Maps query (the place name before its
+  // first comma) goes with the city, then that name alone, then the title's
+  // first named place, stripped of descriptive text ('Grand Store 7F "Food
+  // Hall"' is inside "Grand Store"; "Louvre + Tuileries/Palais Royal" is
+  // anchored at the Louvre, the first place named).
+  function osmPlaceName(text) {
+    return String(text == null ? '' : text)
+      .replace(/["“”][^"“”]*["“”]/g, ' ')             // quoted sub-venue: "Food Hall"
+      .replace(/\([^)]*\)/g, ' ')                       // (notes)
+      .replace(/\b(?:B?\d{1,2}F|floor \d{1,2})\b/gi, ' ') // 11F, B1F, floor 3
+      .split(/\s+\+\s+|\s*\/\s*|\s+(?:and|&)\s+|\s+[-–—]\s+|:\s+/i)[0]
+      .replace(/\s+/g, ' ').trim();
+  }
+  // A Maps query's address part, as EVIDENCE rather than as a search: the
+  // postcode (a Japanese 123-4567 or a five-digit Thai/European one) and the
+  // locality words of every segment after the name ("Ebisu", "Shibuya City",
+  // "Ao Nang"), without house numbers and the generic words every address
+  // carries. Searching an address finds nothing on Nominatim; comparing one
+  // tells two branches of one chain apart.
+  const OSM_ADDR_NOISE = new Set(['city', 'ward', 'ku', 'shi', 'cho', 'machi', 'chome', 'district', 'subdistrict', 'province',
+    'prefecture', 'road', 'rd', 'street', 'st', 'soi', 'thanon', 'tambon', 'amphoe', 'mueang', 'muang', 'chang', 'wat', 'japan',
+    'thailand', 'floor', 'fl', 'building', 'bldg', 'the', 'of', 'and', 'no',
+    // words many unrelated place names share, so a match on one says nothing
+    // about where a row is: Thai khlong (canal), nuea/tai (north/south), ban
+    // (village), moo/mu (village number), khet/khwaeng (district); Japanese
+    // compass words (Kita Ward is in Osaka and in Kyoto); English ones
+    'khlong', 'nuea', 'tai', 'ban', 'moo', 'mu', 'khet', 'khwaeng', 'nai', 'nok', 'yai', 'noi',
+    'kita', 'minami', 'higashi', 'nishi', 'naka', 'north', 'south', 'east', 'west', 'upper', 'lower', 'new', 'old']);
+  function osmAddressEvidence(query) {
+    const parts = String(query == null ? '' : query).split(',').slice(1).join(' ');
+    const pc = /\b(\d{3}-\d{4})\b/.exec(parts) || /\b(\d{5})\b/.exec(parts);
+    const words = new Set(osmWords(parts).filter(w => w.length > 2 && !/\d/.test(w) && !OSM_ADDR_NOISE.has(w)));
+    return { postcode: pc ? pc[1] : '', words };
+  }
+
+  // The searches for one item, best first, at most four, each { q, role }:
+  //   the venue's name with the city, the venue's name alone (the request is
+  //   limited to the trip's country, so a name that already says where it is
+  //   is not narrowed to nothing), the title's first named place with the
+  //   city when it names something else, and the HOST venue (a restaurant
+  //   inside a hotel, a mall or a station: "Name, Grand Store, Tokyo") when
+  //   the Maps query's second segment is a name rather than an address.
+  // Nothing from notes, booking fields or details is ever sent: only the
+  // name part of the Maps query, the title's first place, and the city.
+  // a segment that is a street, not a building a venue can be inside
+  const OSM_STREET_RE = /\b(rue|street|st|road|rd|avenue|ave|av|boulevard|blvd|lane|ln|way|soi|thanon|dori|straße|strasse|calle|via|chome|platz|place|square|sq|highway|hwy|dori-dori)\b|-dori\b|-dōri\b/i;
+  function osmQueriesFor(query, title, city) {
+    const where = String(city == null ? '' : city).trim();
+    const withCity = name => {
+      const n = String(name || '').replace(/\s+/g, ' ').trim();
+      if (n.length < 2) return '';
+      return where && !foldPlace(n).includes(foldPlace(where)) ? `${n}, ${where}` : n;
+    };
+    const out = [];
+    const add = (q, role) => { if (q && q.length >= 2 && !out.some(x => foldPlace(x.q) === foldPlace(q))) out.push({ q, role }); };
+    const segs = String(query == null ? '' : query).split(',').map(x => x.trim()).filter(Boolean);
+    const head = osmPlaceName(segs[0] || '');
+    add(withCity(head), 'venue');
+    add(head, 'venue');
+    // the title only when the query is a bare name: a query that carries an
+    // address already says which place it is, and a one-word title ("Ramen")
+    // would find whichever ramen shop is called that
+    if (segs.length < 2) add(withCity(osmPlaceName(stripTitlePrefixes(title))), 'venue');
+    const host = segs[1] ? osmPlaceName(segs[1]) : '';
+    if (host && !/\d/.test(host) && !OSM_STREET_RE.test(host) && foldPlace(host) !== foldPlace(where) && !OSM_ADDR_NOISE.has(foldPlace(host))) add(withCity(host), 'host');
+    return out.slice(0, 4);
+  }
+
+  // Words, for comparing two spellings of one name: "Marsella Bar" is
+  // "Bar Marsella", "Sainte-Chapelle" is "Sainte Chapelle", and a compact
+  // form for transliterations that differ only in spacing ("Kinkakuji" is
+  // "Kinkaku-ji").
+  const osmWords = s => foldPlace(s).replace(/[^a-z0-9À-￿]+/g, ' ').trim().split(' ').filter(Boolean);
+  const osmCompact = s => osmWords(s).join('');
+  // Places that are areas, never a venue: an answer that is a city, a ward or
+  // a country is the search failing, not succeeding; a road or a river is a
+  // line, not a place anyone visits by name.
+  const OSM_AREA_TYPES = new Set(['city', 'town', 'village', 'hamlet', 'suburb', 'quarter', 'neighbourhood',
+    'county', 'state', 'region', 'province', 'country', 'administrative', 'municipality', 'city_district', 'district', 'postcode',
+    'road', 'continent', 'island', 'archipelago']);
+  const OSM_LINE_CLASSES = new Set(['highway', 'waterway', 'railway', 'boundary']);
+  const OSM_LODGING = new Set(['hotel', 'hostel', 'guest_house', 'motel', 'apartment', 'chalet', 'resort', 'camp_site', 'alpine_hut']);
+  const isLodgingRow = r => (r.class === 'tourism' && OSM_LODGING.has(String(r.type))) || (r.class === 'building' && r.type === 'hotel')
+    || (r.class === 'leisure' && r.type === 'resort');
+  // every name a row is known by: its own, the localized and alternative
+  // names namedetails=1 returns (name:en, name:ja-Latn, alt_name, brand...)
+  function osmRowNames(r) {
+    const out = [r.name, String(r.display_name || '').split(',')[0]];
+    if (r.namedetails && typeof r.namedetails === 'object') {
+      for (const [k, v] of Object.entries(r.namedetails)) if (/^(name|alt_name|old_name|official_name|short_name|int_name|loc_name|brand|name:[a-z-]+)$/i.test(k)) out.push(v);
+    }
+    return [...new Set(out.map(x => String(x || '').trim()).filter(Boolean))];
+  }
+  const sameNameWords = (a, b) => a.length === b.length && a.every(w => b.includes(w));
+
+  // Nominatim rows -> what they say about ONE place:
+  //   { status: 'ok', point, evidence }       one place the evidence supports
+  //   { status: 'ambiguous', cands }          several do and nothing separates them
+  //   { status: 'none' }                      none does
+  // `want`: { search, city, cc, anchor, kind ('stay' | other), addr
+  // (osmAddressEvidence), role ('venue' | 'host') }.
+  //
+  // A row must be the NAMED place: some name it is known by matches the
+  // searched name word for word in either direction (or in compact form).
+  // Then it must be in the right PLACE, and a distance is never the proof:
+  //   - wrong country (address country_code vs the trip city's) is refused;
+  //   - a postcode in the Maps query that differs from the row's is refused;
+  //   - farther than PLACE_AREA_MAX_KM from a position the app vouches for
+  //     is refused, unless the postcode matched;
+  //   - ADDRESS EVIDENCE makes a row a candidate the app may accept on its
+  //     own: the postcode matching, the address naming the city, or a
+  //     locality word of the Maps query's address ("Ebisu") naming the row's
+  //     district;
+  //   - with none, an EXACT name match within PLACE_AREA_MAX_KM is only a
+  //     candidate to CONFIRM: a far attraction listed under its base city is
+  //     real, and so is a namesake in the next town, and nothing here can
+  //     tell the two apart. A partial name with no address evidence is
+  //     refused outright.
+  // A stay must be lodging. Rows within 300 m of each other are one place
+  // (OSM maps a venue as a point and a building). Among candidates with
+  // evidence, the best supported wins (postcode, then a branch word of the
+  // search found in the address, a district, the city, the exact name);
+  // when the best are tied, or only candidates to confirm remain, the answer
+  // is AMBIGUOUS: the traveller chooses, the app never does.
+  const OSM_SAME_PLACE_KM = 0.3;
+  function classifyOsmRows(want, rows) {
+    const w = want || {};
+    const head = osmWords(String(w.search == null ? '' : w.search).split(',')[0]);
+    const cityWords = osmWords(w.city);
+    const citySet = new Set(cityWords);
+    const cc = String(w.cc || '').toLowerCase();
+    const near = w.anchor && validCoord(w.anchor.lat, w.anchor.lon) ? w.anchor : null;
+    const addr = w.addr || { postcode: '', words: new Set() };
+    if (!head.length || !cityWords.length || head.every(x => citySet.has(x))) return { status: 'none' };
+    const ok = [];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (!r || !validCoord(r.lat, r.lon)) continue;
+      const kind = String(r.addresstype || '').toLowerCase();
+      if (OSM_LINE_CLASSES.has(r.class) || (r.class === 'place' && OSM_AREA_TYPES.has(String(r.type))) || OSM_AREA_TYPES.has(kind)) continue;
+      const a = r.address && typeof r.address === 'object' ? r.address : {};
+      if (cc && a.country_code && String(a.country_code).toLowerCase() !== cc) continue;
+      if (w.kind === 'stay' && w.role !== 'host' && !isLodgingRow(r)) continue;
+      const display = String(r.display_name || '');
+      const addrWords = new Set(osmWords(display.split(',').slice(1).join(' ')));
+      for (const v of Object.values(a)) for (const x of osmWords(v)) addrWords.add(x);
+      // the name: a searched word the row's ADDRESS has and none of its names
+      // do is where it is ("Sagrada Familia Barcelona"), set aside when at
+      // least two words are left
+      const names = osmRowNames(r).map(osmWords).filter(n => n.length && !n.every(x => citySet.has(x)));
+      if (!names.length) continue;
+      const nameUnion = new Set(names.flat());
+      const placeWords = head.filter(x => addrWords.has(x) && !nameUnion.has(x));
+      const core = head.length - placeWords.length >= 2 ? head.filter(x => !placeWords.includes(x)) : head;
+      const coreSet = new Set(core);
+      const compact = core.join('');
+      let matched = false, exact = false;
+      for (const n of names) {
+        const nSet = new Set(n);
+        const fits = n.every(x => coreSet.has(x) || citySet.has(x)) || core.every(x => nSet.has(x)) || n.join('') === compact;
+        if (!fits) continue;
+        matched = true;
+        if (sameNameWords(n.filter(x => !citySet.has(x)), core.filter(x => !citySet.has(x))) || n.join('') === compact) exact = true;
+      }
+      if (!matched) continue;
+      // the place
+      const point = { lat: Number(r.lat), lon: Number(r.lon) };
+      const km = near ? distKm(near, point) : null;
+      const rowPc = String(a.postcode || '').replace(/\s+/g, '');
+      const pcMatch = !!(addr.postcode && rowPc && rowPc === addr.postcode.replace(/\s+/g, ''));
+      if (addr.postcode && rowPc && !pcMatch) continue;
+      if (km != null && km > PLACE_AREA_MAX_KM && !pcMatch) continue;
+      const cityNamed = cityWords.every(x => addrWords.has(x));
+      // a district word of the Maps query found in the row's address; a word
+      // of the row's own name or of the searched name is no evidence of where
+      // it is ("1F Parklane, ..." against an estate called "Rasa Parklane")
+      const localWords = [...addr.words].filter(x => !citySet.has(x) && addrWords.has(x) && !nameUnion.has(x) && !head.includes(x));
+      // what separates two branches: the search's own words beyond the
+      // chain's name ("Ichiran Kawaramachi") found in THIS row's address,
+      // or a postcode or district word of the Maps query
+      const branch = head.filter(x => !nameUnion.has(x) && !citySet.has(x));
+      const branchHit = branch.length > 0 && branch.every(x => addrWords.has(x));
+      // The city in the address vouches for the NAME only when the name is
+      // exactly the one searched: a chain's other hotel in the same city
+      // ("Sea Marina" for "Sea Marina - GARDEN - Palm Bay") is offered to
+      // choose, never accepted on the city alone.
+      const strong = pcMatch || localWords.length > 0 || branchHit || (cityNamed && exact);
+      if (!strong && !cityNamed && !(exact && km != null && km <= PLACE_AREA_MAX_KM)) continue;
+      const score = (pcMatch ? 8 : 0) + (branchHit ? 4 : 0) + (localWords.length ? 2 : 0) + (cityNamed ? 1 : 0) + (exact ? 1 : 0);
+      ok.push({ point, score, strong, name: String(r.name || display.split(',')[0] || '').slice(0, 120),
+        where: display.split(',').slice(1, 4).map(x => x.trim()).filter(Boolean).join(', ').slice(0, 160),
+        evidence: [pcMatch && 'postcode', branchHit && 'branch', localWords.length && 'district', cityNamed && 'city', exact && 'exact name'].filter(Boolean) });
+    }
+    // one place mapped twice is one place
+    const places = [];
+    for (const c of ok.sort((x, y) => (y.strong - x.strong) || (y.score - x.score))) {
+      if (!places.some(p => distKm(p.point, c.point) <= OSM_SAME_PLACE_KM)) places.push(c);
+    }
+    if (!places.length) return { status: 'none' };
+    const cand = p => ({ name: p.name, where: p.where, lat: p.point.lat, lon: p.point.lon });
+    const strongOnes = places.filter(p => p.strong);
+    if (strongOnes.length && (strongOnes.length === 1 || strongOnes[0].score > strongOnes[1].score)) {
+      const best = strongOnes[0];
+      return { status: 'ok', point: { lat: best.point.lat, lon: best.point.lon, name: best.name }, evidence: best.evidence };
+    }
+    const top = strongOnes.length ? strongOnes.filter(p => p.score === strongOnes[0].score) : places;
+    return { status: 'ambiguous', cands: top.slice(0, 3).map(cand) };
+  }
+  // The single-answer form the earlier code and its tests asked for: the
+  // point when the rows name one place, else null.
+  function pickOsmPoint(search, rows, city, anchor, cc) {
+    const r = classifyOsmRows({ search, city, cc, anchor }, rows);
+    return r.status === 'ok' ? r.point : null;
+  }
+
+  // ---------- the lookup service, and how hard it may be asked ----------
+  // data/geo-provider.json, served by the site and read at run time, so the
+  // service can be switched off or replaced without an app update (Nominatim
+  // usage policy). Anything malformed falls back to the public instance at
+  // its own limit; an interval below one request a second is never accepted.
+  const GEO_DEFAULT_ENDPOINT = 'https://nominatim.openstreetmap.org/search';
+  const GEO_MIN_INTERVAL_MS = 1100;
+  function normalizeGeoProvider(json) {
+    const o = json && typeof json === 'object' ? json : {};
+    const ep = typeof o.endpoint === 'string' ? o.endpoint.trim() : '';
+    const endpoint = /^https:\/\/[^\s?#]+$/.test(ep) || /^\/[^\s?#]*$/.test(ep) ? ep : GEO_DEFAULT_ENDPOINT;
+    const iv = Number(o.minIntervalMs);
+    return { enabled: o.enabled !== false, endpoint, intervalMs: Number.isFinite(iv) ? Math.max(GEO_MIN_INTERVAL_MS, iv) : GEO_MIN_INTERVAL_MS };
+  }
+  // Retry-After as milliseconds from `now`: delta-seconds or an HTTP date,
+  // capped at an hour; 0 when absent or unreadable.
+  function retryAfterMs(value, now) {
+    const v = String(value == null ? '' : value).trim();
+    if (!v) return 0;
+    let ms = /^\d+$/.test(v) ? Number(v) * 1000 : Date.parse(v) - Number(now);
+    if (!Number.isFinite(ms) || ms < 0) ms = 0;
+    return Math.min(ms, 3600000);
+  }
+  // A lookup job on another device holds the trip while its lease runs
+  // (trip.geoJob = { by, until }, synced with the trip): a second device
+  // does not start its own, so two devices never add up past the limit.
+  function geoLeaseActive(lease, me, now) {
+    return !!(lease && typeof lease === 'object' && typeof lease.until === 'number'
+      && lease.until > Number(now) && lease.by !== me && lease.until - Number(now) <= 15 * 60000);
+  }
+
+  // ---------- where an item is, as stored on the item (`geo`) ----------
+  // Separate from `place` (Google's record, which Google's terms limit to 29
+  // days and which only an explicit rating lookup writes). Every form here is
+  // data the app may keep:
+  //   { src: 'osm', status: 'ok', lat, lon, key, at, host?, confirmed? }
+  //       found on OpenStreetMap (ODbL) for the place key `key` (query@city);
+  //       `host` when it is the building the venue is inside; `confirmed`
+  //       when the traveller chose it among several
+  //   { src: 'osm', status: 'ambiguous', key, at, cands: [{ name, where, lat, lon }] }
+  //       several places fit and nothing separated them, or one fits by name
+  //       and nothing in its address proves it: the traveller confirms
+  //   { src: 'osm', status: 'notfound', key, at }
+  //       asked, nothing fits: not asked again for this key (a synced miss,
+  //       so another device does not repeat the search)
+  //   { src: 'manual', lat, lon, at, key? }
+  //       a point the traveller entered from a source they may use; never
+  //       replaced by anything automatic
+  //   { src: 'manual', status: 'none', at }
+  //       the traveller says this is not a place (a free afternoon, "Pack")
+  const GEO_STATUSES = new Set(['ok', 'ambiguous', 'notfound', 'none']);
+  const round6 = x => Math.round(Number(x) * 1e6) / 1e6;
+  function osmGeoRecord(point, key, now, extra) {
+    if (!point || !validCoord(point.lat, point.lon) || !key) return null;
+    const out = { src: 'osm', status: 'ok', lat: round6(point.lat), lon: round6(point.lon),
+      key: String(key).slice(0, 300), at: Number(now) || Date.now() };
+    if (extra && typeof extra.host === 'string' && extra.host.trim()) out.host = extra.host.trim().slice(0, 120);
+    if (extra && extra.confirmed === true) out.confirmed = true;
+    return out;
+  }
+  function normalizeGeoRecord(rec) {
+    if (!rec || typeof rec !== 'object') return null;
+    const at = typeof rec.at === 'number' && isFinite(rec.at) ? rec.at : 0;
+    const key = typeof rec.key === 'string' ? rec.key.trim().slice(0, 300) : '';
+    if (rec.src === 'manual') {
+      if (rec.status === 'none') return { src: 'manual', status: 'none', at };
+      if (!validCoord(rec.lat, rec.lon)) return null;
+      const out = { src: 'manual', lat: round6(rec.lat), lon: round6(rec.lon), at };
+      if (key) out.key = key;
+      return out;
+    }
+    if (rec.src !== 'osm' || !key) return null;
+    const status = rec.status === undefined ? 'ok' : rec.status;
+    if (!GEO_STATUSES.has(status) || status === 'none') return null;
+    if (status === 'notfound') return { src: 'osm', status, key, at };
+    if (status === 'ambiguous') {
+      const cands = (Array.isArray(rec.cands) ? rec.cands : [])
+        .filter(c => c && validCoord(c.lat, c.lon))
+        .slice(0, 3)
+        .map(c => ({ name: String(c.name || '').slice(0, 120), where: String(c.where || '').slice(0, 160), lat: round6(c.lat), lon: round6(c.lon) }));
+      return cands.length ? { src: 'osm', status, key, at, cands } : null;
+    }
+    if (!validCoord(rec.lat, rec.lon)) return null;
+    const out = osmGeoRecord(rec, key, 1, { host: rec.host, confirmed: rec.confirmed });
+    out.at = at;
+    return out;
+  }
+  // Explicit (entered or chosen by the traveller): outranks every automatic
+  // answer, Google's included, and is never replaced without being asked.
+  const geoIsExplicit = rec => !!rec && (rec.src === 'manual' || (rec.src === 'osm' && rec.confirmed === true));
+  // The item's stored point, or null:
+  //   - an explicit point always (the traveller's word, whatever the key);
+  //   - an automatic one only while it belongs to what the item says now
+  //     (same key) and sits where its city is.
+  function itemGeoPoint(it, key, cityPoint) {
+    const rec = normalizeGeoRecord(it && it.geo);
+    if (!rec || !validCoord(rec.lat, rec.lon)) return null;
+    if (geoIsExplicit(rec)) return rec;
+    if (!key || rec.key !== key) return null;
+    return plausiblePlacePoint(rec, cityPoint) ? rec : null;
+  }
+  // What the stored record says about an item that has NO usable point, for
+  // the strip and the places dialog: 'ambiguous' | 'notfound' | 'none' | ''.
+  // A record for an older key says nothing about the item as it is now.
+  function itemGeoState(it, key) {
+    const rec = normalizeGeoRecord(it && it.geo);
+    if (!rec) return '';
+    if (rec.src === 'manual') return rec.status === 'none' ? 'none' : '';
+    if (rec.key !== key) return '';
+    return rec.status === 'ok' ? '' : rec.status;
+  }
+  const isNotAPlace = it => !!(it && it.geo && it.geo.src === 'manual' && it.geo.status === 'none');
+
+  // A point typed or pasted by the traveller: "35.0116, 135.7681", or an
+  // OpenStreetMap link (#map=17/35.0116/135.7681, or mlat=/mlon=). Anything
+  // else is refused rather than guessed at. Google Maps links are refused on
+  // purpose: a coordinate copied out of Google is Google's data, which its
+  // terms do not let the app keep.
+  function parseManualPoint(text) {
+    const s = String(text == null ? '' : text).trim();
+    if (!s) return null;
+    if (/google\.|goo\.gl|maps\.app/i.test(s)) return { error: 'google' };
+    let m = /#map=\d+(?:\.\d+)?\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/.exec(s);
+    if (!m) {
+      const lat = /[?&]mlat=(-?\d+(?:\.\d+)?)/.exec(s), lon = /[?&]mlon=(-?\d+(?:\.\d+)?)/.exec(s);
+      if (lat && lon) m = [null, lat[1], lon[1]];
+    }
+    if (!m) m = /^\s*\(?\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*\)?\s*$/.exec(s);
+    if (!m) return null;
+    const lat = Number(m[1]), lon = Number(m[2]);
+    // 0,0 is a blank, not a place anyone is visiting (the Gulf of Guinea)
+    if (lat === 0 && lon === 0) return null;
+    return validCoord(lat, lon) ? { lat: round6(lat), lon: round6(lon) } : null;
+  }
+
+  // THE ZONE A COUNTRY IS IN, when it is in exactly one. Generated from the
+  // IANA time zone database's zone.tab (public domain), release 2026f: every
+  // country code that file lists with ONE zone. A country with several (the
+  // US, Spain with the Canaries, Australia, Brazil) is absent on purpose: a
+  // country cannot say which of its zones a city is in, so those keep the
+  // zone Open-Meteo reports for the coordinates, or show no times at all.
+  // tests/sun-times.test.js checks this against the system's zone.tab.
+  const COUNTRY_ZONES = new Map((
+    'AD:Europe/Andorra AE:Asia/Dubai AF:Asia/Kabul AG:America/Antigua AI:America/Anguilla AL:Europe/Tirane ' +
+    'AM:Asia/Yerevan AO:Africa/Luanda AS:Pacific/Pago_Pago AT:Europe/Vienna AW:America/Aruba AX:Europe/Mariehamn ' +
+    'AZ:Asia/Baku BA:Europe/Sarajevo BB:America/Barbados BD:Asia/Dhaka BE:Europe/Brussels BF:Africa/Ouagadougou ' +
+    'BG:Europe/Sofia BH:Asia/Bahrain BI:Africa/Bujumbura BJ:Africa/Porto-Novo BL:America/St_Barthelemy ' +
+    'BM:Atlantic/Bermuda BN:Asia/Brunei BO:America/La_Paz BQ:America/Kralendijk BS:America/Nassau BT:Asia/Thimphu ' +
+    'BW:Africa/Gaborone BY:Europe/Minsk BZ:America/Belize CC:Indian/Cocos CF:Africa/Bangui CG:Africa/Brazzaville ' +
+    'CH:Europe/Zurich CI:Africa/Abidjan CK:Pacific/Rarotonga CM:Africa/Douala CO:America/Bogota ' +
+    'CR:America/Costa_Rica CU:America/Havana CV:Atlantic/Cape_Verde CW:America/Curacao CX:Indian/Christmas ' +
+    'CZ:Europe/Prague DJ:Africa/Djibouti DK:Europe/Copenhagen DM:America/Dominica DO:America/Santo_Domingo ' +
+    'DZ:Africa/Algiers EE:Europe/Tallinn EG:Africa/Cairo EH:Africa/El_Aaiun ER:Africa/Asmara ET:Africa/Addis_Ababa ' +
+    'FI:Europe/Helsinki FJ:Pacific/Fiji FK:Atlantic/Stanley FO:Atlantic/Faroe FR:Europe/Paris GA:Africa/Libreville ' +
+    'GB:Europe/London GD:America/Grenada GE:Asia/Tbilisi GF:America/Cayenne GG:Europe/Guernsey GH:Africa/Accra ' +
+    'GI:Europe/Gibraltar GM:Africa/Banjul GN:Africa/Conakry GP:America/Guadeloupe GQ:Africa/Malabo ' +
+    'GR:Europe/Athens GS:Atlantic/South_Georgia GT:America/Guatemala GU:Pacific/Guam GW:Africa/Bissau ' +
+    'GY:America/Guyana HK:Asia/Hong_Kong HN:America/Tegucigalpa HR:Europe/Zagreb HT:America/Port-au-Prince ' +
+    'HU:Europe/Budapest IE:Europe/Dublin IL:Asia/Jerusalem IM:Europe/Isle_of_Man IN:Asia/Kolkata IO:Indian/Chagos ' +
+    'IQ:Asia/Baghdad IR:Asia/Tehran IS:Atlantic/Reykjavik IT:Europe/Rome JE:Europe/Jersey JM:America/Jamaica ' +
+    'JO:Asia/Amman JP:Asia/Tokyo KE:Africa/Nairobi KG:Asia/Bishkek KH:Asia/Phnom_Penh KM:Indian/Comoro ' +
+    'KN:America/St_Kitts KP:Asia/Pyongyang KR:Asia/Seoul KW:Asia/Kuwait KY:America/Cayman LA:Asia/Vientiane ' +
+    'LB:Asia/Beirut LC:America/St_Lucia LI:Europe/Vaduz LK:Asia/Colombo LR:Africa/Monrovia LS:Africa/Maseru ' +
+    'LT:Europe/Vilnius LU:Europe/Luxembourg LV:Europe/Riga LY:Africa/Tripoli MA:Africa/Casablanca MC:Europe/Monaco ' +
+    'MD:Europe/Chisinau ME:Europe/Podgorica MF:America/Marigot MG:Indian/Antananarivo MK:Europe/Skopje ' +
+    'ML:Africa/Bamako MM:Asia/Yangon MO:Asia/Macau MP:Pacific/Saipan MQ:America/Martinique MR:Africa/Nouakchott ' +
+    'MS:America/Montserrat MT:Europe/Malta MU:Indian/Mauritius MV:Indian/Maldives MW:Africa/Blantyre ' +
+    'MZ:Africa/Maputo NA:Africa/Windhoek NC:Pacific/Noumea NE:Africa/Niamey NF:Pacific/Norfolk NG:Africa/Lagos ' +
+    'NI:America/Managua NL:Europe/Amsterdam NO:Europe/Oslo NP:Asia/Kathmandu NR:Pacific/Nauru NU:Pacific/Niue ' +
+    'OM:Asia/Muscat PA:America/Panama PE:America/Lima PH:Asia/Manila PK:Asia/Karachi PL:Europe/Warsaw ' +
+    'PM:America/Miquelon PN:Pacific/Pitcairn PR:America/Puerto_Rico PW:Pacific/Palau PY:America/Asuncion ' +
+    'QA:Asia/Qatar RE:Indian/Reunion RO:Europe/Bucharest RS:Europe/Belgrade RW:Africa/Kigali SA:Asia/Riyadh ' +
+    'SB:Pacific/Guadalcanal SC:Indian/Mahe SD:Africa/Khartoum SE:Europe/Stockholm SG:Asia/Singapore ' +
+    'SH:Atlantic/St_Helena SI:Europe/Ljubljana SJ:Arctic/Longyearbyen SK:Europe/Bratislava SL:Africa/Freetown ' +
+    'SM:Europe/San_Marino SN:Africa/Dakar SO:Africa/Mogadishu SR:America/Paramaribo SS:Africa/Juba ' +
+    'ST:Africa/Sao_Tome SV:America/El_Salvador SX:America/Lower_Princes SY:Asia/Damascus SZ:Africa/Mbabane ' +
+    'TC:America/Grand_Turk TD:Africa/Ndjamena TF:Indian/Kerguelen TG:Africa/Lome TH:Asia/Bangkok TJ:Asia/Dushanbe ' +
+    'TK:Pacific/Fakaofo TL:Asia/Dili TM:Asia/Ashgabat TN:Africa/Tunis TO:Pacific/Tongatapu TR:Europe/Istanbul ' +
+    'TT:America/Port_of_Spain TV:Pacific/Funafuti TW:Asia/Taipei TZ:Africa/Dar_es_Salaam UG:Africa/Kampala ' +
+    'UY:America/Montevideo VA:Europe/Vatican VC:America/St_Vincent VE:America/Caracas VG:America/Tortola ' +
+    'VI:America/St_Thomas VN:Asia/Ho_Chi_Minh VU:Pacific/Efate WF:Pacific/Wallis WS:Pacific/Apia YE:Asia/Aden ' +
+    'YT:Indian/Mayotte ZA:Africa/Johannesburg ZM:Africa/Lusaka ZW:Africa/Harare '
+  ).trim().split(/\s+/).map(x => x.split(':')));
+  function countryZone(cc) {
+    const z = COUNTRY_ZONES.get(String(cc || '').toUpperCase());
+    return z && validTimeZone(z) ? z : '';
+  }
+
+  // ---------- sunrise and sunset (computed here, no service) ----------
+  // NOAA's solar position equations (the "General Solar Position" spreadsheet,
+  // after Meeus, Astronomical Algorithms): the times are worked out from the
+  // date and the city's coordinates, so they cost nothing, work offline and
+  // reach any date. The rise and set are when the upper edge of the sun meets
+  // a flat horizon with standard refraction (zenith 90.833 degrees), the
+  // definition almanacs use; terrain and elevation are not modelled, and NOAA
+  // gives about a minute of accuracy below 72 degrees of latitude.
+  const SUN_ZENITH = 90.833;
+  const DAY_MS = 86400000;
+  const sunRad = d => d * Math.PI / 180;
+  const sunDeg = r => r * 180 / Math.PI;
+  function solarAt(ms) {
+    const T = (ms / DAY_MS + 2440587.5 - 2451545) / 36525;
+    const L0 = sunRad(((280.46646 + T * (36000.76983 + T * 0.0003032)) % 360 + 360) % 360);
+    const M = sunRad(357.52911 + T * (35999.05029 - 0.0001537 * T));
+    const e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T);
+    const C = Math.sin(M) * (1.914602 - T * (0.004817 + 0.000014 * T))
+      + Math.sin(2 * M) * (0.019993 - 0.000101 * T) + Math.sin(3 * M) * 0.000289;
+    const omega = sunRad(125.04 - 1934.136 * T);
+    const lambda = sunRad(sunDeg(L0) + C - 0.00569 - 0.00478 * Math.sin(omega));
+    const eps = sunRad(23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60 + 0.00256 * Math.cos(omega));
+    const y = Math.tan(eps / 2) ** 2;
+    const eqTime = 4 * sunDeg(y * Math.sin(2 * L0) - 2 * e * Math.sin(M) + 4 * e * y * Math.sin(M) * Math.cos(2 * L0)
+      - 0.5 * y * y * Math.sin(4 * L0) - 1.25 * e * e * Math.sin(2 * M));
+    return { decl: Math.asin(Math.sin(eps) * Math.sin(lambda)), eqTime };
+  }
+  // cos of the hour angle at which the sun meets the horizon: past 1 it never
+  // rises that day, below -1 it never sets
+  const sunCosHA = (lat, decl) => Math.cos(sunRad(SUN_ZENITH)) / (Math.cos(sunRad(lat)) * Math.cos(decl)) - Math.tan(sunRad(lat)) * Math.tan(decl);
+  // A zone the times can be shown in. Open-Meteo answers a point at sea with
+  // a nautical "Etc/GMT+2"; that is a real offset but not a place's civil
+  // time, so only Area/City zones count.
+  function validTimeZone(tz) {
+    if (typeof tz !== 'string' || !/^[A-Za-z]+\/[A-Za-z0-9_+\-/]+$/.test(tz) || /^Etc\//.test(tz)) return false;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
+  }
+  const zoneFormats = new Map();
+  function zoneParts(tz, ms) {
+    let f = zoneFormats.get(tz);
+    if (!f) {
+      f = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+      zoneFormats.set(tz, f);
+    }
+    const o = {};
+    for (const p of f.formatToParts(new Date(ms))) o[p.type] = p.value;
+    return { date: `${o.year}-${o.month}-${o.day}`, hm: `${o.hour}:${o.minute}`, h: Number(o.hour), m: Number(o.minute), s: Number(o.second), y: Number(o.year), mo: Number(o.month), d: Number(o.day) };
+  }
+  // minutes the zone's wall clock is ahead of UTC at instant `ms`
+  function zoneOffsetMin(tz, ms) {
+    const p = zoneParts(tz, ms);
+    return Math.round((Date.UTC(p.y, p.mo - 1, p.d, p.h, p.m, p.s) - Math.floor(ms / 1000) * 1000) / 60000);
+  }
+  // Where the day's sun is calculated. The city's geocode only when the app
+  // trusts it (`trusted`: conf 'confident'): a low-confidence one can be a
+  // namesake hundreds of km away. Otherwise the first located place of that
+  // day in that city (`dayPoints`, the stay first), whose position is real,
+  // provided the zone's offset fits its longitude to within 3.5 hours (a
+  // namesake abroad brings its own country, and so the wrong zone). Null: no
+  // times, never a guess.
+  function sunPointFor(cityPoint, trusted, dayPoints, tz, date) {
+    if (trusted && cityPoint && validCoord(cityPoint.lat, cityPoint.lon)) return { lat: Number(cityPoint.lat), lon: Number(cityPoint.lon), from: '' };
+    const p = (Array.isArray(dayPoints) ? dayPoints : []).find(x => x && validCoord(x.lat, x.lon));
+    if (!p || !validTimeZone(tz) || !isIsoDate(date)) return null;
+    const off = zoneOffsetMin(tz, Date.parse(date + 'T12:00:00Z')) / 60;
+    if (Math.abs(off - Number(p.lon) / 15) > 3.5) return null;
+    return { lat: Number(p.lat), lon: Number(p.lon), from: String(p.name || '') };
+  }
+  // The rise and set of `date` (YYYY-MM-DD) in the city at lat/lon, as wall
+  // clock times in `tz`. The day is the solar day around that date's LOCAL
+  // noon, so a sunset that falls after midnight (Reykjavik in June) is still
+  // that day's, and carries shift +1 rather than being swapped for the
+  // previous evening's. Polar day and night say so and carry no times. Null
+  // when anything needed is missing; a time is never guessed.
+  function sunTimes(date, lat, lon, tz) {
+    if (!isIsoDate(date) || !validCoord(lat, lon) || !validTimeZone(tz)) return null;
+    lat = Number(lat); lon = Number(lon);
+    const [y, mo, d] = date.split('-').map(Number);
+    const wallNoon = Date.UTC(y, mo - 1, d, 12);
+    const noon = wallNoon - zoneOffsetMin(tz, wallNoon - zoneOffsetMin(tz, wallNoon) * 60000) * 60000;
+    // the UTC day whose solar transit is nearest that local noon
+    let day = Math.floor(noon / DAY_MS) * DAY_MS;
+    const transitAt = base => {
+      let t = base + 720 * 60000;
+      for (let i = 0; i < 3; i++) t = base + (720 - 4 * lon - solarAt(t).eqTime) * 60000;
+      return t;
+    };
+    let transit = transitAt(day);
+    if (transit - noon > DAY_MS / 2) { day -= DAY_MS; transit = transitAt(day); }
+    else if (noon - transit > DAY_MS / 2) { day += DAY_MS; transit = transitAt(day); }
+    const x = sunCosHA(lat, solarAt(transit).decl);
+    if (x > 1) return { polar: 'night', rise: null, set: null };
+    if (x < -1) return { polar: 'day', rise: null, set: null };
+    const event = sign => {
+      let t = transit;
+      for (let i = 0; i < 4; i++) {
+        const sp = solarAt(t);
+        const c = sunCosHA(lat, sp.decl);
+        if (c > 1 || c < -1) return null;
+        t = day + (720 - 4 * (lon + sign * sunDeg(Math.acos(c))) - sp.eqTime) * 60000;
+      }
+      return t;
+    };
+    const at = ms => {
+      if (ms == null) return null;
+      const p = zoneParts(tz, ms + 30000); // to the nearest minute
+      return { hm: p.hm, shift: Math.round((Date.UTC(p.y, p.mo - 1, p.d) - Date.UTC(y, mo - 1, d)) / DAY_MS), ms: Math.round(ms) };
+    };
+    const rise = at(event(1)), set = at(event(-1));
+    if (!rise || !set) return null;
+    return { polar: null, rise, set };
+  }
+
   // A point is only usable when it carries real coordinates; everything else
   // (an unlocated row, a proposal whose venue nothing resolved) is skipped
   // rather than guessed at.
@@ -7110,8 +7640,15 @@ const TripLogic = (() => {
   //
   // `standin` is what separates them: it marks a centroid handed out in place
   // of a place the row actually named (see placePoint).
+  //
+  // AND A STAND-IN IS NEVER MEASURED, in any city (2026-12-10). Between two
+  // cities a leg to a centroid that stands in for a VENUE was still drawn as
+  // "partly to city centres": a number about a building the app had not
+  // found. Now either end being a stand-in makes the leg no measurement, and
+  // the stop shows as not located instead.
   function unmeasurableLeg(a, b) {
     if (!a || !b) return false;
+    if ((a.precision === 'city' && a.standin === true) || (b.precision === 'city' && b.standin === true)) return true;
     const coarseEnd = b.precision === 'city';
     const coarseStandinStart = a.precision === 'city' && a.standin === true;
     if (!coarseEnd && !coarseStandinStart) return false;
@@ -7421,8 +7958,11 @@ const TripLogic = (() => {
       }
       const here = distancePoint(stop);
       if (!here) {
-        // not located: no leg, never an origin, but still a stop on the route
-        if (!stop.implied) addSeq(stop, stop.id, false);
+        // not located: no leg, never an origin, but still a stop on the route.
+        // AND THE CHAIN BREAKS HERE (2026-12-10): measuring the stop before it
+        // straight to the stop after it is a leg nobody travels, so the next
+        // located stop starts a new stretch instead of borrowing this one's.
+        if (!stop.implied) { addSeq(stop, stop.id, false); prev = null; }
         continue;
       }
       // THE WAY BACK: where was the bed last reached, since the last flight?
@@ -8518,7 +9058,9 @@ const TripLogic = (() => {
   // activated or chosen: an optional bar or the boat trip not picked is not
   // somewhere the traveller is going.
   const ROUTE_STOP_TYPES = { stay: 1, activity: 1, flight: 1, transport: 1, local: 1 };
-  const isRouteStop = item => !!(item && ROUTE_STOP_TYPES[item.type] && item.status !== 'cancelled' && isPlanOn(item));
+  // a row the traveller marked "not a place" (Places dialog: a free afternoon,
+  // "Pack") is in the day but never a stop on its route
+  const isRouteStop = item => !!(item && ROUTE_STOP_TYPES[item.type] && item.status !== 'cancelled' && isPlanOn(item) && !isNotAPlace(item));
 
   // ---------- planning state (2026-12-09) ----------
   // Whether a thing is going to HAPPEN is not whether it is BOOKED. `status`
@@ -13802,6 +14344,9 @@ const TripLogic = (() => {
     VENUE_TTL_MS, VENUE_CACHE_MAX, venueFresh, normalizeVenueCache, rememberVenue, isPickedVenue,
     GEO_AUTO_MAX, isAutoGeoEntry, trimGeoCache, geoEntryRank, venueEntryRank, mergeLocationStore, MIXED_LOCATION_STORES,
     placesLocationUpdates, pickVenueFeature, validCoord, resultKey,
+    osmPlaceName, osmQueriesFor, osmAddressEvidence, classifyOsmRows, pickOsmPoint, osmGeoRecord, normalizeGeoRecord, itemGeoPoint,
+    itemGeoState, geoIsExplicit, isNotAPlace, parseManualPoint, countryZone, normalizeGeoProvider, retryAfterMs, geoLeaseActive,
+    sunTimes, validTimeZone, sunPointFor,
     placeUnresolved, unlocatedSummary, legsBoundToStay,
     SAME_SPOT_KM, sameSpot, unmeasurableLeg, warnablePair, distancePoint, dayAnchor, dayDistanceChain, contradictoryPair,
     parseTravelArrival, dayArrival, proposalOrigin, dayBaseOrigin, suggestionOrigins,

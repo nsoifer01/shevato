@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 103;
+  const TP_BUILD = 108;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -180,6 +180,9 @@
     hoursVerdict, hoursIntervalsForDate, hoursLineText, HOURS_CLOSING_SOON_MIN, recommendWindowMin,
     hoursSchedulingChanged, normalizeHoursOverride, hoursOverrideFor, hoursOverrideMatches,
     normalizeVenueCache, rememberVenue, placesLocationUpdates, placesCacheUpdates, pickVenueFeature, resultKey,
+    osmQueriesFor, osmAddressEvidence, classifyOsmRows, osmGeoRecord, normalizeGeoRecord, itemGeoPoint,
+    itemGeoState, geoIsExplicit, isNotAPlace, parseManualPoint, countryZone, normalizeGeoProvider, retryAfterMs, geoLeaseActive,
+    sunTimes, validTimeZone, sunPointFor,
     dayAnchor, dayDistanceChain, sameSpot, shortestRoute, routeStops, distanceChipLabel, distanceChipTitle, routeFooterText,
     proposalOrigin, dayBaseOrigin, suggestionOrigins, assistDistanceChipLabel, assistDistanceChipTitle,
     isPlaceType, isTravelLeg, isRouteStop, dayEndStay, dayRoute, routeAnchor, flightEnds, legDestinationStay, legOriginStay, legStayRef, remapLegStayRefs, legArrivalIata, parseTravelArrival, directionsUrl, legTravelMode, impossibleHops, warnablePair,
@@ -605,6 +608,8 @@
       if (t.essentials !== undefined && (typeof t.essentials !== 'object' || t.essentials === null || Array.isArray(t.essentials))) delete t.essentials;
       if (!Array.isArray(t.visaExtras)) t.visaExtras = [];
       t.visaExtras = t.visaExtras.filter(c => typeof c === 'string' && /^[A-Z]{2}$/.test(c));
+      // a place lookup's lease (startOsmJob): kept only in its own shape
+      if (t.geoJob !== undefined && !(t.geoJob && typeof t.geoJob === 'object' && typeof t.geoJob.until === 'number' && typeof t.geoJob.by === 'string')) delete t.geoJob;
       t.items = t.items.filter(it => it && typeof it === 'object');
       // the planning state's persistence boundary: junk values go, and an
       // alternative group never holds two chosen items (the first stays),
@@ -650,6 +655,13 @@
         if (it.place != null) {
           const rec = normalizePlaceRecord(it.place, { cityPoint: cityAnchor((it.location || '').trim()) });
           if (rec) it.place = rec; else delete it.place;
+        }
+        // an OpenStreetMap point (ODbL, may be kept): well-formed or gone.
+        // Whether it still belongs to the item is asked on every read
+        // (itemGeoPoint), by the key it was found for.
+        if (it.geo != null) {
+          const geo = normalizeGeoRecord(it.geo);
+          if (geo) it.geo = geo; else delete it.geo;
         }
         // the manual same-day position: a small whole number or nothing at all.
         // A "3" or a 1e9 out of hand-edited storage would sort as a string and
@@ -1629,6 +1641,7 @@
       renderBoard(trip, issues);
       applyView();
       anchorStays(trip);
+      renderPlacesDialog();
       syncClearFilters();
       syncUndoButtons();
       refreshDocIndicators();
@@ -3216,7 +3229,7 @@
     const city = card.city || '';
     const title = card.citySource === 'stay' ? `Staying in ${city}` : city;
     return `<span class="dc-chip" data-city="${esc(city)}"${city ? ` title="${esc(title)}"` : ' hidden'}>
-      <span class="dc-chip-city">${esc(city)}</span><span class="dc-chip-sep" hidden></span><span class="dc-chip-icon" hidden></span><span class="dc-chip-temp"></span><span class="dc-chip-rain" hidden></span><span class="dc-chip-rh" hidden></span><span class="dc-chip-tag" hidden></span>
+      <span class="dc-chip-city">${esc(city)}</span><span class="dc-chip-sep" hidden></span><span class="dc-chip-icon" hidden></span><span class="dc-chip-temp"></span><span class="dc-chip-rain" hidden></span><span class="dc-chip-rh" hidden></span><span class="dc-chip-tag" hidden></span><span class="dc-chip-sun" hidden></span>
     </span>`;
   }
 
@@ -3913,6 +3926,92 @@
   try { weatherCache = JSON.parse(localStorage.getItem(WEATHER_KEY) || '{}') || {}; } catch { weatherCache = {}; }
   const weatherInflight = new Map();
 
+  // Each city's civil time zone, for its sunrise and sunset. FIRST from the
+  // city's country, on this device (countryZone: the IANA database's own
+  // table, exact for every country with one zone, Japan and Thailand among
+  // them), so no weather answer is needed. Only a country with several zones
+  // (the US, Spain with the Canaries, Australia) uses the zone Open-Meteo
+  // names for the coordinates in the weather answer already being fetched
+  // (timezone=auto), kept per city so the times still show offline. A city
+  // in such a country whose climate is cached from before this existed is
+  // asked once more per session to learn its zone (zoneAsked).
+  const TZ_KEY = 'trip-planner:tz:v1';
+  let tzCache = {};
+  try { tzCache = JSON.parse(localStorage.getItem(TZ_KEY) || '{}') || {}; } catch { tzCache = {}; }
+  const zoneAsked = new Set();
+  // the only city-point confidence matching and the sun rely on
+  const TRUSTED_GEO_CONF = 'confident';
+  const zoneOf = place => {
+    const k = String(place || '').trim().toLowerCase();
+    return countryZone(geoCountry(k)) || tzCache[k] || '';
+  };
+  function rememberZone(place, tz) {
+    const k = String(place || '').trim().toLowerCase();
+    if (!k || !validTimeZone(tz) || tzCache[k] === tz) return;
+    tzCache[k] = tz;
+    try { localStorage.setItem(TZ_KEY, JSON.stringify(tzCache)); } catch { /* best effort: recomputed next answer */ }
+  }
+  // Sunrise and sunset for one day card, calculated on this device (trip-logic
+  // sunTimes) from the city's point and zone. Missing either, the slot stays
+  // hidden: a time is never shown for a place or zone that is not known.
+  function writeSunSlot(chip, date, place) {
+    const slot = chip.querySelector('.dc-chip-sun');
+    if (!slot) return;
+    const k = String(place || '').trim().toLowerCase();
+    // only a point the app trusts (TRUSTED_GEO_CONF, as for matching): a
+    // low-confidence one can be another place of the name hundreds of km away
+    // (an islet of the same name on the other coast), and its times
+    // would be wrong by many minutes. Picking the city from the suggestions
+    // makes the point trusted.
+    // When it is not trusted, a place located on that day in that city stands
+    // in (sunPointFor): the sun at the hotel is the answer anyway.
+    const entry = k ? geoCache[k] : null;
+    const trusted = !!(entry && entry.conf === TRUSTED_GEO_CONF);
+    const zone = zoneOf(place);
+    const pt = sunPointFor(entry, trusted, trusted ? [] : sunDayPoints(date, k), zone, date);
+    const t = pt ? sunTimes(date, pt.lat, pt.lon, zone) : null;
+    if (!t) { slot.hidden = true; return; }
+    const when = ev => `${ev.hm}${ev.shift ? ` (${ev.shift > 0 ? 'next' : 'previous'} day)` : ''}`;
+    const mark = ev => (ev.shift ? `<small class="dc-sun-shift" title="${ev.shift > 0 ? 'The next day' : 'The previous day'}, local time">${ev.shift > 0 ? '+1' : '-1'}</small>` : '');
+    let html, words;
+    if (t.polar === 'day') { html = '<span class="dc-sun-rise">Sun up all day</span>'; words = 'Midnight sun: the sun does not set'; }
+    else if (t.polar === 'night') { html = '<span class="dc-sun-set">No sunrise</span>'; words = 'Polar night: the sun does not rise'; }
+    else {
+      html = `<span class="dc-sun-rise"><span class="tp-sr">Sunrise </span>${t.rise.hm}${mark(t.rise)}</span>`
+        + `<span class="dc-sun-set"><span class="tp-sr">, sunset </span>${t.set.hm}${mark(t.set)}</span>`;
+      words = `Sunrise ${when(t.rise)}, sunset ${when(t.set)}`;
+    }
+    slot.innerHTML = html;
+    slot.title = `${words}, ${place} local time. Calculated on this device from the date and ${pt.from ? `the position of ${pt.from} (the city's own location is not confirmed)` : "the city's position"}, to about a minute, for a flat horizon.`;
+    slot.hidden = false;
+    chip.querySelector('.dc-chip-sep').hidden = !chip.querySelector('.dc-chip-city').textContent;
+  }
+  // The located places of `date` in the city `cityKey` (lower case): the
+  // stays covering it first, then that day's stops. Only points the app
+  // trusts (canonicalPointFor: one the traveller set, Google's, or an
+  // OpenStreetMap match it accepted).
+  function sunDayPoints(date, cityKey) {
+    const trip = activeTrip();
+    if (!trip || !cityKey) return [];
+    const inCity = it => String(it.location || '').trim().toLowerCase() === cityKey;
+    const rows = trip.items.filter(it => it && inCity(it) && isRouteStop(it) && !isTravelLeg(it) && isPlaceType(it)
+      && (isStay(it) ? (it.startDate <= date && date <= (it.endDate || it.startDate)) : it.startDate === date));
+    rows.sort((a, b) => (isStay(b) ? 1 : 0) - (isStay(a) ? 1 : 0));
+    const out = [];
+    for (const it of rows) {
+      const rec = canonicalPointFor(it, placeFor(it, trip));
+      if (rec && validCoord(rec.lat, rec.lon)) out.push({ lat: rec.lat, lon: rec.lon, name: it.title });
+    }
+    return out;
+  }
+  function paintSunFor(place) {
+    const k = String(place || '').trim().toLowerCase();
+    document.querySelectorAll('#daysList .day-card').forEach(card => {
+      const chip = card.querySelector('.dc-chip');
+      if (chip && (chip.dataset.city || '').trim().toLowerCase() === k) writeSunSlot(chip, card.dataset.date, chip.dataset.city);
+    });
+  }
+
   // The chip shows only the range; the honest wording (typical for the season,
   // not a forecast) lives in the tooltip, which is the whole point of splitting
   // weatherRange out of weatherLine.
@@ -3981,6 +4080,7 @@
       if (!pairs.has(key)) pairs.set(key, { place, month, key, date });
       const cached = weatherCache[key];
       if (cached) writeWeatherSlot(chip, place, cached);
+      writeSunSlot(chip, date, place);
       // A day inside Open-Meteo's forecast horizon gets the real thing on top
       // of the climate figure. Everything further out is left exactly as it has
       // always been: the archive lookup above is untouched, so it is also the
@@ -3999,7 +4099,7 @@
       forecastJobs.get(id).dates.push(date);
     });
     for (const pair of pairs.values()) {
-      if (!weatherCache[pair.key]) ensureWeather(pair);
+      if (!weatherCache[pair.key] || !zoneOf(pair.place)) ensureWeather(pair);
     }
     for (const job of forecastJobs.values()) {
       job.dates = [...new Set(job.dates)].sort();
@@ -4032,11 +4132,17 @@
 
   function ensureWeather(pair) {
     const { key, place, month, date } = pair;
-    if (weatherCache[key] || weatherInflight.has(key) || !navigator.onLine) return;
+    const zoneId = place.toLowerCase();
+    if ((weatherCache[key] && (zoneOf(place) || zoneAsked.has(zoneId))) || weatherInflight.has(key) || !navigator.onLine) return;
     if (weatherFailedRecently(key)) return;
+    zoneAsked.add(zoneId);
     const p = (async () => {
       const hit = await geocode(place);
       if (!hit.ok) return null;
+      // The sun needs only the point (and, in a single-zone country, nothing
+      // else), so it is painted now: waiting for the weather answer hid it on
+      // every day whose weather request then failed.
+      if (ui.view === 'days') paintSunFor(place);
       // A MULTI-YEAR normal, not a single year. This used to fetch the same
       // month from ONE year (the trip year minus one) and present it as
       // "typically", so a single freak August was the whole claim. It now spans
@@ -4063,6 +4169,7 @@
         if (!res.ok) throw new Error('http ' + res.status);
         data = await res.json();
       } finally { clearTimeout(timer); }
+      rememberZone(place, data && data.timezone);
       const daily = data && data.daily;
       if (!daily || !Array.isArray(daily.time)) return null;
       const keep = pickMonthSamples(daily.time, mm, [daily.temperature_2m_min, daily.temperature_2m_max, daily.precipitation_sum]);
@@ -4079,6 +4186,7 @@
         // memo: without that it was re-fetched on every render for ever
         if (!rec) weatherFailAt.set(key, Date.now());
         if (rec && ui.view === 'days') applyWeather(key, place, rec);
+        if (ui.view === 'days') paintSunFor(place);
         return rec;
       })
       .catch(() => { weatherFailAt.set(key, Date.now()); /* offline / geocode miss / bad response / timed out: leave the slot empty */ })
@@ -4183,6 +4291,7 @@
         if (!res.ok) throw new Error('http ' + res.status);
         data = await res.json();
       } finally { clearTimeout(timer); }
+      rememberZone(place, data && data.timezone);
       const byDate = summarizeForecast(data && data.daily);
       const at = Date.now();
       const painted = [];
@@ -4200,6 +4309,7 @@
       .then(painted => {
         if (!painted) weatherFailAt.set(failKey, Date.now());
         if (painted && ui.view === 'days') painted.forEach(hit => applyForecast(hit.key, place, hit.rec));
+        if (ui.view === 'days') paintSunFor(place);
         return painted;
       })
       // offline / geocode miss / bad response / timed out: the historical chip
@@ -6459,6 +6569,8 @@
       const rec = normalizePlaceRecord(raw.place, { cityPoint: cityAnchor(String(raw.location || '').trim()) });
       if (rec) out.place = rec;
     }
+    const geo = normalizeGeoRecord(raw.geo);
+    if (geo) out.geo = geo;
     // the traveller's "Keep this time", re-checked like any other field
     const kept = normalizeHoursOverride(raw.hoursOverride);
     if (kept) out.hoursOverride = kept;
@@ -7193,6 +7305,23 @@
   const geoPending = new Map();
   let geoBusy = false;
 
+  // WHICH SERVICE ANSWERS, read from the site at run time (data/geo-provider.json)
+  // and not built into the app: Nominatim's usage policy requires that an app
+  // can switch the service on request without a software update. A deploy of
+  // that one file stops (enabled: false) or redirects every device's next
+  // lookup, including copies of the app the service worker is still serving.
+  // Read with no-store whenever a lookup job starts; until then, and when the
+  // file cannot be read, the built-in values below apply.
+  const GEO_HOLD_MS = 60000;
+  let geoHoldUntil = 0;
+  let geoProvider = normalizeGeoProvider(null);
+  function loadGeoProvider() {
+    return fetch('data/geo-provider.json', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(json => { if (json) geoProvider = normalizeGeoProvider(json); return geoProvider; })
+      .catch(() => geoProvider);
+  }
+
   function geocode(place) {
     return new Promise(resolve => {
       const key = String(place || '').trim().toLowerCase();
@@ -7226,20 +7355,49 @@
   }
   function pumpGeo() {
     if (geoBusy || !geoQueue.length) return;
+    // the service asked for a pause (429/503): nothing is sent until it ends
+    const held = geoHoldUntil - Date.now();
+    if (held > 0) { setTimeout(pumpGeo, held + 50); return; }
     geoBusy = true;
     const job = geoQueue.shift();
     const settle = answer => {
       geoPending.delete(job.key);
       for (const r of job.resolves) r(answer);
     };
+    // switched off in data/geo-provider.json: nothing is sent at all
+    if (!geoProvider.enabled) {
+      settle({ ok: false, reason: 'disabled' });
+      geoBusy = false;
+      setTimeout(pumpGeo, 0);
+      return;
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 9000);
     // limit=5 costs no extra request, only a slightly bigger response, and it
-    // is the only way to tell "one obvious answer" from "one of thirty".
-    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&addressdetails=1&accept-language=en&q=' + encodeURIComponent(job.place), { signal: ctrl.signal })
-      .then(r => { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+    // is the only way to tell "one obvious answer" from "one of thirty". A
+    // venue search also asks for the place's other names (namedetails: the
+    // local script, the English name, alt_name) and stays in the trip's
+    // country (countrycodes) when the city's country is known.
+    const extra = job.raw ? '&namedetails=1' + (job.cc ? '&countrycodes=' + encodeURIComponent(job.cc.toLowerCase()) : '') : '';
+    fetch(geoProvider.endpoint + '?format=json&limit=5&addressdetails=1&accept-language=en' + extra + '&q=' + encodeURIComponent(job.place), { signal: ctrl.signal })
+      .then(r => {
+        if (!r.ok) {
+          // TOO MANY REQUESTS, or the service is overloaded: everything waits.
+          // Retry-After is honoured when the browser can read it; Nominatim
+          // does not expose it to scripts (no Access-Control-Expose-Headers,
+          // checked 2026-12-10), so the floor is what normally applies.
+          if (r.status === 429 || r.status === 503) {
+            geoHoldUntil = Date.now() + Math.max(GEO_HOLD_MS, retryAfterMs(r.headers.get('Retry-After'), Date.now()));
+          }
+          throw new Error('http ' + r.status);
+        }
+        return r.json();
+      })
       .then(res => {
         const rows = Array.isArray(res) ? res : [];
+        // a venue search (geoSearch): the rows go back as they came, judged by
+        // the caller; nothing about them belongs in the city cache
+        if (job.raw) { settle({ ok: true, rows }); return; }
         const row = rows[0];
         if (row) {
           const cands = rows.map(r => ({
@@ -7290,7 +7448,7 @@
         }
       })
       .catch(() => { geoFailAt.set(job.key, Date.now()); settle({ ok: false, reason: 'network' }); })
-      .finally(() => { clearTimeout(timer); setTimeout(() => { geoBusy = false; pumpGeo(); }, 1100); });
+      .finally(() => { clearTimeout(timer); setTimeout(() => { geoBusy = false; pumpGeo(); }, geoProvider.intervalMs); });
   }
 
   // ---------- venue coordinates (the ladder behind every distance chip) ----------
@@ -7495,6 +7653,356 @@
       .finally(() => clearTimeout(timer));
   }
 
+  // ---------- OpenStreetMap locations for the trip's places ----------
+  // A place nothing else has located is looked up on Nominatim by name and
+  // city (osmQueriesFor), and the ANSWER is stored on the item (`geo`, ODbL
+  // data, kept, synced and exported like the rest of the trip): a point, a
+  // short list of candidates for the traveller to choose from when several
+  // places fit (classifyOsmRows), or "not found". So a refresh, another device
+  // or an import never asks the same question again. Google is never called
+  // here and nothing here touches `place`.
+  //
+  // THE TRAVELLER STARTS IT (Places dialog, "Look up on OpenStreetMap"); it
+  // never runs on its own. Nominatim's usage policy accepts use "directly
+  // triggered by the end-user", counts every user of an app against one limit,
+  // discourages periodic requests from apps, and allows a smaller one-time bulk
+  // task single-threaded on one machine with results cached. So: one job at a
+  // time on this device, every search through the app's one geocode queue
+  // (pumpGeo: one in flight, at least 1.1 s apart, held after a 429/503), a
+  // lease on the trip so a second device does not start its own while this
+  // one runs, OSM_JOB_MAX requests at most, and the provider read from
+  // data/geo-provider.json at the start so it can be switched off without an
+  // app update.
+  const OSM_JOB_MAX = 400;
+  const OSM_LEASE_MS = 3 * 60000;
+  const GEO_DEVICE = uid();
+  // a device-local miss list from the first version of this pass: misses now
+  // travel with the trip, so the old list goes
+  try { localStorage.removeItem('trip-planner:osm-miss:v1'); } catch { /* best-effort */ }
+  // the running job, or null: { tripId, done, total, stop, outcome }
+  let osmJob = null;
+  // key -> 'unavailable' for places a job could not ask (service down,
+  // switched off, rate-limited), for the strip; cleared by the next job
+  const osmState = new Map();
+  function osmStateOf(key) {
+    if (!key) return '';
+    if (osmJob && osmJob.pending && osmJob.pending.has(key)) return 'locating';
+    return osmState.get(key) || '';
+  }
+
+  function geoSearch(q, cc) {
+    return new Promise(resolve => {
+      const key = 'osm:' + String(cc || '').toLowerCase() + ':' + String(q || '').trim().toLowerCase();
+      if (!String(q || '').trim()) return resolve({ ok: false, reason: 'empty' });
+      if (geoFailedRecently(key)) return resolve({ ok: false, reason: 'network' });
+      const pending = geoPending.get(key);
+      if (pending) { pending.resolves.push(resolve); return; }
+      const job = { place: String(q).trim(), key, resolves: [resolve], raw: true, cc: String(cc || '') };
+      geoPending.set(key, job);
+      geoQueue.push(job);
+      pumpGeo();
+    });
+  }
+
+  // One entry per place key the trip still cannot locate and has not asked
+  // about: no usable point from anything (Google, the traveller, an earlier
+  // job), no stored "not found" or "choose one" for the key it has NOW, not
+  // marked "not a place", and a city to judge an answer against.
+  function osmWork(trip) {
+    const byKey = new Map();
+    for (const it of trip.items) {
+      if (!isRouteStop(it) || isTravelLeg(it) || !isPlaceType(it)) continue;
+      const lookup = placeFor(it, trip);
+      if (!lookup || !lookup.key || byKey.has(lookup.key)) continue;
+      const rec = canonicalPointFor(it, lookup);
+      if (rec && validCoord(rec.lat, rec.lon)) continue;
+      if (itemGeoState(it, lookup.key)) continue;
+      const city = (lookup.area && lookup.area.city) || String(it.location || '').trim();
+      if (!city) continue;
+      byKey.set(lookup.key, { key: lookup.key, query: lookup.query, title: it.title, city, date: it.startDate || '', kind: isStay(it) ? 'stay' : '' });
+    }
+    return [...byKey.values()];
+  }
+
+  // Starts a job for the open trip. Resolves to what happened, for the dialog:
+  // { ok, reason?, asked, found, ambiguous, notfound }.
+  async function startOsmJob() {
+    const trip = activeTrip();
+    if (!trip || sharedMode) return { ok: false, reason: 'shared' };
+    if (osmJob) return { ok: false, reason: 'running' };
+    if (!navigator.onLine) return { ok: false, reason: 'offline' };
+    if (geoLeaseActive(trip.geoJob, GEO_DEVICE, Date.now())) return { ok: false, reason: 'elsewhere' };
+    const work = osmWork(trip);
+    if (!work.length) return { ok: true, asked: 0, found: 0, ambiguous: 0, notfound: 0 };
+    await loadGeoProvider();
+    if (!geoProvider.enabled) return { ok: false, reason: 'disabled' };
+    osmState.clear();
+    const job = osmJob = { tripId: trip.id, done: 0, total: work.length, stop: false, pending: new Set(work.map(w => w.key)),
+      requests: 0, found: 0, ambiguous: 0, notfound: 0, reason: '' };
+    const lease = () => { const t = db.trips.find(x => x.id === job.tripId); if (t) t.geoJob = { by: GEO_DEVICE, until: Date.now() + OSM_LEASE_MS }; };
+    lease();
+    save('', null, true);
+    renderPlacesDialog();
+    scheduleDistanceRepaint();
+    let unsaved = 0;
+    const halt = reason => {
+      job.reason = reason;
+      for (const k of job.pending) osmState.set(k, 'unavailable');
+    };
+    try {
+      for (const w of work) {
+        const live = db.trips.find(x => x.id === job.tripId);
+        if (job.stop || !live) break;
+        if (job.requests >= OSM_JOB_MAX) { halt('cap'); break; }
+        // the city has to be known before an answer can be judged: ask for it
+        // (the same queue) and come back, rather than call a place missing
+        if (!cityPoint(w.city)) {
+          const c = await geocode(w.city);
+          job.requests++;
+          if (!c.ok && (c.reason === 'network' || c.reason === 'disabled')) { halt(c.reason); break; }
+        }
+        const cc = geoCountry(w.city);
+        const want = { city: w.city, cc, kind: w.kind, addr: osmAddressEvidence(w.query),
+          anchor: venueGateAnchor({ city: w.city, dayCity: w.city, date: w.date }) };
+        let verdict = { status: 'none' }, host = '', failed = '';
+        for (const q of osmQueriesFor(w.query, w.title, w.city)) {
+          if (job.stop) break;
+          if (job.requests >= OSM_JOB_MAX) { failed = 'cap'; break; }
+          job.requests++;
+          const ans = await geoSearch(q.q, cc);
+          if (!ans.ok) { if (ans.reason === 'network' || ans.reason === 'disabled') { failed = ans.reason; break; } continue; }
+          verdict = classifyOsmRows({ ...want, search: q.q, role: q.role }, ans.rows);
+          if (verdict.status !== 'none') { host = q.role === 'host' ? String(q.q).split(',')[0].trim() : ''; break; }
+        }
+        if (failed) { halt(failed); break; }
+        if (job.stop) break;
+        const target = db.trips.find(x => x.id === job.tripId);
+        if (!target) break;
+        let rec = null;
+        if (verdict.status === 'ok') { rec = osmGeoRecord(verdict.point, w.key, Date.now(), { host }); job.found++; }
+        else if (verdict.status === 'ambiguous') { rec = normalizeGeoRecord({ src: 'osm', status: 'ambiguous', key: w.key, at: Date.now(), cands: verdict.cands }); job.ambiguous++; }
+        else { rec = { src: 'osm', status: 'notfound', key: w.key, at: Date.now() }; job.notfound++; }
+        unsaved += storeGeoRecord(target, w.key, rec);
+        if (rec && rec.status === 'ok') { rememberVenuePoint(w.key, rec); saveVenueCache(); }
+        job.pending.delete(w.key);
+        job.done++;
+        // saved as it goes (a closed tab loses a few places at most), and each
+        // save renews the lease other devices read
+        if (unsaved >= 10) { lease(); save('', null, true); unsaved = 0; }
+        renderPlacesDialog();
+        scheduleDistanceRepaint();
+      }
+    } finally {
+      const t = db.trips.find(x => x.id === job.tripId);
+      if (t) delete t.geoJob;
+      if (t) save('', null, true);
+      osmJob = null;
+      scheduleDistanceRepaint();
+      renderPlacesDialog();
+    }
+    return { ok: !job.reason, reason: job.reason, asked: job.requests, found: job.found, ambiguous: job.ambiguous, notfound: job.notfound };
+  }
+
+  // Every row of the trip that names this place gets the record; never a row
+  // with an explicit point (the traveller's own, or a candidate they chose),
+  // and never one that already has a point from anything.
+  function storeGeoRecord(trip, key, rec) {
+    if (!trip || !Array.isArray(trip.items) || !rec) return 0;
+    let n = 0;
+    for (const it of trip.items) {
+      const lookup = placeFor(it, trip);
+      if (!lookup || lookup.key !== key) continue;
+      if (geoIsExplicit(normalizeGeoRecord(it.geo))) continue;
+      const cur = canonicalPointFor(it, lookup);
+      if (cur && validCoord(cur.lat, cur.lon)) continue;
+      it.geo = { ...rec };
+      n++;
+    }
+    return n;
+  }
+
+  // ---------- Place locations dialog ----------
+  // Every place on the trip that distances can use, one row per place key
+  // (two rows naming one place are one place, and fixing it fixes both): the
+  // ones still missing first, with what is known about why, and what can be
+  // done about it; the located ones after, each saying where its point came
+  // from and open to correction. Everything written here is the traveller's
+  // own action and goes through the normal save (undoable, synced).
+  let placesJobMsg = '';
+  let placesFocusDate = '';
+  function placesEntries(trip) {
+    const byKey = new Map();
+    for (const it of trip.items) {
+      if (!isPlaceType(it) || isTravelLeg(it) || it.status === 'cancelled' || !isPlanOn(it)) continue;
+      const lookup = placeFor(it, trip);
+      if (!lookup || !lookup.key) continue;
+      let e = byKey.get(lookup.key);
+      if (!e) {
+        e = { key: lookup.key, query: lookup.query, city: (lookup.area && lookup.area.city) || String(it.location || '').trim(), items: [] };
+        byKey.set(lookup.key, e);
+      }
+      e.items.push(it);
+    }
+    const out = [];
+    for (const e of byKey.values()) {
+      const first = e.items[0];
+      const lookup = placeFor(first, trip);
+      const point = canonicalPointFor(first, lookup);
+      const own = normalizeGeoRecord(first.geo);
+      const pr = itemPlaceRecord(first);
+      let state;
+      if (isNotAPlace(first)) state = 'none';
+      else if (point && validCoord(point.lat, point.lon)) state = point.src === 'manual' ? 'manual' : (point.src === 'osm' ? (own && own.confirmed ? 'chosen' : 'osm') : 'google');
+      else if (osmStateOf(e.key) === 'locating') state = 'locating';
+      else if (osmStateOf(e.key) === 'unavailable') state = 'unavailable';
+      else state = itemGeoState(first, e.key) || (pr && pr.stale ? 'expired' : 'new');
+      const dates = [...new Set(e.items.map(x => x.startDate).filter(Boolean))].sort();
+      out.push({ ...e, state, point, own, dates, title: displayTitle(first) });
+    }
+    const rank = { choose: 0, ambiguous: 0, notfound: 1, unavailable: 1, expired: 1, new: 2, locating: 2, none: 4 };
+    return out.sort((a, b) => ((rank[a.state] ?? 3) - (rank[b.state] ?? 3)) || String(a.dates[0] || '').localeCompare(String(b.dates[0] || '')));
+  }
+  const PLACE_STATE_TEXT = {
+    ambiguous: 'Check the match: choose the right place',
+    notfound: 'Not found on OpenStreetMap',
+    unavailable: 'Not looked up: the map search did not answer',
+    expired: 'Saved Google location expired',
+    new: 'Not located yet',
+    locating: 'Looking up…',
+    none: 'Not a place: left out of the route',
+    manual: 'Your point',
+    chosen: 'OpenStreetMap, chosen by you',
+    osm: 'OpenStreetMap',
+    google: 'Google (kept up to 29 days)',
+  };
+  function openPlacesDialog(date) {
+    if (!activeTrip()) return;
+    placesFocusDate = isIsoDate(date) ? date : '';
+    openOverlay('#placesOverlay');
+    renderPlacesDialog();
+    const row = placesFocusDate && document.querySelector(`#placesList .pl-row[data-dates~="${placesFocusDate}"]`);
+    if (row) row.scrollIntoView({ block: 'center' });
+  }
+  function renderPlacesDialog() {
+    const ov = document.getElementById('placesOverlay');
+    if (!ov || !ov.classList.contains('open')) return;
+    const trip = activeTrip();
+    if (!trip) return;
+    const entries = placesEntries(trip);
+    const located = entries.filter(e => ['manual', 'chosen', 'osm', 'google'].includes(e.state));
+    const open = entries.filter(e => !located.includes(e) && e.state !== 'none');
+    const none = entries.filter(e => e.state === 'none');
+    $('#placesCount').textContent = `${located.length} of ${located.length + open.length} located`;
+    const work = osmJob ? [] : osmWork(trip);
+    const ro = sharedMode;
+    let job = '';
+    if (osmJob) {
+      job = `<p class="pl-status">Looking up ${osmJob.done + 1 > osmJob.total ? osmJob.total : osmJob.done + 1} of ${osmJob.total} on OpenStreetMap, one request a second…</p>
+        <button type="button" class="btn ghost" data-pl="stop">Stop</button>`;
+    } else if (!ro && work.length) {
+      const mins = Math.max(1, Math.ceil(work.length * 2.5 * 1.1 / 60));
+      job = `<button type="button" class="btn primary" data-pl="job">Look up ${work.length} place${work.length === 1 ? '' : 's'} on OpenStreetMap</button>
+        <p class="hint">Sends each place's name and city (never notes or bookings) to OpenStreetMap's Nominatim, one request a second: up to about ${mins} min. Answers are saved with the trip, so no place is looked up twice, on any device.</p>`;
+    }
+    if (placesJobMsg) job += `<p class="pl-status">${esc(placesJobMsg)}</p>`;
+    $('#placesJob').innerHTML = job;
+    const when = e => e.dates.length ? e.dates.map(d => fmtDate(d, false)).slice(0, 3).join(', ') + (e.dates.length > 3 ? '…' : '') : 'No date';
+    const fixer = (e, hidden) => ro ? '' : `<div class="pl-fix"${hidden ? ' hidden' : ''}>
+        <input class="pl-input" inputmode="decimal" autocomplete="off" placeholder="35.0116, 135.7681 or an openstreetmap.org link" aria-label="Location of ${esc(e.title)}">
+        <button type="button" class="row-btn" data-pl="save">Save point</button>
+        <a class="tp-maps-link" href="https://www.openstreetmap.org/search?query=${encodeURIComponent(e.query.split(',')[0] + (e.city ? ', ' + e.city : ''))}" target="_blank" rel="noopener">Find on OpenStreetMap</a>
+      </div>`;
+    const row = e => {
+      const rows = e.items.length > 1 ? ` · ${e.items.length} rows` : '';
+      const cands = e.state === 'ambiguous' && !ro
+        ? `<div class="pl-cands">${(e.items[0].geo.cands || []).map((c, i) => `<button type="button" class="row-btn" data-pl="choose" data-i="${i}">${esc(c.name)}${c.where ? ` <span class="pl-where">${esc(c.where)}</span>` : ''}</button>`).join('')}</div>` : '';
+      const isLocated = located.includes(e);
+      const acts = ro ? '' : isLocated
+        ? `<button type="button" class="row-btn" data-pl="change">${e.state === 'manual' ? 'Change' : 'Wrong place?'}</button>${e.state === 'manual' || e.state === 'chosen' ? '<button type="button" class="row-btn" data-pl="clear">Remove</button>' : ''}`
+        : e.state === 'none' ? '<button type="button" class="row-btn" data-pl="clear">It is a place</button>'
+          : `${e.state === 'notfound' || e.state === 'ambiguous' || e.state === 'unavailable' ? '<button type="button" class="row-btn" data-pl="retry">Look up again</button>' : ''}<button type="button" class="row-btn" data-pl="none">Not a place</button>`;
+      return `<div class="pl-row pl-${e.state}" data-key="${esc(e.key)}" data-dates="${esc(e.dates.join(' '))}">
+        <div class="pl-head"><b>${esc(e.title)}</b> <span class="pl-meta">${esc(when(e))}${e.city ? ` · ${esc(e.city)}` : ''}${rows}</span></div>
+        <div class="pl-state">${esc(PLACE_STATE_TEXT[e.state] || '')}${e.own && e.own.host && e.state === 'osm' ? ` (the building it is in: ${esc(e.own.host)})` : ''}</div>
+        <div class="pl-q">Maps query: ${esc(e.query)}</div>
+        ${cands}
+        <div class="pl-acts">${acts}</div>
+        ${e.state === 'none' ? '' : fixer(e, isLocated)}
+      </div>`;
+    };
+    $('#placesList').innerHTML = (open.length ? `<h3 class="pl-cap">Not located (${open.length})</h3>${open.map(row).join('')}` : '<p class="hint">Every place on this trip is located.</p>')
+      + (none.length ? `<h3 class="pl-cap">Not places (${none.length})</h3>${none.map(row).join('')}` : '')
+      + (located.length ? `<details class="pl-located"><summary>Located (${located.length})</summary>${located.map(row).join('')}</details>` : '');
+  }
+  // Writes one record to every row of the trip naming this place. `force`
+  // replaces a point the traveller set (they are setting another, or removing
+  // it); an automatic write never passes it.
+  function setPlaceGeo(key, rec, msg) {
+    const trip = tripForWrite((activeTrip() || {}).id, '#placesOverlay');
+    if (!trip) return;
+    let n = 0;
+    for (const it of trip.items) {
+      const lookup = placeFor(it, trip);
+      if (!lookup || lookup.key !== key) continue;
+      if (rec) it.geo = { ...rec }; else delete it.geo;
+      n++;
+    }
+    if (!n) return;
+    save(msg + (n > 1 ? ` (${n} rows)` : ''));
+    render();
+  }
+  document.getElementById('placesOverlay').addEventListener('click', e => {
+    const btn = e.target.closest('[data-pl]');
+    if (!btn || sharedMode) return;
+    const act = btn.dataset.pl;
+    if (act === 'job') {
+      placesJobMsg = '';
+      startOsmJob().then(r => {
+        const why = { offline: 'You are offline.', elsewhere: 'A lookup is running on another device; try again in a few minutes.',
+          disabled: 'Place lookup is switched off for now.', network: 'The map search stopped answering; the rest are not looked up.',
+          cap: 'Stopped at the request limit for one lookup; run it again for the rest.', running: 'A lookup is already running.' };
+        placesJobMsg = r.ok
+          ? `Looked up: ${r.found} found, ${r.ambiguous} need${r.ambiguous === 1 ? 's' : ''} a choice, ${r.notfound} not found.`
+          : `${why[r.reason] || 'The lookup stopped.'}${r.found || r.ambiguous || r.notfound ? ` Before that: ${r.found} found, ${r.ambiguous} to choose, ${r.notfound} not found.` : ''}`;
+        renderPlacesDialog();
+      });
+      return;
+    }
+    if (act === 'stop') { if (osmJob) osmJob.stop = true; return; }
+    const rowEl = btn.closest('.pl-row');
+    if (!rowEl) return;
+    const key = rowEl.dataset.key;
+    const trip = activeTrip();
+    const first = trip && trip.items.find(it => { const l = placeFor(it, trip); return l && l.key === key; });
+    if (!first) return;
+    if (act === 'change') { const f = rowEl.querySelector('.pl-fix'); if (f) { f.hidden = false; f.querySelector('input').focus(); } return; }
+    if (act === 'choose') {
+      const c = ((first.geo && first.geo.cands) || [])[Number(btn.dataset.i)];
+      if (!c) return;
+      setPlaceGeo(key, osmGeoRecord(c, key, Date.now(), { confirmed: true }), 'Location chosen');
+    } else if (act === 'save') {
+      const input = rowEl.querySelector('.pl-input');
+      const pt = parseManualPoint(input && input.value);
+      if (!pt || pt.error) {
+        toastError(pt && pt.error === 'google'
+          ? 'A point from Google Maps cannot be kept here: use OpenStreetMap or type the coordinates'
+          : 'Enter a latitude and longitude ("35.0116, 135.7681") or an openstreetmap.org link');
+        return;
+      }
+      setPlaceGeo(key, { src: 'manual', lat: pt.lat, lon: pt.lon, key, at: Date.now() }, 'Location saved');
+    } else if (act === 'none') {
+      setPlaceGeo(key, { src: 'manual', status: 'none', at: Date.now() }, 'Marked as not a place');
+    } else if (act === 'clear' || act === 'retry') {
+      setPlaceGeo(key, null, act === 'retry' ? 'Ready to look up again' : 'Location removed');
+    }
+  });
+  document.getElementById('placesOverlay').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target.classList.contains('pl-input')) return;
+    e.preventDefault();
+    const b = e.target.closest('.pl-fix').querySelector('[data-pl="save"]');
+    if (b) b.click();
+  });
+
   // The ladder itself, cache-only in every rung: venue coordinates, then the
   // hotel's own coordinates when the traveller picked the stay from the hotel
   // picker (rememberPickedHotel seeds the geocode cache under the hotel NAME),
@@ -7560,7 +8068,7 @@
   // for it. Anything else answers null, and the caller falls back to a verdict
   // of "could not check" - which is a real state that resolves the place and
   // shows its rating, instead of a fabricated one that throws it away.
-  const TRUSTED_GEO_CONF = 'confident';
+  // (TRUSTED_GEO_CONF is declared with the sun slot, which reads it too.)
   function cityAnchor(name) {
     const p = cityPoint(name);
     return p && p.conf === TRUSTED_GEO_CONF ? p : null;
@@ -7808,6 +8316,8 @@
     const own = (isTravelLeg(it) && legDestStay(it, trip)) || it;
     return distAttrs(loc.query, loc.name, loc.city, displayTitle(it), loc.key, loc.strict, loc.placeId, loc.canon)
       + (placeCoordsExpired(own.place) ? ' data-dist-expired="1"' : '')
+      // whose stored lookup answer (not found, choose one) the strip reports
+      + ` data-dist-item="${esc(own.id || '')}"`
       + legEndAttrs(it, trip);
   }
 
@@ -7897,14 +8407,30 @@
   // boundaries a saved one passes - placeRecordFrom to build it and
   // normalizePlaceRecord to check it against a vouched-for anchor. Nothing here
   // is trusted that a persisted record would not be.
+  // FIRST, a point the traveller set (entered in the Places dialog, or a
+  // candidate they chose): their word outranks every automatic answer,
+  // Google's included, whatever the query says now.
+  // Last, the item's automatic OpenStreetMap point (startOsmJob): below
+  // anything Google answered for the place the traveller picked or checked,
+  // never written over it, and only while it belongs to the item's current
+  // query and city. Its record keeps the Google ID, if any, beside the point.
   function canonicalPointFor(item, lookup) {
+    const own = normalizeGeoRecord(item && item.geo);
+    if (geoIsExplicit(own) && validCoord(own.lat, own.lon)) {
+      const pr = itemPlaceRecord(item);
+      return { id: pr ? pr.id : '', lat: own.lat, lon: own.lon, src: own.src };
+    }
     const saved = itemPlaceRecord(item);
     if (saved && validCoord(saved.lat, saved.lon)) return saved;
+    const osm = () => {
+      const geo = lookup && lookup.key ? itemGeoPoint(item, lookup.key, cityAnchor(String((item && item.location) || '').trim())) : null;
+      return geo ? { id: saved ? saved.id : '', lat: geo.lat, lon: geo.lon, src: 'osm' } : saved;
+    };
     if (!lookup || !lookup.key) return saved;
     const fresh = placeRecordFrom(placesCache.get(lookup.key), lookup.area, Date.now());
-    if (!fresh) return saved;
+    if (!fresh) return osm();
     const checked = normalizePlaceRecord(fresh, { cityPoint: cityAnchor(String((item && item.location) || '').trim()) });
-    return (checked && validCoord(checked.lat, checked.lon)) ? checked : saved;
+    return (checked && validCoord(checked.lat, checked.lon)) ? checked : osm();
   }
   // The airports table is the precise rung for an "(KEF)"-style arrival
   // anchor: exact coordinates, no geocoder, and the file already ships with
@@ -7962,6 +8488,10 @@
   // 'ret' for its end, matching readPoint's attribute families.
   function wantVenue(list, el, anchor) {
     const lookup = distLookupFrom(el, anchor);
+    // a row stamped with its own point (Google's, or OpenStreetMap's) has
+    // nothing to ask Photon for
+    const k = anchor === 'ret' || anchor === 'from' ? anchor : anchor ? 'anchor' : 'dist';
+    if (el && el.dataset && validCoord(el.dataset[k + 'Plat'], el.dataset[k + 'Plon'])) return;
     if (lookup && !venueRec(lookup.key)) list.push(lookup);
   }
   function distLookupFrom(el, anchor) {
@@ -8372,13 +8902,39 @@
     // from one never found: the fix is the same lookup, the cause is not
     const expiredNames = [...new Set(missing.filter(s => chain.rows[s.id].dataset.distExpired === '1')
       .map(s => (chain.rows[s.id].dataset.distLabel || '').trim()).filter(Boolean))];
-    const unplacedNames = missing.filter(s => chain.rows[s.id].dataset.distExpired !== '1')
-      .map(s => (chain.rows[s.id].dataset.distLabel || '').trim());
+    // WHY each one is missing, when the OpenStreetMap lookup knows: being
+    // looked up now, the service did not answer (both this device's job), or
+    // what the trip itself records for the place (synced): not found, or
+    // several places fit and the traveller has to choose. The rest are plain
+    // "not located".
+    const tripNow = activeTrip() || { items: [] };
+    const recorded = (id, key) => itemGeoState(tripNow.items.find(x => x.id === id), key);
+    const osmOf = s => {
+      const row = chain.rows[s.id];
+      const key = row.dataset.distKey || '';
+      const st = osmStateOf(key);
+      if (st) return st;
+      const rec = row.dataset.distItem ? recorded(row.dataset.distItem, key) : '';
+      return rec === 'ambiguous' ? 'choose' : rec === 'notfound' ? 'notfound' : '';
+    };
+    const labelOf = s => (chain.rows[s.id].dataset.distLabel || '').trim();
+    const current = missing.filter(s => chain.rows[s.id].dataset.distExpired !== '1');
+    const namesIn = st => [...new Set(current.filter(s => osmOf(s) === st).map(labelOf).filter(Boolean))];
+    const locatingNames = namesIn('locating');
+    const notFoundNames = namesIn('notfound');
+    const unavailableNames = namesIn('unavailable');
+    const chooseNames = namesIn('choose');
+    const unplacedNames = current.filter(s => !['locating', 'notfound', 'unavailable', 'choose'].includes(osmOf(s))).map(labelOf);
     const anchorItem = cardEl.dataset.anchorId
       ? (activeTrip() || { items: [] }).items.find(x => x.id === cardEl.dataset.anchorId) : null;
     if (!chain.flightUntimed && anchorItem && cardEl.dataset.anchorKey && cardEl.dataset.anchorLabel
       && !stayIsLocated(anchorItem, savedPlaceLookup(anchorItem))) {
-      unplacedNames.unshift(String(cardEl.dataset.anchorLabel).trim());
+      const live = osmStateOf(cardEl.dataset.anchorKey);
+      const rec = live ? '' : itemGeoState(anchorItem, cardEl.dataset.anchorKey);
+      const st = live || (rec === 'ambiguous' ? 'choose' : rec);
+      const into = st === 'locating' ? locatingNames : st === 'notfound' ? notFoundNames : st === 'unavailable' ? unavailableNames : st === 'choose' ? chooseNames : unplacedNames;
+      const label = String(cardEl.dataset.anchorLabel).trim();
+      if (!into.includes(label)) into.unshift(label);
     }
     // An airport the bundled table cannot place (no code in the title, or a
     // code it does not list) is said out loud once the table has loaded, and
@@ -8394,7 +8950,8 @@
         if (missArr) unplacedNames.push(f.to);
       }
     }
-    const unplaced = [...new Set(unplacedNames.filter(Boolean))].length + expiredNames.length;
+    const plainUnplaced = [...new Set(unplacedNames.filter(Boolean))].length;
+    const unplaced = plainUnplaced + expiredNames.length + locatingNames.length + notFoundNames.length + unavailableNames.length + chooseNames.length;
     // The external route walks the ORDERED STOPS (dayRoute's `seq`), not the
     // measured legs: a stop the app could not locate is still a place Google
     // Maps can search for by its name or address, so it keeps its place in
@@ -8453,10 +9010,10 @@
     const measured = totals.byMode.walk > 0 || totals.byMode.ride > 0 || transferKm > 0;
     const names = list => unlocatedSummary(list).replace(/ not located$/, '');
     const notes = [
-      measured ? `straight-line, not routed${approx ? ', partly to city centres' : ''}${back ? (back.to && cardEl.dataset.retLabel && cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? ', ends at tonight\'s stay' : ', incl. the way back') : ''}` : '',
+      measured ? `${unplaced ? 'partial, ' : ''}straight-line, not routed${approx ? ', partly to city centres' : ''}${back ? (back.to && cardEl.dataset.retLabel && cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? ', ends at tonight\'s stay' : ', incl. the way back') : ''}` : '',
     ].filter(Boolean);
     const warnings = [
-      !measured && unplaced && !flights.length ? 'Distances need located stops' : '',
+      !measured && unplaced > locatingNames.length && !flights.length ? 'Distances need located stops' : '',
       chain.flightUntimed ? 'Set the flight time to see the ground route' : '',
       chain.unordered && chain.unordered.length ? `No time set: ${names(chain.unordered)} not on the route` : '',
       chain.windowOnly && chain.windowOnly.length ? `Time of day only: ${names(chain.windowOnly)} not on the route` : '',
@@ -8470,7 +9027,11 @@
     // with its first note, not with a stray "·"
     const extra = [
       ...notes.map(n => ['dc-route-note', n]),
-      ...(unplaced > expiredNames.length ? [['dc-route-unplaced', unlocatedSummary(unplacedNames)]] : []),
+      ...(locatingNames.length ? [['dc-route-note dc-route-locating', `Locating ${locatingNames.length === 1 ? locatingNames[0] : `${locatingNames.length} places`}…`]] : []),
+      ...(plainUnplaced ? [['dc-route-unplaced', unlocatedSummary(unplacedNames)]] : []),
+      ...(notFoundNames.length ? [['dc-route-unplaced', `${names(notFoundNames)} not found on the map`]] : []),
+      ...(unavailableNames.length ? [['dc-route-unplaced', `${names(unavailableNames)} not located (map search unavailable)`]] : []),
+      ...(chooseNames.length ? [['dc-route-unplaced', `${names(chooseNames)}: check the map match`]] : []),
       ...(expiredNames.length ? [['dc-route-unplaced', `${names(expiredNames)}: saved location expired`]] : []),
       ...warnings.map(n => ['dc-route-unplaced', n]),
     ];
@@ -8491,8 +9052,8 @@
     const backNote = (back ? ` Includes the way ${cardEl.dataset.anchorLabel !== cardEl.dataset.retLabel ? 'to tonight\'s stay' : 'back'}, ${back.to}${legs.some(l => l.id === 'return') && chain.stops.some(st => st.deferred) ? ' (no arrival time is set on the stay, so the hotel is reached at the end of the day)' : ''}.` : '')
       + (flights.length ? ' Flights are not ground travel and are not in the total.' : '')
       + (transfers.length ? ' A transfer (⇄) is a transport whose mode is not set (a ferry, a train, a car): a straight line, never walked or driven here, and not in any Google Maps route.' : '')
-      + (approx ? ' Some stops are only placed at their city\'s centre, so those legs are rough.' : '')
-      + (unplaced ? ' A stop the app has not located is left out of the distances, or counted from its city\'s centre when only its city is known (named "not located" either way); "Locate this day\'s places" in the ⋯ menu looks them up on Google.' : '')
+      + (approx ? ' The day starts from its city\'s centre (no located stay), so the first leg is rough.' : '')
+      + (unplaced ? ' PARTIAL: a stop without a location is not measured, and neither is the leg on either side of it, so the total covers only the legs between located stops. Fix locations finds places on OpenStreetMap when you ask, lets you choose between places with the same name, and takes a point you enter yourself; "Locate this day\'s places" in the day menu looks them up on Google instead, and so does Check rating.' : '')
       + (expiredNames.length ? ' Google lets an app keep a place\'s position for 29 days, then it must be looked up again; the Google Maps links still open those exact places.' : '');
     const legCount = totals.legCount + transfers.filter(l => l.km > 0).length;
     const totTitle = measured
@@ -8502,6 +9063,8 @@
       <span class="dc-route-acts">
         <button type="button" class="row-btn dc-route-btn" data-act="day-route" data-date="${cardEl.dataset.date}"
           title="Show today's stops in order on a map" aria-label="Show the ${esc(fmtDate(cardEl.dataset.date))} route on a map">🗺 Day route</button>
+        ${unplaced && !sharedMode ? `<button type="button" class="row-btn dc-route-btn" data-act="fix-places" data-date="${cardEl.dataset.date}"
+          title="Find, choose or enter the locations distances need" aria-label="Fix the locations of the ${esc(fmtDate(cardEl.dataset.date))} places">📍 Fix locations</button>` : ''}
         ${gmLinks}
       </span>`;
     if (old && old.innerHTML === html) return;
@@ -15695,6 +16258,7 @@
     // read-only: a shared trip's visitor can look at the route
     if (act === 'day-route') openDayRoute(date);
     else if (sharedMode) return;
+    else if (act === 'fix-places') openPlacesDialog(date);
     else if (act === 'ask-day') openAssist(date);
     else if (act === 'add-day') openItemModal(null, date);
     else if (act === 'share-day') shareDay(date);
@@ -16049,6 +16613,7 @@
     else if (act === 'duplicate-template') duplicateAsTemplate();
     else if (act === 'essentials') openEssentialsModal();
     else if (act === 'packing') openPackingModal();
+    else if (act === 'places') openPlacesDialog();
     else if (act === 'import-booking') openImportBookingModal();
     else if (act === 'export-trip') exportTrip();
     else if (act === 'export-csv') exportCsv();

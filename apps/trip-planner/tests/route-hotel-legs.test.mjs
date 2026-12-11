@@ -88,9 +88,10 @@ test('dayRoute seq: every stop in visiting order, located or not, with the way b
     [2, 'Lantern Bar', true, 0],
     ['return', 'Sakura Lodge', true, 0],
   ]);
-  // the unlocated stop measures nothing: the museum to the bar is one leg
+  // the unlocated stop measures nothing, and nothing is measured ACROSS it:
+  // museum -> bar would be a leg nobody travels (the noodle bar is between)
   assert.deepEqual(r.legs.map(l => [l.id, l.from, l.to]), [
-    [0, 'Sakura Lodge', 'Harbour Museum'], [2, 'Harbour Museum', 'Lantern Bar'], ['return', 'Lantern Bar', 'Sakura Lodge'],
+    [0, 'Sakura Lodge', 'Harbour Museum'], ['return', 'Lantern Bar', 'Sakura Lodge'],
   ]);
 });
 
