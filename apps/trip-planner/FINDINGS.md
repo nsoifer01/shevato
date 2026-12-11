@@ -4569,6 +4569,18 @@ identity and coordinates after an explicit lookup, without a view switch.
 Tests also assert that opening Days and renaming a hotel do not request its
 Google record before the traveller asks.
 
+The next CI run passed both B2 and E6 but exposed a flaky coordinate click
+in route-stops C. The two failure screenshots showed the original paste
+still in the textarea, the newly rendered agenda summary, and no proposal
+cards. The test pressed Review immediately after the input event, racing the
+200 ms preview inserted above that button. Wait for the two-item preview
+and a reachable Review button, then perform one real click and require the
+paste to be consumed and both typed cards to render with the activity
+distance. The original note exclusion and independent haversine distance
+assertions remain unchanged; a missed click or a missing card fails with
+a direct diagnostic instead of timing out silently and crashing on
+`undefined.match`. No production or quota behavior changes in this round.
+
 **Not on demand, on purpose:** the assistant (`.ap-rating` urgent requests,
 the discovery pre-verification, `warmStayAnchors` resolving the day's stay as
 a CHAT anchor) and the hotel picker's `#stayRating`. Those are comparisons

@@ -633,11 +633,39 @@ export async function run({ base, cdpPort }) {
     await withPage(L, { db: dbOf([fixture()]), stores }, async (s) => {
       await clickSel(s, '#assistBtn', { settle: 700 });
       await evaluate(s, `(()=>{const r=document.querySelector('#assistTierGroup input[value="copy"]'); if (r && !r.checked) r.click(); return 1})()`);
-      await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 });
-      await setValue(s, '#assistPasteBox', reply);
-      await clickSel(s, '#assistPasteReview', { settle: 400 });
-      await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length === 2`, { timeout: 8000 });
-      await waitForExpr(s, `[...document.querySelectorAll('#assistMessages .ap-dist')].some(e => e.textContent.trim())`, { timeout: 8000 }).catch(() => false);
+      if (!await waitForExpr(s, `!!document.querySelector('#assistPasteBox')`, { timeout: 6000 })) {
+        throw new Error('Copy tier paste box did not render');
+      }
+      if (await setValue(s, '#assistPasteBox', reply) !== true) throw new Error('Could not paste assistant reply');
+      // The input schedules a debounced agenda preview ABOVE the Review
+      // button. Clicking before it lands races the coordinate click against
+      // the moving button. The failed CI screenshot still showed the entire
+      // reply in the box, with its preview and no cards: the press was missed.
+      // Wait for THIS paste's summary, not a fixed delay or a second click.
+      if (!await waitForExpr(s, `(() => {
+        const p = document.querySelector('#assistPasteSummary');
+        return !!(p && !p.hidden && p.querySelector('.afs-head') && /2 items in the JSON/.test(p.textContent));
+      })()`, { timeout: 8000 })) throw new Error('Two-item agenda preview did not render');
+      if (!await waitForExpr(s, `(() => {
+        const b = document.querySelector('#assistPasteReview');
+        if (!b || b.disabled) return false;
+        b.scrollIntoView({block:'center',inline:'center'});
+        const r = b.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width/2, r.top + r.height/2);
+        return !!(hit && b.contains(hit));
+      })()`, { timeout: 8000 })) throw new Error('Review button is not reachable after preview');
+      if (!await clickSel(s, '#assistPasteReview', { settle: 400 })) throw new Error('Could not click Review');
+      if (!await waitForExpr(s, `document.querySelector('#assistPasteBox').value === ''`, { timeout: 8000 })) {
+        throw new Error('Review did not consume the pasted reply');
+      }
+      if (!await waitForExpr(s, `document.querySelectorAll('#assistMessages .assist-proposal').length === 2`, { timeout: 8000 })) {
+        throw new Error('Review did not render exactly two proposal cards');
+      }
+      if (!await waitForExpr(s, `!!document.querySelector('#assistMessages .assist-proposal[data-type="note"]') &&
+        !!document.querySelector('#assistMessages .assist-proposal[data-type="activity"] .ap-dist') &&
+        !!document.querySelector('#assistMessages .assist-proposal[data-type="activity"] .ap-dist').textContent.trim()`, { timeout: 8000 })) {
+        throw new Error('Expected note and activity cards with a painted activity distance');
+      }
       const cards = await evaluate(s, `[...document.querySelectorAll('#assistMessages .assist-proposal')].map(c => {
         const d = c.querySelector('.ap-dist') || {};
         return { type: c.dataset.type, text: (d.textContent || '').trim(), title: d.title || '', stop: !!(d.dataset && d.dataset.distLabel) };
@@ -647,7 +675,7 @@ export async function run({ base, cdpPort }) {
       await t(`${L}: the suggested note carries no distance and is not a stop`,
         cards.length === 2 && note.text === '' && note.stop === false, JSON.stringify(note), s);
       const want = km(CAFE, VIEW) / MI;
-      const shown = Number((act.text.match(/~([\d.]+) mi\b/) || [])[1]);
+      const shown = Number(((act.text || '').match(/~([\d.]+) mi\b/) || [])[1]);
       await t(`${L}: the activity measures from Sunrise Cafe, the straight line to it`,
         /from Sunrise Cafe/.test(act.text) && !/Gym/.test(act.text + act.title) && Math.abs(shown - want) < 0.06,
         `${JSON.stringify(act)} want ~${want.toFixed(2)} mi`, s);
