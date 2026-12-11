@@ -8383,7 +8383,7 @@
       const rec = canonicalPointFor(from, lookup);
       out += ` data-from-q="${esc(lookup ? lookup.query : '')}" data-from-name="${esc(displayTitle(from))}"`
         + ` data-from-key="${esc(lookup ? lookup.key : '')}" data-from-city="${esc(String(from.location || '').trim())}"`
-        + ` data-from-label="${esc(displayTitle(from))}" data-from-place="${esc(canonicalPlaceId(from, lookup))}"`
+        + ` data-from-label="${esc(displayTitle(from))}" data-from-place="${esc(canonicalPlaceId(from, lookup))}" data-from-id="${esc(from.id)}"`
         + (rec && validCoord(rec.lat, rec.lon) ? ` data-from-plat="${esc(String(rec.lat))}" data-from-plon="${esc(String(rec.lon))}"` : '');
     }
     return out;
@@ -8619,12 +8619,50 @@
   // Days-view route surface reads THIS - the per-row chips, each row's
   // Directions link, the day totals, the external Google Maps route and the
   // Day route map - so none of them can disagree about what the day contains.
-  function dayCardChain(cardEl, wanted) {
+  // A confirmed lookup can finish after Days has rendered. The canonical
+  // record is saved without a full render (which would interrupt drag, focus
+  // or an open menu), so refresh the existing route attributes from the
+  // current item before any route consumer reads them. Never fetch here.
+  function refreshRouteRecord(el, kind, item, trip) {
+    if (!item) return;
+    const d = el.dataset;
+    const lookup = placeFor(item, trip);
+    if (!lookup || !lookup.key || lookup.key !== d[kind + 'Key']) return;
+    const id = canonicalPlaceId(item, lookup);
+    const rec = canonicalPointFor(item, lookup);
+    if (id) d[kind + 'Place'] = id;
+    else delete d[kind + 'Place'];
+    if (rec && validCoord(rec.lat, rec.lon)) {
+      d[kind + 'Plat'] = String(rec.lat);
+      d[kind + 'Plon'] = String(rec.lon);
+    } else {
+      delete d[kind + 'Plat'];
+      delete d[kind + 'Plon'];
+    }
+    if (kind === 'dist') {
+      if (placeCoordsExpired(item.place)) d.distExpired = '1';
+      else delete d.distExpired;
+    }
+  }
+
+  function refreshDayRouteRecords(card, rows, trip, byId) {
+    if (!trip) return;
+    const items = byId || new Map(trip.items.map(it => [it.id, it]));
+    refreshRouteRecord(card, 'anchor', items.get(card.dataset.anchorId), trip);
+    refreshRouteRecord(card, 'ret', items.get(card.dataset.retId), trip);
+    for (const row of rows) {
+      refreshRouteRecord(row, 'dist', items.get(row.dataset.distItem), trip);
+      refreshRouteRecord(row, 'from', items.get(row.dataset.fromId), trip);
+    }
+  }
+
+  function dayCardChain(cardEl, wanted, trip = activeTrip(), byId) {
     // an arrival-day anchor needs the airports table; load it once on the
     // first card that asks and repaint when it lands. On a failed load the
     // kickoff flag stays set - retrying on every paint would loop - and the
     // city rung keeps answering for the rest of the session.
     const rows = [...cardEl.querySelectorAll('.dc-event[data-dist-label]')];
+    refreshDayRouteRecords(cardEl, rows, trip, byId);
     if ((cardEl.dataset.anchorIata || rows.some(r => r.dataset.flight || r.dataset.distIata)) && !airportRows && !airportKickoff) {
       airportKickoff = true;
       loadAirports().then(() => { if (airportRows) refreshDistances(); });
@@ -8801,8 +8839,10 @@
   }
 
   function paintDayDistances(wanted) {
+    const trip = activeTrip();
+    const byId = trip ? new Map(trip.items.map(it => [it.id, it])) : null;
     document.querySelectorAll('#daysList .day-card').forEach(cardEl => {
-      const chain = dayCardChain(cardEl, wanted);
+      const chain = dayCardChain(cardEl, wanted, trip, byId);
       // IMPOSSIBLE GEOGRAPHY IS SAID OUT LOUD, not quietly corrected. A leg the
       // app itself places inside one city and then measures in hundreds of
       // kilometres is two location models disagreeing; every coordinate bug

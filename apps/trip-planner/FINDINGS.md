@@ -4556,6 +4556,19 @@ stay unknown. No quota counter, cap, paid provider or assistant verification
 policy changes. Incognito may have different cached coordinates or the
 public tier; the absence of a 429 there does not establish zero requests.
 
+The first CI run exposed a separate route repaint bug (assistant-identity B2
+and canonical-coordinates E6). A confirmed Google lookup can persist a stay
+after Days has rendered. The route DOM still carried the original empty
+canonical ID and coordinates, even though the cache and stored item were
+correct. The route chain now refreshes the anchor, return, row destination
+and departure attributes from the current item's canonical record before
+reading them, with a matching lookup key. This is a cache-only operation,
+does not rebuild the view, and preserves all existing location precedence
+and expiry checks. The same assertions still require the correct hotel
+identity and coordinates after an explicit lookup, without a view switch.
+Tests also assert that opening Days and renaming a hotel do not request its
+Google record before the traveller asks.
+
 **Not on demand, on purpose:** the assistant (`.ap-rating` urgent requests,
 the discovery pre-verification, `warmStayAnchors` resolving the day's stay as
 a CHAT anchor) and the hotel picker's `#stayRating`. Those are comparisons
