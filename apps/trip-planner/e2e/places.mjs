@@ -193,8 +193,7 @@ export async function run({ base, cdpPort }) {
      The toolbar's "Load all Google ratings" is the bulk option and confirms
      how many lookups it will make before it sends any. Every count here is
      scoped to this block's own venues (the leaked-tab trap in FINDINGS: the
-     first navigation boots the PREVIOUS suite's trip, whose typed stays are
-     legitimately anchored on load). */
+     first navigation can boot the PREVIOUS suite's trip before seeding). */
   freshIds();
   {
     const log = [];
@@ -442,12 +441,9 @@ export async function run({ base, cdpPort }) {
     });
   }
 
-  /* ------- P0b. the one exception: a stay with no saved point (2026-09-28) --
-     A typed hotel anchors every distance on its days, so it is resolved on
-     load whatever the switch says - and only it: activities wait for the
-     switch, the hotel row shows no rating, a stay that already carries a
-     fresh point costs nothing, a cancelled stay costs nothing, and a reload
-     after the stay was persisted costs nothing. */
+  /* ------- P0b. stays obey the same opt-in rule as activities --
+     Missing, expired, fresh and cancelled stays never spend Google quota
+     on page load. Only an explicit rating click does. */
   freshIds();
   {
     const log = [];
@@ -456,6 +452,8 @@ export async function run({ base, cdpPort }) {
       item({ type: 'stay', title: `${PB} Typed Hotel`, location: 'Tokyo', startDate: iso(10), endDate: iso(13) }),
       item({ type: 'stay', title: `${PB} Saved Hotel`, location: 'Tokyo', startDate: iso(13), endDate: iso(15),
         place: { id: 'PID_SAVED', at: Date.now() - 86400000, lat: 35.68, lon: 139.76 } }),
+      item({ type: 'stay', title: `${PB} Expired Hotel`, location: 'Tokyo', startDate: iso(15), endDate: iso(17),
+        place: { id: 'PID_EXPIRED', at: Date.now() - 31 * 86400000, lat: 35.68, lon: 139.76 } }),
       item({ type: 'stay', title: `${PB} Cancelled Hotel`, location: 'Tokyo', startDate: iso(10), endDate: iso(11), status: 'cancelled' }),
       item({ type: 'activity', title: `${PB} Museum`, location: 'Tokyo', startDate: iso(11), startTime: '10:00' }),
       item({ type: 'activity', title: `${PB} Ramen`, location: 'Tokyo', startDate: iso(11), startTime: '13:00' }),
@@ -464,27 +462,23 @@ export async function run({ base, cdpPort }) {
     await withPage('tp-places P0b', { db: dbOf([tb]), net: placesMock(log, 'ok') }, async (s) => {
       await waitForExpr(s, `document.querySelectorAll('#board .tp-maps-link[data-place-key]').length >= 3`, { timeout: 12000 });
       await sleep(2000);
-      const q = asked();
-      await t('tp-places P0b: with the switch Off, the typed stay is looked up on load',
-        q.some(x => /Typed Hotel/.test(x)), JSON.stringify(q), s);
-      await t('tp-places P0b: and nothing else is: no activity, no saved stay, no cancelled stay',
-        q.length === 1, JSON.stringify(q), s);
-      // Ratings are opt-in (owner, 2026-11-30): the anchor resolves the stay
-      // WITHOUT a rating, so no row shows a star and every row still offers
-      // "Check rating"; the anchor's own request asked for none.
+      await t('tp-places P0b: opening Timeline sends no Google lookup for any stay',
+        asked().length === 0, JSON.stringify(asked()), s);
       const rowsNow = await evaluate(s, `[...document.querySelectorAll('#board .tpm-check[data-place-key]')].map(b => ({
         key: b.dataset.placeKey, state: b.dataset.state, rated: !!(b.previousElementSibling && b.previousElementSibling.querySelector('.tpm-rating')) }))`);
-      const anchorEntries = log.flatMap(e => e.entries).filter(e => /Typed Hotel/.test(e.q));
-      await t('tp-places P0b: the anchor asks Google for no rating, and no row shows one unasked',
-        anchorEntries.length === 1 && anchorEntries.every(e => e.ratings !== true)
-          && rowsNow.length >= 3 && rowsNow.every(r => !r.rated && r.state === 'idle'),
-        JSON.stringify({ anchorEntries, rowsNow }), s);
+      await t('tp-places P0b: every unasked row remains idle, including the typed stay',
+        rowsNow.length >= 3 && rowsNow.every(r => !r.rated && r.state === 'idle'), JSON.stringify(rowsNow), s);
+      await switchView(s, 'days');
+      await sleep(1500);
+      await t('tp-places P0b: opening Days also sends no Google lookups',
+        asked().length === 0, JSON.stringify(asked()), s);
+      await switchView(s, 'timeline');
       // and the stay's own "Check rating" then asks once, WITH a rating, and paints it
       await clickSel(s, '#board .tpm-check[data-place-key*="typed hotel"]', { settle: 400 });
       await waitForExpr(s, `!!document.querySelector('#board .tp-maps-link[data-place-key*="typed hotel"] .tpm-rating')`, { timeout: 8000 });
       const rated = log.flatMap(e => e.entries).filter(e => /Typed Hotel/.test(e.q));
       await t('tp-places P0b: the stay\'s Check rating sends one rated lookup and shows the star',
-        rated.length === 2 && rated[1].ratings === true, JSON.stringify(rated), s);
+        rated.length === 1 && rated[0].ratings === true, JSON.stringify(rated), s);
       const saved = await evaluate(s, `(() => { const db = JSON.parse(localStorage.getItem('trip-planner:v1'));
         const it = db.trips[0].items.find(i => /Typed Hotel/.test(i.title)); return it && it.place || null; })()`);
       await t('tp-places P0b: the resolved stay is persisted with its point',
@@ -492,13 +486,56 @@ export async function run({ base, cdpPort }) {
       await switchView(s, 'days');
       await sleep(1200);
       await t('tp-places P0b: opening Days asks for nothing more',
-        asked().length === 2, JSON.stringify(asked()), s);
+        asked().length === 1, JSON.stringify(asked()), s);
 
       const before = log.length;
       await gotoHard(s, base + APP, { settle: 1600 });
       await sleep(1500);
       await t('tp-places P0b: after a reload the persisted stay costs nothing at all',
         log.length === before, `${before} posts before the reload, ${log.length} after`, s);
+    });
+  }
+
+  /* ------- P0c. an exhausted owner quota must not be discovered on load -- */
+  freshIds();
+  {
+    const log = [];
+    const prefix = 'QuotaStay';
+    const tb = trip({ name: 'Unlocated stays with quota exhausted', items: [
+      item({ type: 'stay', title: prefix + ' Hotel', location: 'Tokyo', startDate: iso(10), endDate: iso(13) }),
+      item({ type: 'activity', title: prefix + ' Museum', location: 'Tokyo', startDate: iso(11), startTime: '10:00' }),
+    ] });
+    const mock = placesMock(log, '429');
+    await withPage('tp-places P0c', { db: dbOf([tb]), net: (url, req) => {
+      const result = mock(url, req);
+      if (result && result.status === 429) {
+        result.body.scope = 'owner_month';
+        result.body.resetAt = Date.now() + 14 * 86400000;
+      }
+      return result;
+    } }, async (s) => {
+      await waitForExpr(s, `!!document.querySelector('#board .tpm-check[data-place-key*="quotastay hotel"]')`, { timeout: 12000 });
+      await sleep(2000);
+      const read = () => evaluate(s, `(() => {
+        const b = document.querySelector('#board .tpm-check[data-place-key*="quotastay hotel"]');
+        return { state: b.dataset.state, busy: b.getAttribute('aria-busy'), text: b.textContent.trim(),
+          bulk: document.getElementById('ratingsLoadAllLabel').textContent };
+      })()`);
+      const before = await read();
+      await t('tp-places P0c: no request or paused/loading label on boot even when quota would refuse',
+        totals(log, prefix).posts === 0 && before.state === 'idle' && before.busy === 'false' && /Load all Google ratings/.test(before.bulk),
+        JSON.stringify(before), s);
+      await clickSel(s, '#board .tpm-check[data-place-key*="quotastay hotel"]', { settle: 400 });
+      await waitForExpr(s, `document.querySelector('#board .tpm-check[data-place-key*="quotastay hotel"]').dataset.state === 'quota'`, { timeout: 8000 });
+      const after = await read();
+      await t('tp-places P0c: explicit click gets a quota answer, never indefinite Loading',
+        totals(log, prefix).posts === 1 && after.state === 'quota' && after.busy === 'false' && /quota limit/.test(after.text),
+        JSON.stringify(after), s);
+      await switchView(s, 'days');
+      await switchView(s, 'timeline');
+      await sleep(2000);
+      await t('tp-places P0c: view changes do not retry quota-refused lookups',
+        totals(log, prefix).posts === 1 && (await read()).state === 'quota', JSON.stringify(await read()), s);
     });
   }
 

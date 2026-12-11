@@ -4518,8 +4518,8 @@ rated every place on the page as it scrolled. Now:
   Now a place loaded in Days shows in Timeline at once, and the assistant's
   or a stay anchor's lookups show on their rows.
 - **A quota 429 is never retried for a row.** The queue parks on a 429 and
-  re-sends when the bucket refills, which is right for the assistant and
-  stay anchors. For a place the traveller clicked it is not: an hour (or a
+  re-sends when the bucket refills, which is right for explicit assistant
+  verification. For a place the traveller clicked it is not: an hour (or a
   month) later it would go out unasked. `withdrawQuotaRefusedRows` (from
   `onUpdate`) `drop`s every still-waiting key in `rowRatingAsked` and marks it
   quota; a click while `status().paused && scope` sends nothing and marks
@@ -4540,25 +4540,21 @@ arrive when that place is loaded. Rows still locate from a saved `it.place`
 record and from the free Photon top-up (`queueVenueLookups`). A free
 alternative for hours does not exist: they are the Enterprise SKU.
 
-**Stays are anchored on load (owner decision, PR #572).** A stay the
-traveller TYPED (no saved `place` record) used to get its canonical identity
-and point from the row lookup and keep it (`persistResolvedPlaces`). Without
-it the free geocoders anchor it, and they can land on a province centroid
-(the Ko Phi Phi 344 km day): a confident wrong number on every distance of
-the stay's days, worse than a missing rating. So `anchorStays` (from
-`render`) requests, URGENT, every stay `stayNeedsAnchor` (trip-logic.js)
-says cannot answer for itself: non-cancelled, and no record, no point, a
-point past the 29-day window, or a point its own city refuses. Its rating
-then shows for free, and its `Location not verified` warning works.
-- **Cost:** one billed call per typed hotel, then persisted, so about once
-  per hotel per 29 days for trips that are opened. A name that matches
-  nothing is refused at the free ID search and its verdict is kept
-  server-side, so it bills nothing.
-- **Urgent, and never in `rowRatingAsked`,** so a quota pause parks an
-  anchor rather than withdrawing it.
-- **Where it can repeat:** a shared view cannot persist (save() refuses), and
-  a stay whose Google point its own city refuses is never stored as
-  positioned: one call per page load per such stay, none within a page.
+**Stays do not spend Google quota on load (owner, 2026-12-10).** This
+supersedes the automatic stay-anchor exception introduced in #572. A
+production page sent a Google Places request without a rating click and
+returned 429 because the owner-month bucket was exhausted. `render` called
+`anchorStays` for missing/expired hotel points, and `rowRatingState` treated
+any pending place lookup as a rating lookup. The result was a hotel stuck
+on Loading even though the traveller never requested a rating. An unrated
+Google Places lookup still consumes the same Enterprise quota because it
+asks for hours. The render-time call is removed, and the rating state checks
+explicit row consent first. An explicitly requested rating blocked by a quota
+pause says quota, even if a request remains pending. Hotels retain the saved,
+manual, OpenStreetMap and safe free Photon location paths; unknown points
+stay unknown. No quota counter, cap, paid provider or assistant verification
+policy changes. Incognito may have different cached coordinates or the
+public tier; the absence of a 429 there does not establish zero requests.
 
 **Not on demand, on purpose:** the assistant (`.ap-rating` urgent requests,
 the discovery pre-verification, `warmStayAnchors` resolving the day's stay as

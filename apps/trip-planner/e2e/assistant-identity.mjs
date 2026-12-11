@@ -435,8 +435,8 @@ export async function run({ base, cdpPort }) {
 
     await withPage('assistant-identity B', { db: dbOf([kataTrip]), stores, net: placesDouble(log) }, async (s) => {
       // Rows resolve through Places only on demand (since 2026-09-28); this
-      // block is about that path. The stay anchors itself on load; the dinner
-      // sits folded under it on the Timeline (the bulk load skips folded
+      // block is about that path. The stay also waits for an explicit lookup;
+      // the dinner sits folded under it on the Timeline (the bulk load skips folded
       // rows), so the rows are loaded where they are read: in Days.
       await sleep(1500);
       await switchView(s, 'days', 1200);

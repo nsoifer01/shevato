@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 109;
+  const TP_BUILD = 110;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -164,7 +164,7 @@
     normalizePlaceQuery, placeCacheKey, createPlacesQueue, placesPauseReason, mapsSearchUrl, assistMapsLink, placeStateLabel, costDisplayParts,
     // the one place identity every surface resolves through, plus the record
     // it becomes once a place is verified and saved (see placeLookupFor)
-    placeLookupFor, placeLookupRequest, placeRecordFrom, normalizePlaceRecord, stayNeedsAnchor, areaAnchorFor,
+    placeLookupFor, placeLookupRequest, placeRecordFrom, normalizePlaceRecord, areaAnchorFor,
     placeUnresolved, unlocatedSummary, legsBoundToStay,
     placeMapsUrl, placeEntryUrl, plausiblePlacePoint,
     // discovery: only verified places reach a "find me places" answer
@@ -1640,7 +1640,6 @@
       renderIssues(issues);
       renderBoard(trip, issues);
       applyView();
-      anchorStays(trip);
       renderPlacesDialog();
       syncClearFilters();
       syncUndoButtons();
@@ -13346,8 +13345,8 @@
   //   rated rows as they scrolled into view, first unconditionally and then
   //   behind an on/off switch; both let a long trip spend the month.)
   //
-  //   STAYS with no saved point are the one exception, and it is anchorStays
-  //   that asks, not a row: the whole day is measured from them.
+  //   STAYS obey the same rule, even without a saved point. A location
+  //   lookup for an explicitly requested assistant task is not rating consent.
   //
   // A row shows a star only for a place the ITINERARY asked a rating of (a
   // click or the bulk load, rowRatingAsked); a place rated in Days is then
@@ -13377,6 +13376,9 @@
   //   failed  asked for, and Google did not answer (parked 10 min by the queue)
   //   idle     nobody has asked
   function rowRatingState(key) {
+    // A location-only lookup can be pending for this key (e.g. assistant
+    // verification). It is not a rating request and must never show Loading.
+    if (!rowRatingAsked.has(key)) return { state: 'idle' };
     const entry = placesCache.get(key);
     // loaded means a star this itinerary ASKED for; a rating the session holds
     // for another reason (a card's check) is not shown, so the row offers one
@@ -13392,9 +13394,10 @@
       const label = placeStateLabel(entry);
       return { state: 'settled', text: label ? label.text : 'Rating unavailable', why: label ? label.why : '' };
     }
-    if (placesQueue.isPending(key)) return { state: 'loading' };
-    if (rowRatingQuota.has(key)) return { state: 'quota' };
+    const st = placesQueue.status();
+    if (rowRatingQuota.has(key) || (st.paused && st.scope && st.scope !== 'network')) return { state: 'quota' };
     if (rowRatingUnreached.has(key)) return { state: 'unreached' };
+    if (placesQueue.isPending(key)) return { state: 'loading' };
     if (rowRatingAsked.has(key)) return { state: 'failed' };
     return { state: 'idle' };
   }
@@ -13465,8 +13468,8 @@
   }
 
   // A 429 with a quota behind it parks the queue until the bucket refills.
-  // That is right for the assistant and the stay anchors, which re-ask on
-  // their own terms, but a place the traveller clicked must not be quietly
+  // That is right for explicit assistant verification, but a place the
+  // traveller clicked must not be quietly
   // re-sent an hour (or a month) later: its unsent lookups are withdrawn and
   // the row says why, and pressing it again is the traveller's call.
   function withdrawQuotaRefusedRows() {
@@ -13666,34 +13669,10 @@
     syncRowRatings(container);
   }
 
-  // THE ONE EXCEPTION TO ON-DEMAND: A STAY'S ANCHOR (owner decision,
-  // 2026-09-28). A hotel the traveller typed has no saved position, and its
-  // point is what every distance on its days, the Day route and the "Location
-  // not verified" check are measured from; the free geocoders can put it on a
-  // province centroid and print a confident 344 km day. So on every render the
-  // stays that cannot answer for themselves (stayNeedsAnchor, trip-logic.js)
-  // are resolved without a click, WITHOUT a rating (it is not shown unless
-  // the row's "Check rating" asks), and it costs about one billed call per
-  // typed hotel per 29 days: the result is
-  // persisted by persistResolvedPlaces, the session cache and the queue's
-  // reservation stop any repeat within a page, and a name that matches
-  // nothing is refused before the billed call (the free ID search) and then
-  // remembered server-side. Urgent, and never a row the traveller asked for,
-  // so a quota pause parks it rather than withdrawing it.
-  function anchorStays(trip) {
-    if (!trip || !Array.isArray(trip.items)) return;
-    const lookups = [];
-    for (const it of trip.items) {
-      if (!stayNeedsAnchor(it, { cityPoint: cityAnchor((it.location || '').trim()) })) continue;
-      const lookup = placeFor(it, trip);
-      if (!lookup || !lookup.key || placesQueue.has(lookup.key)) continue;
-      lookups.push(lookup);
-    }
-    if (!lookups.length) return;
-    placesLog('anchor: resolving stays with no saved point', lookups.map(l => l.key));
-    placesQueue.request(lookups, { priority: 'urgent' });
-  }
-
+  // A missing stay point is not permission to spend Google Places quota.
+  // Saved/manual/OSM points and the free, gated Photon fallback remain
+  // available; the Place locations dialog offers an explicit free lookup.
+  // Only an explicit Google action may resolve an itinerary row on Google.
 
   // ---------- discovery: verify BEFORE rendering, replace what fails ----------
   // For an ordinary turn the app renders cards first and paints ratings into
