@@ -95,7 +95,7 @@ test('an ACTIVITY whose title is a geocoded name does not borrow that point as i
   // rung. "Ko Phi Phi" is in the geocode cache (the Trat islet), so a day
   // trip titled "Ko Phi Phi" on the Phuket day read that islet back stamped
   // as a VENUE point - which no centroid rule then questioned.
-  const places = { ...STAY_PLACES, 'Coral Lagoon Hotel - SEASIDE - Kata Beach': { id: 'fixture-sugar-marina', lat: 7.8197, lon: 98.2988, city: 'Phuket' } };
+  const places = { ...STAY_PLACES, 'Coral Lagoon Hotel - SEASIDE - Kata Beach': { id: 'fixture-coral-lagoon', lat: 7.8227, lon: 98.3008, city: 'Phuket' } };
   const app = bootApp({ storage: seeded({ places }) });
   const html = await preview(app, JSON.stringify([
     { type: 'activity', title: 'Ko Phi Phi', location: 'Phuket', startDate: '2027-11-08', startTime: '08:00', endTime: '17:00' },

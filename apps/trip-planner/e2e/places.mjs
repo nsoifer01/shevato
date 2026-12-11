@@ -1507,11 +1507,11 @@ Enjoy!
       await evaluate(s, `(() => {
         const now = Date.now();
         const venue = {};
-        venue[TripLogic.placeCacheKey('P18 Grill House', { city: 'Phuket' })] = { lat: 7.8180, lon: 98.2980, at: now };
+        venue[TripLogic.placeCacheKey('P18 Grill House', { city: 'Phuket' })] = { lat: 7.8210, lon: 98.3000, at: now };
         localStorage.setItem('trip-planner:venuegeo:v2', JSON.stringify(venue));
         localStorage.setItem('trip-planner:geo:v3', JSON.stringify({
           phuket: { lat: 7.9366, lon: 98.3529, country: 'Thailand', conf: 'confident' },
-          'p18 beach resort': { lat: 7.8203, lon: 98.2988, country: 'Thailand', conf: 'confident' },
+          'p18 beach resort': { lat: 7.8233, lon: 98.3008, country: 'Thailand', conf: 'confident' },
         }));
         return 1; })()`);
       await gotoHard(s, base + APP + '#days');
@@ -1574,11 +1574,11 @@ Enjoy!
       await evaluate(s, `(() => {
         const now = Date.now();
         const venue = {};
-        venue[TripLogic.placeCacheKey('P19 Grill House', { city: 'Phuket' })] = { lat: 7.8180, lon: 98.2980, at: now };
+        venue[TripLogic.placeCacheKey('P19 Grill House', { city: 'Phuket' })] = { lat: 7.8210, lon: 98.3000, at: now };
         localStorage.setItem('trip-planner:venuegeo:v2', JSON.stringify(venue));
         localStorage.setItem('trip-planner:geo:v3', JSON.stringify({
           phuket: { lat: 7.9366, lon: 98.3529, country: 'Thailand', conf: 'confident' },
-          'p19 beach resort': { lat: 7.8203, lon: 98.2988, country: 'Thailand', conf: 'confident' },
+          'p19 beach resort': { lat: 7.8233, lon: 98.3008, country: 'Thailand', conf: 'confident' },
         }));
         return 1; })()`);
       await gotoHard(s, base + APP);
@@ -1644,7 +1644,7 @@ Enjoy!
       await evaluate(s, `(() => {
         const now = Date.now();
         const venue = {};
-        venue[TripLogic.placeCacheKey('P20 Grill House', { city: 'Phuket' })] = { lat: 7.8180, lon: 98.2980, at: now };
+        venue[TripLogic.placeCacheKey('P20 Grill House', { city: 'Phuket' })] = { lat: 7.8210, lon: 98.3000, at: now };
         localStorage.setItem('trip-planner:venuegeo:v2', JSON.stringify(venue));
         // the CITY is geocoded (the province centroid); the guesthouse is not
         localStorage.setItem('trip-planner:geo:v3', JSON.stringify({

@@ -520,7 +520,7 @@
       {
         "id": "bc678872-2823-40a3-85c6-824119c7ce05",
         "type": "activity",
-        "title": "Kata On Fire",
+        "title": "Kata Ember Grill",
         "location": "Phuket",
         "startDate": "2027-11-09",
         "endDate": "",
@@ -531,7 +531,7 @@
         "cost": null,
         "details": "A lively spot for dinner with a varied menu.",
         "createdAt": "2026-09-05T23:39:00.763Z",
-        "mapsQuery": "Kata On Fire Phuket",
+        "mapsQuery": "Kata Ember Grill Phuket",
         "meal": "dinner",
         "estCost": 25,
         "estCostCurrency": "USD"

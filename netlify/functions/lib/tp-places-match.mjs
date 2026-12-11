@@ -168,9 +168,9 @@ export function matchConfidence(query, placeName, area, address) {
   //
   // A different hotel of the same chain, 350 m up the same beach. It scored
   // 0.80 and walked through, because four of the place's five distinctive
-  // words ("sugar", "marina", "kata", "beach") really are in the query. Chains
+  // words ("coral", "lagoon", "kata", "beach") really are in the query. Chains
   // name their properties exactly like this - one word apart, and that word is
-  // the whole identity: -SUN- / -SEASIDE- / -SURF- / -ART-.
+  // the whole identity: -SUN- / -SEASIDE- / -REEF- / -PALM-.
   //
   // The signal is MUTUAL disagreement. When the place carries a distinctive
   // word the query never asked for AND the query carries one the place does

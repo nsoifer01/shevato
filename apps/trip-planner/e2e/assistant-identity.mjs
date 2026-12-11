@@ -16,7 +16,7 @@
 //      server's geographic rule (AREA_MAX_KM = 150), so this block passes only
 //      if the client stops sending the wrong coordinate.
 //
-//   B. KATA BEACH. "Coral Lagoon -> Kata On Fire -> Return to hotel" printed
+//   B. KATA BEACH. "Coral Lagoon -> Kata Ember Grill -> Return to hotel" printed
 //      ~14 km / ~27 min taxi for a 450 m walk, because the return leg fell
 //      through to the centroid of Phuket province.
 //
@@ -45,8 +45,8 @@ const PHI_PHI_HOTEL = { lat: 7.7412, lon: 98.7736 };     // the stay's doorstep
 // against the live service on 2026-09-05; classifyGeoMatch scores it `low`
 // (addresstype `islet`, importance 0.127).
 const TRAT_ISLET = { lat: 11.8237522, lon: 102.4463456 };
-const KATA = { lat: 7.8203, lon: 98.2988 };              // Coral Lagoon, Kata Beach
-const KATA_ON_FIRE = { lat: 7.8189, lon: 98.2971 };      // ~200 m away
+const KATA = { lat: 7.8233, lon: 98.3008 };              // Coral Lagoon, Kata Beach
+const KATA_EMBER = { lat: 7.8219, lon: 98.2991 };      // ~200 m away
 const PHUKET_PROVINCE = { lat: 7.9366015, lon: 98.3529292 }; // Nominatim's "Phuket"
 const TOKYO = { lat: 35.6812, lon: 139.7671 };
 
@@ -87,8 +87,8 @@ const VENUES = {
   // must not be allowed to decide which of them "Maya Bay" means.
   'Maya Bay': { lat: 7.6790, lon: 98.7650, rating: 4.4, count: 12000, pid: 'PID_MAYA', kind: 'beach' },
   'Maya Bay Tours': { lat: 7.7415, lon: 98.7739, rating: 4.6, count: 210, pid: 'PID_MAYATOURS', kind: 'travel_agency' },
-  'Kata On Fire': { ...KATA_ON_FIRE, rating: 4.7, count: 1300, pid: 'PID_KOF', kind: 'restaurant' },
-  'Coral Lagoon Hotel - SEASIDE - Kata Beach': { ...KATA, rating: 4.3, count: 2400, pid: 'PID_SUGAR', kind: 'hotel' },
+  'Kata Ember Grill': { ...KATA_EMBER, rating: 4.7, count: 1300, pid: 'PID_EMBER', kind: 'restaurant' },
+  'Coral Lagoon Hotel - SEASIDE - Kata Beach': { ...KATA, rating: 4.3, count: 2400, pid: 'PID_LAGOON', kind: 'hotel' },
   'Phi Phi Bayview Resort': { ...PHI_PHI_HOTEL, rating: 4.2, count: 1900, pid: 'PID_BAYVIEW', kind: 'hotel' },
   'Narisawa': { lat: 35.6664, lon: 139.7220, rating: 4.5, count: 1600, pid: 'PID_NARISAWA', kind: 'restaurant' },
   'teamLab Planets TOKYO': { lat: 35.6489, lon: 139.7900, rating: 4.4, count: 30000, pid: 'PID_TEAMLAB', kind: 'tourist_attraction' },
@@ -416,8 +416,8 @@ export async function run({ base, cdpPort }) {
       mapsQuery: 'Coral Lagoon Hotel - SEASIDE - Kata Beach',
     });
     const dinner = item({
-      type: 'activity', title: 'Dinner: Kata On Fire', meal: 'dinner', location: 'Phuket',
-      startDate: day, startTime: '19:00', mapsQuery: 'Kata On Fire Phuket',
+      type: 'activity', title: 'Dinner: Kata Ember Grill', meal: 'dinner', location: 'Phuket',
+      startDate: day, startTime: '19:00', mapsQuery: 'Kata Ember Grill Phuket',
     });
     const home = item({
       type: 'local', title: 'Return to hotel', location: 'Phuket',
@@ -474,7 +474,7 @@ export async function run({ base, cdpPort }) {
         !!back && (backKm === null || backKm < 5),
         `Return to hotel chip: "${back && back.dist}" | all rows: ${JSON.stringify(legs)}`, s);
       await t('B2: and the return leg resolves to the hotel\'s own canonical place',
-        !!back && back.place === 'PID_SUGAR',
+        !!back && back.place === 'PID_LAGOON',
         `place id on the return row: "${back && back.place}"`, s);
 
       // The Day Route map must put the return stop on the hotel, not the province.
