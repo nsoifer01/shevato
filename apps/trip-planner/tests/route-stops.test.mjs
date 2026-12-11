@@ -267,7 +267,7 @@ test('dayRoute: an airport nobody can place ends or starts a segment, and nothin
 });
 
 test('dayRoute: an overnight flight ends the day at its departure airport, with no way back', () => {
-  const PHUKET_HOTEL = pt('Coral Lagoon', 7.8200, 98.2990);
+  const PHUKET_HOTEL = pt('Coral Lagoon', 7.8230, 98.3010);
   const HKT = pt('Phuket (HKT)', 8.1133, 98.3174);
   const OMA = pt('Omaha (OMA)', 41.3032, -95.8941);
   const r = L.dayRoute(PHUKET_HOTEL, [fl(0, HKT, OMA, { lands: '2027-11-13' })]);
@@ -368,7 +368,7 @@ test('dayRoute: no way back across a flight to a bed the day flew away from; sai
   assert.equal(r.returnBlocked, 'Tsuki Hotel Kyoto');
   // a short hop changes nothing: road distance does not make a way back (the
   // 150 km exception is gone)
-  const PHUKET_HOTEL = pt('Phuket Hotel', 7.8200, 98.2990);
+  const PHUKET_HOTEL = pt('Phuket Hotel', 7.8230, 98.3010);
   const HKT = ap('Phuket (HKT)', 8.1133, 98.3174, 'Phuket');
   const KBV = ap('Krabi (KBV)', 8.0992, 98.9862, 'Krabi');
   const hop = L.dayRoute(PHUKET_HOTEL, [fl(0, HKT, KBV, { depTime: '10:00', arrTime: '10:45' }), { ...PHUKET_HOTEL, id: 'return', implied: true }]);
@@ -452,7 +452,7 @@ test('dayRoute: a check-in whose side of a flight is unclear (close airports) is
   const HKT = ap('Phuket (HKT)', 8.1133, 98.3174, 'Phuket');
   const KBV = ap('Krabi (KBV)', 8.0992, 98.9862, 'Krabi');
   const KRABI_HOTEL = pt('Krabi Hotel', 8.0600, 98.9200);
-  const r = L.dayRoute(pt('Phuket Hotel', 7.8200, 98.2990), [
+  const r = L.dayRoute(pt('Phuket Hotel', 7.8230, 98.3010), [
     { ...KRABI_HOTEL, id: 0, checkin: true }, fl(1, HKT, KBV, { depTime: '16:00', arrTime: '16:45' }), { ...KRABI_HOTEL, id: 'return', implied: true },
   ]);
   assert.deepEqual(legPairs(r), [['Phuket Hotel', 'Phuket (HKT)', 0]]);

@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 102;
+  const TP_BUILD = 103;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -7577,7 +7577,7 @@
   //
   // This ladder can answer with a doorstep or with a whole city, and until now
   // it said which only in a comment. So a leg could measure a venue's front
-  // door against a CENTROID and print the result as a fact: "Kata On Fire ->
+  // door against a CENTROID and print the result as a fact: "Kata Ember Grill ->
   // Coral Lagoon Hotel" is a 450 m walk, but the hotel had no verified
   // coordinate, fell to the centroid of "Phuket" - which Nominatim answers with
   // the PROVINCE, 14.2 km away - and the card read "~27 min by taxi, ~14 km".
