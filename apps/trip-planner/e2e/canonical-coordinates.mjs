@@ -557,7 +557,15 @@ export async function run({ base, cdpPort }) {
       await setValue(s, '#inTitle', GOOD);
       await clickSel(s, '#itemSaveBtn', { settle: 1200 });
       await switchView(s, 'days');
+      await t('E3: correcting the stay name alone makes no paid lookup',
+        !log.places.flat().some(e => /Chao Koh Phi Phi Hotel/i.test(e.q)), JSON.stringify(log.places), s);
       await loadAllRatings(s);
+      // The new record must have landed, but the existing Days DOM must be
+      // updated without requiring a reload or another view switch.
+      await waitForExpr(s, `(() => {
+        const db = JSON.parse(localStorage.getItem('trip-planner:v1'));
+        return db.trips.some(t => t.items.some(i => /Chao Koh/i.test(i.title) && i.place && i.place.id === 'PID_TALAYON_HOTEL'));
+      })()`, { timeout: 12000 });
       await sleep(4500);
 
       const after = await warn();

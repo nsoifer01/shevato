@@ -435,15 +435,22 @@ export async function run({ base, cdpPort }) {
 
     await withPage('assistant-identity B', { db: dbOf([kataTrip]), stores, net: placesDouble(log) }, async (s) => {
       // Rows resolve through Places only on demand (since 2026-09-28); this
-      // block is about that path. The stay anchors itself on load; the dinner
-      // sits folded under it on the Timeline (the bulk load skips folded
+      // block is about that path. The stay also waits for an explicit lookup;
+      // the dinner sits folded under it on the Timeline (the bulk load skips folded
       // rows), so the rows are loaded where they are read: in Days.
       await sleep(1500);
       await switchView(s, 'days', 1200);
       // Days renders into #daysList; #board is the Timeline's panel.
       await waitForExpr(s, `document.querySelectorAll('#daysList .dc-title').length >= 3`, { timeout: 15000 });
+      await t('B0: no paid hotel lookup before the traveller asks',
+        !log.some(batch => batch.entries.some(e => /Coral Lagoon/i.test(e.q))), JSON.stringify(log), s);
       await loadAllRatings(s);
-      // the chips are painted from the caches after the lookups land
+      // Require a confirmed lookup to have persisted the correct hotel ID
+      // before judging the existing route DOM (no reload or view switch).
+      await waitForExpr(s, `(() => {
+        const db = JSON.parse(localStorage.getItem('trip-planner:v1'));
+        return db.trips.some(t => t.items.some(i => /Coral Lagoon/i.test(i.title) && i.place && i.place.id === 'PID_LAGOON'));
+      })()`, { timeout: 12000 });
       await sleep(2500);
       const legs = await evaluate(s, `(() => {
         const out = [];
