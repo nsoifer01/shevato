@@ -1,6 +1,251 @@
 {
   "updates": [
     {
+      "builtAt": "2026-12-11T23:30:46.396Z",
+      "totals": {
+        "seasons": 68336,
+        "delta": 19
+      },
+      "shapeCounts": {
+        "rebound": 9867,
+        "big-finale": 11955,
+        "u-shaped": 2688,
+        "rollercoaster": 13581,
+        "mid-peak": 4400,
+        "consistent": 2575,
+        "bad-finale": 4391,
+        "front-loaded": 3127,
+        "slow-burn": 3997,
+        "declining": 1673,
+        "saved-best-for-last": 1383,
+        "shape-drift": 1410,
+        "rising": 2394
+      },
+      "shapeDeltas": {
+        "rebound": -5,
+        "big-finale": -1,
+        "u-shaped": 1,
+        "rollercoaster": -3,
+        "mid-peak": -1,
+        "consistent": 5,
+        "bad-finale": -3,
+        "front-loaded": 2,
+        "slow-burn": -3,
+        "declining": 2,
+        "saved-best-for-last": -5,
+        "rising": 6
+      },
+      "added": [
+        {
+          "seriesId": "tt33842637",
+          "title": "Eli Manning Presents: The Undercovers",
+          "season": 1,
+          "seasonYear": 2025
+        },
+        {
+          "seriesId": "tt0196692",
+          "title": "Final Fantasy: Legend of the Crystals",
+          "season": 1,
+          "seasonYear": 1994
+        },
+        {
+          "seriesId": "tt0159156",
+          "title": "Behind the Music",
+          "season": 13,
+          "seasonYear": 2011
+        },
+        {
+          "seriesId": "tt0472989",
+          "title": "Wild 'N Out",
+          "season": 4,
+          "seasonYear": 2007
+        },
+        {
+          "seriesId": "tt28145046",
+          "title": "Hip Hop Treasures",
+          "season": 1,
+          "seasonYear": 2023
+        },
+        {
+          "seriesId": "tt0457544",
+          "title": "Who Is the Mole?",
+          "season": 11,
+          "seasonYear": 2011
+        },
+        {
+          "seriesId": "tt4087032",
+          "title": "Good Mythical Morning",
+          "season": 10,
+          "seasonYear": 2016
+        },
+        {
+          "seriesId": "tt13957868",
+          "title": "Peanuts",
+          "season": 4,
+          "seasonYear": 1990
+        },
+        {
+          "seriesId": "tt45403168",
+          "title": "Stolen Heartbeats",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt50415868",
+          "title": "Unskilled Adult",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt52071013",
+          "title": "Alan Carr's Great Big Bucket List",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt9772798",
+          "title": "Big Issue",
+          "season": 1,
+          "seasonYear": 2019
+        },
+        {
+          "seriesId": "tt3746948",
+          "title": "7 Little Johnstons",
+          "season": 18,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt14615598",
+          "title": "Norske Krimsaker",
+          "season": 1,
+          "seasonYear": 2021
+        },
+        {
+          "seriesId": "tt20217662",
+          "title": "Lunch",
+          "season": 1,
+          "seasonYear": 2022
+        },
+        {
+          "seriesId": "tt36578599",
+          "title": "Badge War",
+          "season": 4,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt43651553",
+          "title": "Evlilik Güzeldir",
+          "season": 1,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt39518375",
+          "title": "2026-2027 UEFA Champions League",
+          "season": 11,
+          "seasonYear": 2026
+        },
+        {
+          "seriesId": "tt52075430",
+          "title": "Rauls",
+          "season": 1,
+          "seasonYear": 2026
+        }
+      ],
+      "removed": [],
+      "ratingSwings": [
+        {
+          "seriesId": "tt42576855",
+          "title": "Where the Mask Ends",
+          "season": 1,
+          "from": 8.57,
+          "to": 7.56,
+          "delta": -1.01
+        },
+        {
+          "seriesId": "tt0456788",
+          "title": "Karanlikta Kosanlar",
+          "season": 1,
+          "from": 8.4,
+          "to": 7.53,
+          "delta": -0.87
+        },
+        {
+          "seriesId": "tt44840674",
+          "title": "Extraordinary Attorney Minami",
+          "season": 1,
+          "from": 7.11,
+          "to": 6.38,
+          "delta": -0.73
+        },
+        {
+          "seriesId": "tt32499877",
+          "title": "Deep Lurk",
+          "season": 1,
+          "from": 8.92,
+          "to": 9.57,
+          "delta": 0.65
+        },
+        {
+          "seriesId": "tt16752712",
+          "title": "Ace Troops",
+          "season": 1,
+          "from": 8.49,
+          "to": 7.95,
+          "delta": -0.54
+        },
+        {
+          "seriesId": "tt37200664",
+          "title": "Aile Saadeti",
+          "season": 1,
+          "from": 8.36,
+          "to": 7.84,
+          "delta": -0.52
+        },
+        {
+          "seriesId": "tt15267458",
+          "title": "Dream of Chang'An",
+          "season": 1,
+          "from": 8.66,
+          "to": 9.13,
+          "delta": 0.47
+        },
+        {
+          "seriesId": "tt8467296",
+          "title": "Love Island Australia",
+          "season": 8,
+          "from": 7.32,
+          "to": 6.86,
+          "delta": -0.46
+        },
+        {
+          "seriesId": "tt43728785",
+          "title": "Collect & Praise",
+          "season": 1,
+          "from": 5.13,
+          "to": 5.55,
+          "delta": 0.42
+        },
+        {
+          "seriesId": "tt39345575",
+          "title": "Den ofrivillige tomten",
+          "season": 1,
+          "from": 5.31,
+          "to": 5.71,
+          "delta": 0.4
+        }
+      ],
+      "modifiedCounts": {
+        "seriesVotes": 19014,
+        "avgRating": 1070,
+        "seriesRating": 299,
+        "shapes": 197,
+        "episodeCount": 76,
+        "poster": 1,
+        "providers": 1,
+        "overview": 1
+      }
+    },
+    {
       "builtAt": "2026-12-10T22:41:44.668Z",
       "totals": {
         "seasons": 68317,
@@ -6792,311 +7037,6 @@
         "episodeCount": 111,
         "seriesRating": 362,
         "poster": 4
-      }
-    },
-    {
-      "builtAt": "2026-11-12T15:10:57.262Z",
-      "totals": {
-        "seasons": 67841,
-        "delta": 9
-      },
-      "shapeCounts": {
-        "rebound": 9805,
-        "big-finale": 11879,
-        "u-shaped": 2654,
-        "rollercoaster": 13507,
-        "mid-peak": 4391,
-        "consistent": 2545,
-        "bad-finale": 4377,
-        "front-loaded": 3095,
-        "slow-burn": 4005,
-        "declining": 1653,
-        "saved-best-for-last": 1379,
-        "shape-drift": 1393,
-        "rising": 2391
-      },
-      "shapeDeltas": {
-        "rebound": -8,
-        "big-finale": 4,
-        "u-shaped": 1,
-        "rollercoaster": -6,
-        "mid-peak": 1,
-        "bad-finale": 3,
-        "front-loaded": 2,
-        "slow-burn": 2,
-        "declining": 2,
-        "saved-best-for-last": -1,
-        "rising": 1
-      },
-      "added": [
-        {
-          "seriesId": "tt6289132",
-          "title": "The Boulet Brothers' Dragula",
-          "season": 7,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0063861",
-          "title": "Adventures in Rainbow Country",
-          "season": 1,
-          "seasonYear": 1969
-        },
-        {
-          "seriesId": "tt0106100",
-          "title": "Phenom",
-          "season": 1,
-          "seasonYear": 1993
-        },
-        {
-          "seriesId": "tt0466345",
-          "title": "In Therapy",
-          "season": 1,
-          "seasonYear": 2005
-        },
-        {
-          "seriesId": "tt1159864",
-          "title": "Magical Girl Lyrical Nanoha A's",
-          "season": 2,
-          "seasonYear": 2005
-        },
-        {
-          "seriesId": "tt1368428",
-          "title": "Na terapiji",
-          "season": 1,
-          "seasonYear": 2009
-        },
-        {
-          "seriesId": "tt14906022",
-          "title": "Richard Hammond's Workshop",
-          "season": 6,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt21158428",
-          "title": "Mormon No More",
-          "season": 1,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt41153966",
-          "title": "The Vermillion Mask",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt5247586",
-          "title": "Flikken Rotterdam",
-          "season": 9,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt0154966",
-          "title": "Object Z",
-          "season": 1,
-          "seasonYear": 1965
-        },
-        {
-          "seriesId": "tt10476258",
-          "title": "Sokagin Çocuklari",
-          "season": 5,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt21054814",
-          "title": "Alles Finster",
-          "season": 1,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt21155694",
-          "title": "Nelichnaya zhizn",
-          "season": 1,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt35122956",
-          "title": "Woeste grond",
-          "season": 3,
-          "seasonYear": 2025
-        },
-        {
-          "seriesId": "tt37899471",
-          "title": "Krypto Saves the Day!",
-          "season": 2,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt45115657",
-          "title": "Seeing Double",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt49766574",
-          "title": "Nine to Five",
-          "season": 1,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt8091356",
-          "title": "Fantasy Patrol",
-          "season": 1,
-          "seasonYear": 2016
-        }
-      ],
-      "removed": [
-        {
-          "seriesId": "tt14976292",
-          "title": "Link Click",
-          "season": 4,
-          "seasonYear": 2026
-        },
-        {
-          "seriesId": "tt30470947",
-          "title": "Miraculous Anime",
-          "season": 1,
-          "seasonYear": 2012
-        },
-        {
-          "seriesId": "tt30470947",
-          "title": "Miraculous Anime",
-          "season": 2,
-          "seasonYear": 2012
-        },
-        {
-          "seriesId": "tt30470947",
-          "title": "Miraculous Anime",
-          "season": 4,
-          "seasonYear": 2017
-        },
-        {
-          "seriesId": "tt30470947",
-          "title": "Miraculous Anime",
-          "season": 5,
-          "seasonYear": 2019
-        },
-        {
-          "seriesId": "tt30470947",
-          "title": "Miraculous Anime",
-          "season": 6,
-          "seasonYear": 2020
-        },
-        {
-          "seriesId": "tt30470947",
-          "title": "Miraculous Anime",
-          "season": 3,
-          "seasonYear": 2015
-        },
-        {
-          "seriesId": "tt30470947",
-          "title": "Miraculous Anime",
-          "season": 7,
-          "seasonYear": 2021
-        },
-        {
-          "seriesId": "tt30470947",
-          "title": "Miraculous Anime",
-          "season": 8,
-          "seasonYear": 2022
-        },
-        {
-          "seriesId": "tt49605615",
-          "title": "The Vermilion Mask",
-          "season": 1,
-          "seasonYear": 2026
-        }
-      ],
-      "ratingSwings": [
-        {
-          "seriesId": "tt2321022",
-          "title": "En terapia",
-          "season": 1,
-          "from": 7.96,
-          "to": 6.9,
-          "delta": -1.06
-        },
-        {
-          "seriesId": "tt6550350",
-          "title": "The Name Is Legend",
-          "season": 1,
-          "from": 8.28,
-          "to": 7.32,
-          "delta": -0.96
-        },
-        {
-          "seriesId": "tt15023948",
-          "title": "All About Marriage",
-          "season": 1,
-          "from": 8.7,
-          "to": 7.94,
-          "delta": -0.76
-        },
-        {
-          "seriesId": "tt4371812",
-          "title": "Racon",
-          "season": 1,
-          "from": 9.07,
-          "to": 8.42,
-          "delta": -0.65
-        },
-        {
-          "seriesId": "tt49211076",
-          "title": "Taxi",
-          "season": 1,
-          "from": 6.88,
-          "to": 6.26,
-          "delta": -0.62
-        },
-        {
-          "seriesId": "tt44733941",
-          "title": "Haysiyet",
-          "season": 1,
-          "from": 5.54,
-          "to": 6.16,
-          "delta": 0.62
-        },
-        {
-          "seriesId": "tt37522954",
-          "title": "Jones",
-          "season": 1,
-          "from": 5.47,
-          "to": 6.08,
-          "delta": 0.61
-        },
-        {
-          "seriesId": "tt39325975",
-          "title": "The Remarried Empress",
-          "season": 1,
-          "from": 8.23,
-          "to": 7.68,
-          "delta": -0.55
-        },
-        {
-          "seriesId": "tt30645178",
-          "title": "Piglets",
-          "season": 2,
-          "from": 5.77,
-          "to": 5.22,
-          "delta": -0.55
-        },
-        {
-          "seriesId": "tt3467416",
-          "title": "Pis Yedili",
-          "season": 1,
-          "from": 5.03,
-          "to": 4.48,
-          "delta": -0.55
-        }
-      ],
-      "modifiedCounts": {
-        "seriesVotes": 20351,
-        "avgRating": 1209,
-        "shapes": 197,
-        "episodeCount": 71,
-        "seriesRating": 279,
-        "poster": 4,
-        "overview": 6,
-        "providers": 2
       }
     }
   ]
