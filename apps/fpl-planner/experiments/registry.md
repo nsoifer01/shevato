@@ -3520,3 +3520,192 @@ retires after three matches per club, not a tuned prior.
 The snapshot ever grows a third version, or FPL changes which fields it clears
 at a rollover. The fixture `tests/fixtures/gw1-2026/live-2026-08-22.json` is the
 sanitized production payload this entry was measured on.
+
+## Matched transfer timing: REJECT for production
+
+On 2026-12-11 the timing challenger tested holding, moving a leading transfer
+package immediately or moving it at a later deadline. It evaluated each route
+with the same follow-up moves, end week and score terms. The continuation came
+from the existing planner once. The challenger protected the immediate chip
+and hit decisions, refused reversals that added hit cost and counted remaining
+free transfers once at the end of each route. Entry 44 instead reranked on a
+fresh next-week search. That search changed the reward for waiting and shifted
+the hit threshold in practice.
+
+Both arms used the production evidence regime, past matches for projection
+inputs, the fixture announcement lead model, and the same initial squads and
+seeds within each pair. The deciding experiment used 15 overlapping windows,
+three seeds per window, the Balanced profile and chips off. The historical
+rows lack archived daily price signals. Price timing was verified separately
+on generated cases and a private deadline snapshot. The narrow sensitivity
+run kept the same candidate package and deferred it by exactly one week
+only when it improved immediate lineup points, used no more hits and ended
+with at least as many free transfers. It used seed 1 across the same windows.
+
+| Metric | Production, three seeds | Timing, three seeds | Production, seed 1 | Same transfer only, seed 1 |
+|---|---:|---:|---:|---:|
+| Realized net points | 34,425 | 34,341 | 11,498 | 11,419 |
+| Realized gross points | 34,461 | 34,357 | 11,506 | 11,423 |
+| Sum of selected legacy objectives | 117,565.72 | 117,559.41 | 39,194.90 | 39,158.33 |
+| Transfers | 530 | 522 | 177 | 174 |
+| Hits | 9 | 4 | 2 | 1 |
+| Deadlines with more free transfers next GW | 78 | 136 | 24 | 43 |
+| Timing checks / reversals | 0 / 0 | 427 / 60 | 0 / 0 | 143 / 19 |
+| Sum of matched objective gains on reversals | 0 | 27.44 | 0 | 11.03 |
+| Sum of replay cell wall times, seconds | 2,987.8 | 2,991.9 | 861.5 | 962.4 |
+
+Window deltas below are challenger minus control, with seeds averaged for the
+three-seed run.
+
+| Window | 2023–24 timing | 2024–25 timing | 2025–26 timing | 2023–24 same transfer | 2024–25 same transfer | 2025–26 same transfer |
+|---|---:|---:|---:|---:|---:|---:|
+| GW1–13 | 0.0 | −7.0 | +17.0 | 0 | 0 | +33 |
+| GW7–19 | +20.0 | +20.3 | −5.0 | +20 | +8 | −5 |
+| GW14–26 | −0.7 | −12.0 | −19.3 | +21 | −12 | −58 |
+| GW20–32 | +3.7 | −21.0 | +3.0 | −10 | −23 | −1 |
+| GW27–38 | −23.0 | −4.0 | 0.0 | −52 | 0 | 0 |
+
+The main challenger won five windows, lost eight and tied two, at
+−1.9 points per window (paired t = −0.53). The narrow challenger won four,
+lost seven and tied four, at −5.3 per window (t = −0.83). Control totals in the
+narrow run were identical to the seed-1 subset of the main run. Wall times
+include contention from concurrent suites. The timing scorer added no second
+transfer search for the speculative route. On a private deadline snapshot,
+four alternating measurements per arm gave median CPU times of about 5.03 s
+for control and 4.49 s with timing. These timings are descriptive.
+
+**Decision: REJECT both ranking changes.** The improvement required by the
+pre-registered gate did not materialize. Preserving an incumbent hit protected
+the immediate comparison but still shifted hit frequency over complete
+trajectories. The fixed continuation answers a useful what-if question. A
+future deadline reruns the planner on new information, so it can take a
+different move. In the 2025–26 GW14–26 seed-1 trace, the first reversal was
+a roll instead of a free pair in GW16. The challenger bought neither of
+the pair in GW17 and bought only one in GW18. It lost 16 realized points
+in GW16 and 25 in GW17, accounting for 41 of the 58 points lost in that
+trajectory. A better projected fixed path consequently need not improve
+realized points. A replay that observes the intended move being executed, lost,
+or displaced at the next deadline would distinguish these cases before a new
+ranking rule is evaluated. Chips-on and other risk profiles remain additional
+evaluation dimensions for any candidate to ship.
+
+Reproduce the broad comparison with
+`node apps/fpl-planner/scripts/experiment.mjs --config apps/fpl-planner/experiments/configs/transfer-timing.mjs`.
+
+## Strict transfer timing on deadline-bounded evidence: REJECT for rollout
+
+### Evidence audit
+
+The old archive reader used a later first price for 526 players over 7,917
+player-deadlines across the three replayed seasons. Some players could already
+have been registered. The defect is the use of a future price without an
+observed registration. It also used the final recorded club in 753
+player-deadlines with a different observed club. The correction carries only
+the first row at a deadline or the last known row, excludes players with no
+observation and restricts the opening asset to the observed opening pool.
+All three calendars recover 380 original fixture ids. No earlier-gameweek
+fixture kicked off at or after the following simulated deadline in these
+seasons. The conservative calendar reveals a moved fixture in the actual
+gameweek, assumes its original round until an observable postponement, and
+leaves unverifiable future fixtures undated. The three-week lead remains
+an explicit sensitivity arm. Exact announcement and registration timestamps,
+daily price forecasts and live team news remain unavailable.
+
+### Controlled decision experiment
+
+This is development evidence. Every season had already featured in previous
+timing experiments. The non-overlapping windows were GW1–13, GW14–26 and
+GW27–38. Mid-season windows redraft at the start. Full seasons below carry
+squad, money, chip history and free transfers across all 38 deadlines. Neither
+instrument substitutes for previously unobserved manager histories.
+
+| Arm | Net | Gross | Transfers | Hits | Deadlines adding FTs | Reversals | W–L–T vs control |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Production policy, conservative calendar | 6843 | 6847 | 103 | 1 | 17 | 0 | — |
+| Broad | 6809 | 6813 | 101 | 1 | 26 | 8 | 2–3–4 |
+| Broad without terminal FT value | 6809 | 6813 | 101 | 1 | 26 | 8 | 2–3–4 |
+| Broad with incumbent package only | 6809 | 6813 | 101 | 1 | 26 | 8 | 2–3–4 |
+| Broad with no projected continuation | 6863 | 6867 | 97 | 1 | 30 | 21 | 4–4–1 |
+| Strict matched state | 6809 | 6813 | 101 | 1 | 25 | 7 | 2–3–4 |
+| Production policy, three-week calendar lead | 6937 | 6949 | 107 | 3 | 13 | 0 | 5–2–2 |
+
+Three-week sensitivity is neither a planner improvement nor a measured
+historical announcement policy. Its +94 points is larger than the tested
+timing effects. The +20 no-continuation result includes +79 in one season
+and −59 elsewhere. The intermediate overlapping panel, before restricting
+the opening asset, read production 11,371, broad 11,360, strict 11,352, and
+the three-week control 11,507. Those results are retained as an intermediate
+audit witness. Use the complete deadline-roster correction for comparisons.
+
+Strict requires a better current lineup score, equal final membership and
+free transfers, equivalent hit costs each week, and at least as much bank
+at the end. It tests snapshot prices, the combined strong forecasts, and
+an adverse subset that withholds offsetting favorable predictions. The
+matched paths contain no chip moves, and the incumbent chip decision remains
+in place. A terminal FT has zero value if the horizon reaches the last
+deadline. In the historical corpus the price forecast arms collapse because
+there are no archived forecasts. Generated tests check their separate logic.
+
+### Full-season chips-on development checks
+
+| Profile | 2023–24 | 2024–25 | 2025–26 | Net control → strict | Hits | Chip uses |
+|---|---:|---:|---:|---:|---:|---:|
+| Balanced | −25 | +156 | +7 | 6906 → 7044 | 2 → 2 | 14 → 14 |
+| Aggressive | −29 | −8 | +76 | 6983 → 7022 | 6 → 7 | 13 → 14 |
+| Conservative | 0 | −45 | 0 | 6941 → 6896 | 0 → 0 | 13 → 15 |
+
+Balanced loses 18 points when the largest positive season is left out.
+Aggressive loses 37 without its positive season, and conservative declines
+overall. The signs vary across profiles and seasons. Nine disjoint windows
+are three season clusters, and the full-season profile comparisons reuse
+the same three seasons. Neither pool supplies independent validation.
+
+### Paired intervention diagnostic
+
+Of 84 ordinary decisions screened in 12 development windows, 14 met strict
+criteria with the incumbent continuation and 17 met them without it. The
+diagnostic forked the first eligible decision in each of ten windows. A and
+D are the same production policy. B commits at the next deadline if legal,
+affordable and hit-free, while letting normal replanning stand when it already
+executes the package. C replans without a commitment. All branches replan
+normally after the execution deadline.
+
+| Arm | Net tail points | Gross tail points | Transfers | Hits | Chips |
+|---|---:|---:|---:|---:|---:|
+| A/D immediate | 4321 | 4325 | 63 | 1 | 1 |
+| B delay and commit | 4309 | 4309 | 67 | 0 | 2 |
+| C delay and replan | 4304 | 4304 | 67 | 0 | 2 |
+
+C executed the package on the specified deadline eight times and displaced
+it twice. No sampled package became infeasible. Eight quotes changed between
+the two deadlines. C gained 12 realized points on the roll weeks versus a
+projected 5.10, then lost 29 across the remaining tails. B matched C when C
+already made the package. The two displacements swung points in opposite
+directions, leaving C five behind B. Neither full package was executed later
+in its replay window. Across those cases the four focal-player forecasts
+changed by at most 0.117 xP and their availability classifications held.
+Displacement did not require substantial new news about the focal player. The remaining 12-point gap between B
+and A includes different squads, later actions and chip use, even though B
+executed the intended package. Replanning alone does not explain the result.
+The old immediate FT-credit comparison agreed with none of the 14 screened
+strict reversals. That proxy counts a transfer before the path spends it.
+Removing terminal value from the broad matched scorer was the cleaner
+isolated experiment, and produced identical scores and reversal counts
+across all nine windows.
+
+**Decision: REJECT all tested overrides for rollout.** The calendar and
+registration corrections improve the instrument. The diagnosed delay paths
+do not show a reliable improvement in realized decisions. Retain the
+experiments behind explicit options. An independent release panel needs
+unexposed as-of evidence, positive paired net points at the season level,
+no material risk-profile or season decline, and the existing runtime and hit
+guards. No such panel is currently available. The conditional comparison
+can describe a useful choice in an individual deadline. It is not a
+calibrated prediction of the manager's next decision.
+
+Commands are recorded in `experiments/configs/transfer-timing-components.mjs`,
+`experiments/configs/transfer-timing-seasons.mjs` and
+`scripts/timing-diagnostic.mjs`.
+
+The [preservation and validation notes](transfer-timing/README.md) contain the
+offline reproduction steps, per-cell results, and frozen prospective protocol.
