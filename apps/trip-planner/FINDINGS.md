@@ -30,9 +30,9 @@ centre and skipped without a word), so every unrated row became visible.
 
 **Decision: Nominatim by name and city, started by the traveller, answers
 stored on the item (2026-12-09, revised 2026-12-10).** The app already used
-Nominatim for cities. Asked for the place NAME with the city ("Kinkaku-ji,
-Kyoto") it finds landmarks, museums, stations and many restaurants; asked
-for a Japanese street address it finds nothing. `osmQueriesFor` sends the
+Nominatim for cities. Searching by name and city can identify a venue,
+but an English name may miss one mapped only under its Japanese name.
+`osmQueriesFor` sends the
 head of the Maps query with the city, then alone, then the title's first
 named place only when the query is a bare name (an address already says
 which place it is, and a one-word title like "Ramen" would find any ramen
@@ -48,6 +48,23 @@ place" is `{ src: 'manual', status: 'none' }`. `geo` is separate from
 `place` on purpose: Google's record keeps its own 29-day rule, and nothing
 automatic writes or overwrites it. The key is `query@city`, so editing the
 Maps query or the city makes it a new question.
+
+**Japanese addresses.** A previous measurement on 2026-12-11 (not repeated
+for this change) examined 21 unresolved Japanese stops with romanized street
+addresses. The app's name search resolved 15. Of the six remaining, an
+address-only search returned a point of interest at the exact house number
+for three. Two were the intended venue and one was a different business in
+the same building. Two searches returned only the district and one returned
+nothing. Nominatim can sometimes locate a Japanese address, but even a house
+number match cannot reliably identify a venue. We intentionally omitted an
+address fallback for that reason. Use **Save point** for a verified location.
+
+**Day scope.** The day card's **Fix locations** used the date only to scroll
+the whole-trip list. Pressing lookup could silently start several minutes of
+work for unrelated days. The list, count and job now use the place keys whose
+dates include that day. A shared key still saves to all matching rows. The
+job keeps its original scope when the dialog changes. **Place locations**
+in the trip menu still covers the whole trip.
 
 **Why it no longer runs by itself (review, 2026-12-10).** The first version
 searched every unlocated place after each render. The policy accepts use
@@ -189,9 +206,14 @@ located stay) is unchanged: it is labelled with the city, a decision of
 
 **What it does not solve.** A venue OpenStreetMap does not have, or has only
 under a name the search cannot reach, stays "not found on the map"; small
-restaurants are the usual case, and the typed point is the answer. A hotel
-whose Google point expired is re-anchored by the existing stay lookup
-(billed, one per stay, as before).
+restaurants are the usual case, and the typed point is the answer.
+
+**Automatic lookups.** On render, `wantVenue` and `queueVenueLookups` still
+top up missing points through Photon in the device-local venue cache.
+PR #731 removed the automatic Google stay lookup on load. At 29 days from
+lookup, `normalizePlaceRecord` drops the Google coordinates and retains the
+place ID as stale. Loading the trip no longer refreshes those coordinates
+through a billed stay lookup.
 
 **Test traps.** The browser suites refuse Nominatim by default and nothing
 is searched until a test presses the lookup button, so a cold cache reads
@@ -4172,17 +4194,13 @@ falls into whatever the `else` branch happens to be.
 
 ## An unlocated stay has to say so, where the stay is (2026-09-06)
 
-**The report.** The owner's hotel could not be identified for a whole session -
-their stay was titled `TalaYon Hotel Phi Phi Island`, a name no business has
-(Photon's top hits for it are hotels in Bali and the Philippines; the real one
-is `Chao Koh Phi Phi Hotel & Resort`). The lookup honestly refused it, which is
-**correct**: after the 2026-09-06 coordinate round the app declines rather than
-falling back to a centroid. The problem was that it declined in silence.
+**The problem.** A stay entered under an informal name may have no
+confident match. Refusing to guess protects the traveller from distances
+measured from the wrong building. The failure was silent on the stay itself.
 
-The only sign anywhere was `1 not located`, in small grey text, in the day
-footer, beside four rows that HAD resolved. That reads as a rounding note, not
-as "your hotel is not on the map and every distance on this day is measured from
-nothing". The traveller reasonably assumed the hotel was fine.
+A small `1 not located` in the day footer did not identify the missing stop.
+When the stay anchors the route, the traveller needs to know why the first
+leg has no reliable distance and which name to correct.
 
 **The app already knew how to say this.** `paintRatingSlot` renders
 `placeStateLabel` on the assistant's own cards - "Not found on Google",
@@ -4207,7 +4225,7 @@ testing for null reports "located" about a hotel nobody found.
 **Where it renders, and why both places are needed.** A stay is a ROW only on
 its check-in and check-out days (`dayEventsFor` pushes `checkin` on startDate and
 `checkout` on endDate). On every night in between it is the day's ANCHOR and
-nothing else - which is most of a stay, and exactly where the owner was reading.
+nothing else. The stay row alone cannot show a warning on those days.
 So:
   - the stay's own row carries `Location not verified` (check-out is suppressed,
     as its cost and Maps cells already are: it repeats a booking);
