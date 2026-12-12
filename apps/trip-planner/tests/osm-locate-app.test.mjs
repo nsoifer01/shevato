@@ -18,6 +18,7 @@
 // The counts are of the requests the stub saw, decided by the fixture, never
 // read back from the app.
 import { test } from 'node:test';
+import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { bootApp, makeStorage, item, trip, dbOf, LS_KEY, target } from './app-harness.mjs';
 
@@ -283,4 +284,123 @@ test('an expired Google point is DELETED from storage on load, not just ignored;
   assert.doesNotMatch(raw, /2\.3376/, 'the expired coordinate is gone from the stored bytes');
   assert.deepEqual([fresh.lat, fresh.lon], [48.86, 2.3266]);
   assert.deepEqual(app.errors, []);
+});
+
+const dayA = '2096-03-04', dayB = '2096-03-05';
+function scopedTrip({ shared = false, pair = false, gate } = {}) {
+  const stop = (id, title, startDate) => item({ id, title, startDate, location: 'Zorbopolis' });
+  const rows = [stop('a', 'Quillberry Hall', dayA), stop('b', 'Fizzleaf Tower', dayB)];
+  if (shared) rows.push(stop('repeat', 'Quillberry Hall', dayB));
+  if (pair) rows.push(stop('second', 'Wispfruit Dome', dayA));
+  const storage = makeStorage({ [LS_KEY]: dbOf([trip('scope', 'Synthetic days', rows)]) });
+  const log = [];
+  const app = bootApp({ storage, online: true, fetch: async url => {
+    if (url.includes('geo-provider.json')) return Response.json({});
+    const q = nominatimQ(url);
+    if (!q) throw new Error('Unexpected service');
+    log.push(q);
+    if (gate) await gate;
+    const name = q.split(',')[0];
+    const city = name === 'Zorbopolis';
+    return Response.json([{ name, lat: '0.12345', lon: '-0.12345', importance: 0.9,
+      class: city ? 'place' : 'tourism', type: city ? 'city' : 'museum',
+      addresstype: city ? 'city' : 'tourism', address: { city: 'Zorbopolis', country_code: 'zz' } }]);
+  } });
+  return { app, storage, log, list: app.$('#placesList'), job: app.$('#placesJob') };
+}
+
+test('scope: Fix locations lists and counts only the selected day', async () => {
+  const { app, list, job, log } = scopedTrip();
+  await app.dayAct('fix-places', dayA);
+  assert.match(list.innerHTML, /Quillberry Hall/);
+  assert.doesNotMatch(list.innerHTML, /Fizzleaf Tower/);
+  assert.match(app.$('#placesTitle').textContent, /Mar 4, 2096/);
+  assert.match(job.innerHTML, /Look up 1 place for Mar 4, 2096/);
+  assert.deepEqual(log, []);
+});
+
+test('scope: day lookup saves its point and leaves another day untouched', async () => {
+  const { app, storage, log } = scopedTrip();
+  await app.dayAct('fix-places', dayA);
+  clickPlaces(app, 'job');
+  await pump(app);
+  assert.deepEqual(log, ['Zorbopolis', 'Quillberry Hall Zorbopolis']);
+  assert.equal(byId(storage, 'a').geo.status, 'ok');
+  assert.equal(byId(storage, 'b').geo, undefined);
+});
+
+test('scope: trip menu clears the day and looks up both dates', async () => {
+  const { app, storage, list, job } = scopedTrip();
+  await app.dayAct('fix-places', dayB);
+  await app.menu('places');
+  assert.doesNotMatch(app.$('#placesTitle').textContent, /Mar 5/);
+  assert.match(list.innerHTML, /Quillberry Hall/);
+  assert.match(list.innerHTML, /Fizzleaf Tower/);
+  assert.match(job.innerHTML, /Look up 2 places on OpenStreetMap/);
+  clickPlaces(app, 'job');
+  await pump(app);
+  for (const id of ['a', 'b']) assert.equal(byId(storage, id).geo.status, 'ok');
+});
+
+test('scope: a shared key appears on both days and one lookup persists on both rows', async () => {
+  const { app, storage, list, log, job } = scopedTrip({ shared: true });
+  for (const date of [dayB, dayA]) {
+    await app.dayAct('fix-places', date);
+    assert.match(list.innerHTML, /Quillberry Hall/);
+  }
+  clickPlaces(app, 'job');
+  await pump(app);
+  assert.equal(byId(storage, 'a').geo.status, 'ok');
+  assert.deepEqual(byId(storage, 'repeat').geo, byId(storage, 'a').geo);
+  assert.equal(byId(storage, 'b').geo, undefined);
+  await app.dayAct('fix-places', dayB);
+  assert.match(job.innerHTML, /Look up 1 place for Mar 5, 2096/);
+  assert.equal(log.length, 2);
+});
+
+test('scope: a resolved day offers no job even when another day needs one', async () => {
+  const { app, job } = scopedTrip();
+  await app.dayAct('fix-places', dayA);
+  clickPlaces(app, 'job');
+  await pump(app);
+  await app.dayAct('fix-places', dayB);
+  assert.match(job.innerHTML, /data-pl="job"/);
+  await app.dayAct('fix-places', dayA);
+  assert.doesNotMatch(job.innerHTML, /data-pl="job"/);
+});
+
+test('scope: navigating during a job preserves its progress, work and ownership', async () => {
+  const { promise, resolve } = Promise.withResolvers();
+  const { app, job, storage, log } = scopedTrip({ pair: true, gate: promise });
+  await app.dayAct('fix-places', dayA);
+  assert.match(job.innerHTML, /Look up 2 places for Mar 4, 2096/);
+  clickPlaces(app, 'job');
+  await pump(app);
+  await app.dayAct('fix-places', dayB);
+  assert.match(job.innerHTML, /Looking up 1 of 2.*Mar 4, 2096/);
+  assert.doesNotMatch(job.innerHTML, /data-pl="job"/);
+  clickPlaces(app, 'job');
+  await app.menu('places');
+  await pump(app);
+  assert.match(job.innerHTML, /Looking up 1 of 2.*Mar 4, 2096/);
+  resolve();
+  await pump(app);
+  assert.deepEqual(log, ['Zorbopolis', 'Quillberry Hall Zorbopolis', 'Wispfruit Dome Zorbopolis']);
+  assert.equal(byId(storage, 'b').geo, undefined);
+  assert.equal(storage.json(LS_KEY).trips[0].geoJob, undefined);
+});
+
+test('a shared view refuses both the trip menu and a direct lookup click', async () => {
+  const plan = trip('readonly', 'Synthetic share', [
+    item({ title: 'Quillberry Hall', startDate: dayA, location: 'Zorbopolis' }),
+  ]);
+  const hash = '#share=' + deflateSync(JSON.stringify({ version: 1, trip: plan })).toString('base64url');
+  const log = [];
+  const app = bootApp({ hash, online: true, fetch: stubNominatim(log) });
+  await app.until(() => app.bodyHas('tp-shared'));
+  await app.menu('places');
+  assert.equal(app.$('#placesOverlay').classList.contains('open'), false);
+  clickPlaces(app, 'job');
+  await pump(app);
+  assert.deepEqual(log, []);
 });

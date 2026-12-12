@@ -23,7 +23,7 @@
   // js/app.js, in index.html and in sw.js's PRECACHE list alike. Bumping the
   // cache-buster without bumping this number is what made "build 31" outlive
   // v=32..38 and stop identifying anything.
-  const TP_BUILD = 110;
+  const TP_BUILD = 111;
   const LS_KEY = 'trip-planner:v1';
   // Which trip THIS DEVICE has open. Navigation, not data: it is not part of
   // the synced value and is deliberately absent from app-sync-init.js's key
@@ -7716,6 +7716,7 @@
   try { localStorage.removeItem('trip-planner:osm-miss:v1'); } catch { /* best-effort */ }
   // the running job, or null: { tripId, done, total, stop, outcome }
   let osmJob = null;
+  let osmStarting = false;
   // key -> 'unavailable' for places a job could not ask (service down,
   // switched off, rate-limited), for the strip; cleared by the next job
   const osmState = new Map();
@@ -7743,12 +7744,13 @@
   // about: no usable point from anything (Google, the traveller, an earlier
   // job), no stored "not found" or "choose one" for the key it has NOW, not
   // marked "not a place", and a city to judge an answer against.
-  function osmWork(trip) {
+  function osmWork(trip, entries) {
+    const keys = entries && new Set(entries.map(e => e.key));
     const byKey = new Map();
     for (const it of trip.items) {
       if (!isRouteStop(it) || isTravelLeg(it) || !isPlaceType(it)) continue;
       const lookup = placeFor(it, trip);
-      if (!lookup || !lookup.key || byKey.has(lookup.key)) continue;
+      if (!lookup || !lookup.key || byKey.has(lookup.key) || (keys && !keys.has(lookup.key))) continue;
       const rec = canonicalPointFor(it, lookup);
       if (rec && validCoord(rec.lat, rec.lon)) continue;
       if (itemGeoState(it, lookup.key)) continue;
@@ -7761,18 +7763,19 @@
 
   // Starts a job for the open trip. Resolves to what happened, for the dialog:
   // { ok, reason?, asked, found, ambiguous, notfound }.
-  async function startOsmJob() {
+  async function startOsmJob(date) {
     const trip = activeTrip();
     if (!trip || sharedMode) return { ok: false, reason: 'shared' };
-    if (osmJob) return { ok: false, reason: 'running' };
+    if (osmStarting || osmJob) return { ok: false, reason: 'running' };
     if (!navigator.onLine) return { ok: false, reason: 'offline' };
     if (geoLeaseActive(trip.geoJob, GEO_DEVICE, Date.now())) return { ok: false, reason: 'elsewhere' };
-    const work = osmWork(trip);
+    const work = osmWork(trip, date && placesEntries(trip, date));
     if (!work.length) return { ok: true, asked: 0, found: 0, ambiguous: 0, notfound: 0 };
-    await loadGeoProvider();
+    osmStarting = true;
+    try { await loadGeoProvider(); } finally { osmStarting = false; }
     if (!geoProvider.enabled) return { ok: false, reason: 'disabled' };
     osmState.clear();
-    const job = osmJob = { tripId: trip.id, done: 0, total: work.length, stop: false, pending: new Set(work.map(w => w.key)),
+    const job = osmJob = { date, tripId: trip.id, done: 0, total: work.length, stop: false, pending: new Set(work.map(w => w.key)),
       requests: 0, found: 0, ambiguous: 0, notfound: 0, reason: '' };
     const lease = () => { const t = db.trips.find(x => x.id === job.tripId); if (t) t.geoJob = { by: GEO_DEVICE, until: Date.now() + OSM_LEASE_MS }; };
     lease();
@@ -7864,8 +7867,8 @@
   // from and open to correction. Everything written here is the traveller's
   // own action and goes through the normal save (undoable, synced).
   let placesJobMsg = '';
-  let placesFocusDate = '';
-  function placesEntries(trip) {
+  let placesDate = '';
+  function placesEntries(trip, date) {
     const byKey = new Map();
     for (const it of trip.items) {
       if (!isPlaceType(it) || isTravelLeg(it) || it.status === 'cancelled' || !isPlanOn(it)) continue;
@@ -7892,6 +7895,7 @@
       else if (osmStateOf(e.key) === 'unavailable') state = 'unavailable';
       else state = itemGeoState(first, e.key) || (pr && pr.stale ? 'expired' : 'new');
       const dates = [...new Set(e.items.map(x => x.startDate).filter(Boolean))].sort();
+      if (date && !dates.includes(date)) continue;
       out.push({ ...e, state, point, own, dates, title: displayTitle(first) });
     }
     const rank = { choose: 0, ambiguous: 0, notfound: 1, unavailable: 1, expired: 1, new: 2, locating: 2, none: 4 };
@@ -7912,31 +7916,31 @@
   };
   function openPlacesDialog(date) {
     if (!activeTrip()) return;
-    placesFocusDate = isIsoDate(date) ? date : '';
+    placesJobMsg = '';
+    placesDate = isIsoDate(date) ? date : '';
     openOverlay('#placesOverlay');
     renderPlacesDialog();
-    const row = placesFocusDate && document.querySelector(`#placesList .pl-row[data-dates~="${placesFocusDate}"]`);
-    if (row) row.scrollIntoView({ block: 'center' });
   }
   function renderPlacesDialog() {
     const ov = document.getElementById('placesOverlay');
     if (!ov || !ov.classList.contains('open')) return;
     const trip = activeTrip();
     if (!trip) return;
-    const entries = placesEntries(trip);
+    const entries = placesEntries(trip, placesDate);
+    $('#placesTitle').textContent = placesDate ? `Place locations · ${fmtDate(placesDate)}` : 'Place locations';
     const located = entries.filter(e => ['manual', 'chosen', 'osm', 'google'].includes(e.state));
     const open = entries.filter(e => !located.includes(e) && e.state !== 'none');
     const none = entries.filter(e => e.state === 'none');
     $('#placesCount').textContent = `${located.length} of ${located.length + open.length} located`;
-    const work = osmJob ? [] : osmWork(trip);
+    const work = osmJob ? [] : osmWork(trip, placesDate && entries);
     const ro = sharedMode;
     let job = '';
     if (osmJob) {
-      job = `<p class="pl-status">Looking up ${osmJob.done + 1 > osmJob.total ? osmJob.total : osmJob.done + 1} of ${osmJob.total} on OpenStreetMap, one request a second…</p>
+      job = `<p class="pl-status">Looking up ${osmJob.done + 1 > osmJob.total ? osmJob.total : osmJob.done + 1} of ${osmJob.total} for ${osmJob.date ? fmtDate(osmJob.date) : 'the whole trip'} on OpenStreetMap, one request a second…</p>
         <button type="button" class="btn ghost" data-pl="stop">Stop</button>`;
     } else if (!ro && work.length) {
       const mins = Math.max(1, Math.ceil(work.length * 2.5 * 1.1 / 60));
-      job = `<button type="button" class="btn primary" data-pl="job">Look up ${work.length} place${work.length === 1 ? '' : 's'} on OpenStreetMap</button>
+      job = `<button type="button" class="btn primary" data-pl="job">Look up ${work.length} place${work.length === 1 ? '' : 's'} ${placesDate ? `for ${fmtDate(placesDate)}` : 'on OpenStreetMap'}</button>
         <p class="hint">Sends each place's name and city (never notes or bookings) to OpenStreetMap's Nominatim, one request a second: up to about ${mins} min. Answers are saved with the trip, so no place is looked up twice, on any device.</p>`;
     }
     if (placesJobMsg) job += `<p class="pl-status">${esc(placesJobMsg)}</p>`;
@@ -7992,10 +7996,12 @@
     const act = btn.dataset.pl;
     if (act === 'job') {
       placesJobMsg = '';
-      startOsmJob().then(r => {
+      const date = placesDate;
+      startOsmJob(date).then(r => {
+        if (date !== placesDate || r.reason === 'running') return;
         const why = { offline: 'You are offline.', elsewhere: 'A lookup is running on another device; try again in a few minutes.',
           disabled: 'Place lookup is switched off for now.', network: 'The map search stopped answering; the rest are not looked up.',
-          cap: 'Stopped at the request limit for one lookup; run it again for the rest.', running: 'A lookup is already running.' };
+          cap: 'Stopped at the request limit for one lookup; run it again for the rest.' };
         placesJobMsg = r.ok
           ? `Looked up: ${r.found} found, ${r.ambiguous} need${r.ambiguous === 1 ? 's' : ''} a choice, ${r.notfound} not found.`
           : `${why[r.reason] || 'The lookup stopped.'}${r.found || r.ambiguous || r.notfound ? ` Before that: ${r.found} found, ${r.ambiguous} to choose, ${r.notfound} not found.` : ''}`;
