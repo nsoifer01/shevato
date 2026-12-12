@@ -1,0 +1,239 @@
+diff --git a/apps/fpl-planner/js/engine/planner.js b/apps/fpl-planner/js/engine/planner.js
+index f1a46bc..c809a8a 100644
+--- a/apps/fpl-planner/js/engine/planner.js
++++ b/apps/fpl-planner/js/engine/planner.js
+@@ -45,0 +46 @@ import {
++import { compareTransferTiming } from '../../scripts/lib/transfer-timing.mjs';
+@@ -236,0 +238,4 @@ export function resolveOptions(options, rules, gw) {
++    transferTiming: options.transferTiming === 'strict' ? 'strict' : options.transferTiming === true,
++    timingIncumbentOnly: options.timingIncumbentOnly === true,
++    timingKeepContinuation: options.timingKeepContinuation !== false,
++    timingTerminalValue: options.timingTerminalValue !== false,
+@@ -489 +494 @@ export function gameweekPoints(row, chip, hitCostPoints = 0) {
+-function planFromScored(scored, { squadState, gameState, rules, cfg, gw, certainty, baseGw }) {
++export function planFromScored(scored, { squadState, gameState, rules, cfg, gw, certainty, baseGw }) {
+@@ -527,0 +533 @@ function planFromScored(scored, { squadState, gameState, rules, cfg, gw, certain
++    objective: scored.objective,
+@@ -920,29 +926 @@ export async function buildPlan({ gameState, squadState, options = {}, onProgres
+-  const plan = planFromScored(primary, { squadState: workingSquad, gameState, rules, cfg, gw, certainty: 'current' });
+-  const rollMargin = isDraft ? 0 : rollMarginValue(workingSquad, rules, cfg.rollBonus);
+-  plan.alternatives = alternatives.map(s => alternativeFrom(s, plan, primary, gameState, cfg.hitMarginPoints, isDraft ? 0 : cfg.rollBonus, rollMargin));
+-
+-  const explainContext = {
+-    squadState: workingSquad,
+-    projections,
+-    gameState,
+-    rules,
+-    horizon: cfg.horizon,
+-    discount: cfg.discount,
+-    risk: cfg.risk,
+-    rollBonus: cfg.rollBonus,
+-    hitMarginPoints: cfg.hitMarginPoints,
+-    trajectory: primary.trajectory,
+-    chipEvaluation,
+-    scored: primary,
+-    scoredList,
+-    // The explanation's "draft" is wider than the search's: a manual squad
+-    // (typed in or restored from a snapshot before GW1) is planned like an
+-    // owned squad, but it is still a pre-season opening fifteen and must be
+-    // narrated as one. Explaining it with the in-season vocabulary is how a
+-    // restored squad came to be told to "Roll your transfer" while the header
+-    // said transfers were unlimited.
+-    isDraft: isDraft || squadState.source === 'manual',
+-    rollValue: rollMargin,
+-  };
+-  plan.explanation = explainPlan(plan, explainContext);
+-
++  let plan = planFromScored(primary, { squadState: workingSquad, gameState, rules, cfg, gw, certainty: 'current' });
+@@ -964,2 +942,2 @@ export async function buildPlan({ gameState, squadState, options = {}, onProgres
+-  const future = buildFuturePlans({
+-    plan, squadState: workingSquad, projections: futureProjections, gameState, rules, cfg, gw, chipEvaluation,
++  let future = buildFuturePlans({
++    plan, squadState: workingSquad, projections: futureProjections, gameState, rules, cfg, gw,
+@@ -967,0 +946,58 @@ export async function buildPlan({ gameState, squadState, options = {}, onProgres
++  let timing = null;
++  const roll = cfg.transferTiming && scoredList.find(s => !s.chip && !s.transferCount);
++  if (cfg.transferTiming && !cfg.pathPlanning && roll && primary.transferCount && !primary.chip
++    && !primary.acct.hits && cfg.horizon > 1 && !isUnlimited(transferStateOf(workingSquad, rules))) {
++    timing = compareTransferTiming({
++      primary, candidates: scoredList, continuation: cfg.timingKeepContinuation ? future.map(row => row.plan) : [],
++      squadState: workingSquad, projections, gameState, rules, cfg, gw,
++      bankedValue: count => cfg.timingTerminalValue ? bankedValueOf(count, cfg.rollBonus) : 0,
++      strict: cfg.transferTiming === 'strict', incumbentOnly: cfg.timingIncumbentOnly,
++    });
++    if (timing?.reverse) {
++      const retained = future.map(({ plan }) => ({
++        transfersOut: cfg.timingKeepContinuation ? plan.transfersOut.slice() : [],
++        transfersIn: cfg.timingKeepContinuation ? plan.transfersIn.slice() : [],
++      }));
++      if (timing.targetGw !== null) {
++        const moves = retained[timing.targetGw - gw - 1];
++        moves.transfersOut.push(...timing.transfersOut);
++        moves.transfersIn.push(...timing.transfersIn);
++      }
++      primary = roll;
++      alternatives = scoredList.filter(s => s !== primary).slice(0, MAX_ALTERNATIVES);
++      plan = planFromScored(primary, { squadState: workingSquad, gameState, rules, cfg, gw, certainty: 'current' });
++      future = buildFuturePlans({
++        plan,
++        squadState: workingSquad, projections: futureProjections, gameState, rules, cfg, gw, forced: retained,
++      });
++    }
++  }
++  if (timing) plan.transferTiming = timing;
++  const rollMargin = isDraft ? 0 : rollMarginValue(workingSquad, rules, cfg.rollBonus);
++  plan.alternatives = alternatives.map(s => alternativeFrom(s, plan, primary, gameState, cfg.hitMarginPoints, isDraft ? 0 : cfg.rollBonus, rollMargin));
++
++  const explainContext = {
++    squadState: workingSquad,
++    projections,
++    gameState,
++    rules,
++    horizon: cfg.horizon,
++    discount: cfg.discount,
++    risk: cfg.risk,
++    rollBonus: cfg.rollBonus,
++    hitMarginPoints: cfg.hitMarginPoints,
++    trajectory: primary.trajectory,
++    chipEvaluation,
++    scored: primary,
++    scoredList,
++    // The explanation's "draft" is wider than the search's: a manual squad
++    // (typed in or restored from a snapshot before GW1) is planned like an
++    // owned squad, but it is still a pre-season opening fifteen and must be
++    // narrated as one. Explaining it with the in-season vocabulary is how a
++    // restored squad came to be told to "Roll your transfer" while the header
++    // said transfers were unlimited.
++    isDraft: isDraft || squadState.source === 'manual',
++    rollValue: rollMargin,
++  };
++  plan.explanation = explainPlan(plan, explainContext);
++
+@@ -1333 +1369 @@ function reconcileChipEvaluation(chipEvaluation, primary, scoredList, { squadSta
+-function buildFuturePlans({ plan, squadState, projections, gameState, rules, cfg, gw, chipEvaluation }) {
++function buildFuturePlans({ plan, squadState, projections, gameState, rules, cfg, gw, forced }) {
+@@ -1349 +1385,4 @@ function buildFuturePlans({ plan, squadState, projections, gameState, rules, cfg
+-    if (cfg.futureTransfers) {
++    if (forced) {
++      const c = normalizeCandidate(forced[k - 1], { squadState: state, rules });
++      candidates = [c];
++    } else if (cfg.futureTransfers) {
+diff --git a/apps/fpl-planner/js/ui/dashboard.js b/apps/fpl-planner/js/ui/dashboard.js
+index 6b981ce..7b4e140 100644
+--- a/apps/fpl-planner/js/ui/dashboard.js
++++ b/apps/fpl-planner/js/ui/dashboard.js
+@@ -264,0 +265,37 @@ function transferSide({ dir, playerId, gameState, projections, gw, horizon, now
++function transferTimingNote(plan, gameState) {
++  const timing = plan.transferTiming;
++  if (!timing) return null;
++  const { now, wait, targetGw, waitForecast, nowForecast } = timing;
++  const names = ids => ids.map(id => describePlayer(gameState, id).name).join(', ');
++  const delayed = targetGw === null
++    ? 'Keeping the current players'
++    : `Selling ${names(timing.transfersOut)} and buying ${names(timing.transfersIn)} in GW${targetGw}`;
++  const week = targetGw === null ? wait.weeks.length - 1 : targetGw - plan.gw;
++  const parts = [
++    `${delayed} has a planning score of ${xp(wait.score)} versus ${xp(now.score)} for acting now over the same gameweeks.`,
++    `GW${plan.gw + 1} starts with ${wait.weeks[0].freeTransfersNextGw} free transfers if you roll or ${now.weeks[0].freeTransfersNextGw} if you act.`,
++  ];
++  if (nowForecast && waitForecast) {
++    const immediateBank = nowForecast.weeks[week].bankTenths;
++    const delayedBank = waitForecast.weeks[week].bankTenths;
++    if (immediateBank !== now.weeks[week].bankTenths || delayedBank !== wait.weeks[week].bankTenths) {
++      parts.push(`If the forecast price changes happen, the bank at GW${plan.gw + week} is ${formatMoney(immediateBank)} for acting now or ${formatMoney(delayedBank)} for waiting.`);
++      if (timing.changesBeforeDeadline) parts.push('Some forecast changes are due before this deadline.');
++    }
++  } else if (!waitForecast || !nowForecast) {
++    parts.push(`The forecast price scenario makes the ${!waitForecast ? 'waiting' : 'immediate'} route unaffordable.`);
++  }
++  const deltas = [
++    ['projected lineup and captain points', wait.points - now.points],
++    ['transfer hits', now.hits - wait.hits],
++    ['remaining free transfers', wait.terminal - now.terminal],
++    ['the risk adjustment', wait.variance - now.variance],
++  ];
++  const sign = timing.reverse ? 1 : -1;
++  deltas.sort((a, b) => sign * (b[1] - a[1]));
++  const reason = sign * deltas[0][1] > 0 && (timing.reverse || now.score >= wait.score)
++    ? `The main advantage comes from ${deltas[0][0]}.`
++    : 'The timing check favors the current plan under the affordability and hit constraints.';
++  return el('div', { class: 'fpl-card-sub', text: [reason, ...parts].join(' ') });
++}
++
+@@ -285,0 +323 @@ export function transfersCard({ bundle, gameState, now = Date.now(), clubNotice
++  const timing = transferTimingNote(plan, gameState);
+@@ -288 +326 @@ export function transfersCard({ bundle, gameState, now = Date.now(), clubNotice
+-    const body = roll && roll.reasons && roll.reasons.length
++    const body = timing ? 'Reassess the move at the next deadline.' : roll && roll.reasons && roll.reasons.length
+@@ -296,0 +335 @@ export function transfersCard({ bundle, gameState, now = Date.now(), clubNotice
++      ...(timing ? [timing] : []),
+@@ -325 +364 @@ export function transfersCard({ bundle, gameState, now = Date.now(), clubNotice
+-  return card(`This gameweek: ${plan.transferCount} ${plural(plan.transferCount, 'transfer')}`, [...rows, money]);
++  return card(`This gameweek: ${plan.transferCount} ${plural(plan.transferCount, 'transfer')}`, [...rows, ...(timing ? [timing] : []), money]);
+@@ -596,0 +636 @@ export function whyCard({ bundle, gameState, open = false, onToggle = null, sour
++  const timing = transferTimingNote(plan, gameState);
+@@ -598,0 +639 @@ export function whyCard({ bundle, gameState, open = false, onToggle = null, sour
++  if (timing) body.push(whyGroup(subhead('Transfer timing'), timing));
+@@ -644 +685 @@ export function whyCard({ bundle, gameState, open = false, onToggle = null, sour
+-  if (ex.rollReason) {
++  if (ex.rollReason && !plan.transferTiming?.reverse) {
+@@ -985 +1026,3 @@ export function alternativesCard({ bundle, open = false, onToggle = null }) {
+-  const note = margin
++  const note = plan.transferTiming?.reverse
++    ? 'These scores compare immediate changes. See Transfer timing for the comparison that includes a later move.'
++    : margin
+diff --git a/apps/fpl-planner/tests/free-hit-scoring.test.mjs b/apps/fpl-planner/tests/free-hit-scoring.test.mjs
+index 223f9a7..300865d 100644
+--- a/apps/fpl-planner/tests/free-hit-scoring.test.mjs
++++ b/apps/fpl-planner/tests/free-hit-scoring.test.mjs
+@@ -141 +141,3 @@ test('B1: the Free Hit plan and its revert both pass the legality gate', async (
+-  const bundle = await buildPlan({ gameState, squadState, options: OPTIONS });
++  const bundle = await buildPlan({ gameState, squadState, options: { ...OPTIONS, transferTiming: true } });
++  assert.equal(bundle.current.chip, 'freehit');
++  assert.equal(bundle.current.transferTiming, undefined);
+@@ -149 +151,2 @@ test('with two free transfers the same world plays a one-hit triple and keeps th
+-  const now = await buildPlan({ gameState, squadState: twoFree, options: OPTIONS });
++  const now = await buildPlan({ gameState, squadState: twoFree, options: { ...OPTIONS, transferTiming: true } });
++  assert.equal(now.current.transferTiming, undefined);
+diff --git a/apps/fpl-planner/tests/ui-transfer-timing.test.mjs b/apps/fpl-planner/tests/ui-transfer-timing.test.mjs
+new file mode 100644
+index 0000000..fed465b
+--- /dev/null
++++ b/apps/fpl-planner/tests/ui-transfer-timing.test.mjs
+@@ -0,0 +1,36 @@
++import { test, after } from 'node:test';
++import assert from 'node:assert/strict';
++import { installDom, textOf } from './helpers/mini-dom.mjs';
++import { transfersCard } from '../js/ui/dashboard.js';
++
++after(installDom());
++
++test('the transfer card quotes the matched timing scores and contingent bank balances', () => {
++  const gw = 7;
++  const pair = { in: 101, out: 102 };
++  const gameState = { rules: { positions: {} }, players: new Map([[101, { webName: 'Player A' }], [102, { webName: 'Player B' }]]) };
++  const nowWeeks = [{ freeTransfersNextGw: 1, bankTenths: 0 }, { bankTenths: 0 }];
++  const waitWeeks = [{ freeTransfersNextGw: 2, bankTenths: 2 }, { bankTenths: 0 }];
++  const timing = {
++    reverse: true, targetGw: gw + 1, transfersIn: [pair.in], transfersOut: [pair.out],
++    now: { points: 50, hits: 0, terminal: 1, variance: 0, score: 51, weeks: nowWeeks },
++    wait: { points: 51, hits: 0, terminal: 1, variance: 0, score: 52, weeks: waitWeeks },
++    nowForecast: { weeks: nowWeeks },
++    waitForecast: { weeks: [waitWeeks[0], { bankTenths: 1 }] },
++    changesBeforeDeadline: true,
++  };
++  const card = transfersCard({
++    bundle: { current: {
++      gw, horizon: 3, transferCount: 0, transferTiming: timing,
++      bankBeforeTenths: 2, moneyInTenths: 0, moneyOutTenths: 0, bankAfterTenths: 2,
++      freeTransfersAfter: 1, freeTransfersNextGw: 2, hits: 0,
++    } },
++    gameState,
++  });
++  const copy = textOf(card);
++  assert.match(copy, /planning score of 52\.0 versus 51\.0/);
++  assert.match(copy, /2 free transfers if you roll or 1/);
++  assert.match(copy, /If the forecast price changes happen/);
++  assert.match(copy, /£0\.1m for waiting/);
++  assert.match(copy, /main advantage comes from projected lineup and captain points/);
++});

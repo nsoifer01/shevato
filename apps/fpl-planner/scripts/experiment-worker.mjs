@@ -108,6 +108,12 @@ async function runCell({ cell, config, arm }) {
       grossPoints: report.totals.grossPoints,
       transfers: report.totals.transfers,
       hits: report.totals.hits,
+      projectedObjective: report.gws.reduce((sum, row) => sum + (row.objective ?? 0), 0),
+      netTransfersBanked: report.gws.filter(row => row.freeTransfers !== null
+        && row.decision.freeTransfersAfter > row.freeTransfers).length,
+      timingChecks: report.gws.filter(row => row.timing).length,
+      timingReversals: report.gws.filter(row => row.timing?.reversed).length,
+      timingGain: report.gws.reduce((sum, row) => sum + (row.timing?.reversed ? row.timing.wait - row.timing.now : 0), 0),
       chips: report.totals.chips.map(c => `${c.chip}@${c.gw}`),
       // What each chip actually returned (backtest.js chipValue), so a chip
       // experiment can read decision quality from the cells, not only points.

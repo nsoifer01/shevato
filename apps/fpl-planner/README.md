@@ -135,6 +135,13 @@ reorders the final ranking.
 says exactly that: near-term official signals are used, later gameweeks assume
 prices unchanged.
 
+### Transfer timing experiment
+
+The timing experiments and prototype explanation are preserved in an
+[offline research patch](experiments/transfer-timing/README.md). The live
+planner and dashboard use their original source. The research patch is loaded
+only by applying it explicitly in a disposable checkout.
+
 ### Pre-season
 
 The 2026/27 season kicked off on 2026-08-21 and GW1 was finalised on 2026-08-25
@@ -1033,16 +1040,23 @@ node apps/fpl-planner/scripts/experiment.mjs \
   --config apps/fpl-planner/experiments/configs/availability.mjs
 ```
 
-**The replay shows each deadline the fixture list as it was known then**
-(registry entry 31). The archive only has the final list, where a postponed
-match sits in its rescheduled double from the first deadline. Fixture ids number
-the original calendar (id n was scheduled in round ceil(n / 10)), so each
-payload shows a moved match in its original round, undated while postponed, and
-dated `FIXTURE_ANNOUNCE_LEAD` (3) gameweeks before the week it moved into
-(`knownFixtureEvent` in `js/engine/backtest.js`). The week being decided always
-reads as the final list does. `opts.fixtureLead` moves the lead; `null` replays
-the final list. It was worth 10 to 17 points a window to chips-on replays and
-nothing measurable chips off.
+**Replay dates and rosters are reconstructed from bounded evidence.** The
+archive holds the final fixture list. Where fixture ids recover the original
+round, a moved match keeps that round until the postponement or actual
+gameweek becomes observable in the replay. The conservative default is
+`fixtureLead: 0`, which reveals the new round in the actual gameweek.
+`fixtureLead: 3` is the prior sensitivity assumption. `null` uses the final
+list as a hindsight witness. When the original round cannot be recovered,
+the conservative run leaves future fixtures undated. Exact announcement
+timestamps are unavailable.
+
+The first match row of the deadline supplies the observed listed price, club,
+position and ownership. In a blank the last observed row carries forward.
+Players without an observation are excluded until the first observed deadline.
+The opening baseline's roster is restricted to that opening pool. A missed
+registration, a club move between a deadline and a fixture, and price changes
+during a blank cannot be dated from these files. Daily forecasts and live
+team news are absent.
 
 **The replay runs production's evidence regime.** At each deadline it rebuilds
 the raw bootstrap-static and fixtures payloads FPL would have served (gameweek 1
@@ -1055,6 +1069,14 @@ all season, a regime production never ran, and every minutes measurement made
 on it described a different model. `--regime seeded` (backtest) or
 `evidenceRegime: 'seeded'` keeps that regime for reference only; seasons
 without a downloaded predecessor cannot be replayed as production.
+
+**Transfer timing diagnostics.** Run `node apps/fpl-planner/scripts/timing-diagnostic.mjs SEASON RISK off`
+to compare the original decision, a next-week commitment when legal and
+hit-free, and a next-week replan. Each disjoint replay window forks at its
+first eligible decision with identical holdings, purchase prices, bank,
+chip ledger and free transfers. The commitment keeps the normal plan when
+that plan already executes the package. The diagnostic records the reason for
+each branch and its realized points. It never forces transfers in the app.
 
 **Calibration, not just points.** `scripts/calibration-report.mjs` replays every
 deadline in the production regime, scores each player's projection against what

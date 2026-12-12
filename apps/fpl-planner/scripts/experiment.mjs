@@ -94,7 +94,7 @@ function gitState() {
 export function fingerprint(seasons) {
   const engineDir = path.join(APP_DIR, 'js', 'engine');
   const engineFiles = fs.readdirSync(engineDir).filter(f => f.endsWith('.js')).map(f => path.join(engineDir, f));
-  const scriptFiles = ['backtest.mjs', 'experiment.mjs', 'experiment-worker.mjs', 'fetch-history.mjs']
+  const scriptFiles = ['backtest.mjs', 'experiment.mjs', 'experiment-worker.mjs', 'fetch-history.mjs', 'lib/transfer-timing.mjs']
     .map(f => path.join(HERE, f))
     .filter(f => fs.existsSync(f));
 

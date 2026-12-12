@@ -137,3 +137,46 @@ test('a dataset whose fixture ids do not number a whole calendar replays its fin
   const partial = buildDataset({ rows, season: '2025-26' });
   assert.equal(originalSchedule(partial), null);
 });
+
+test('conservative fixture evidence never reveals a reschedule in advance', () => {
+  assert.equal(knownFixtureEvent(fixtureById(LATER), 11, { perRound: PER_ROUND }), null);
+  assert.equal(knownFixtureEvent(fixtureById(LATER), 12, { perRound: PER_ROUND }), 12);
+  assert.equal(knownFixtureEvent(fixtureById(EARLIER), 16, { perRound: PER_ROUND }), 20);
+  assert.equal(knownFixtureEvent(fixtureById(EARLIER), 17, { perRound: PER_ROUND }), 17);
+});
+
+test('missing original calendar coverage does not expose the final future schedule', () => {
+  const dataset = { ...DATASET, fixtures: DATASET.fixtures.filter(fixture => fixture.id !== 1) };
+  const accumulator = createAccumulator(dataset, {});
+  const { gameState } = productionGameStateAt(dataset, 1, { rules: RULES, accumulator });
+  const moved = gameState.fixtures.find(fixture => fixture.id === LATER);
+  assert.equal(moved.event, null);
+  assert.equal(moved.kickoff, null);
+  assert.equal(moved.finished, false);
+});
+
+test('future signings, future clubs and later rows in a double cannot revise an earlier deadline', () => {
+  const rows = seasonRows({ [LATER]: 12 });
+  const original = rows.find(row => row.gw === 1 && row.playerId === 112);
+  const destination = rows.find(row => row.gw === 12 && row.fixtureId === LATER && row.playerId % 100 === 12 && row.teamName !== original.teamName);
+  rows.push({ ...destination, playerId: 999, name: 'New signing', valueTenths: 89, selected: 1000000 });
+  rows.push({ ...destination, playerId: 112, name: original.name, valueTenths: 87 });
+  const earlierObservation = rows.find(row => row.playerId === destination.playerId && row.gw === 12 && row.fixtureId !== LATER);
+  const laterObservation = rows.find(row => row.playerId === destination.playerId && row.gw === 12 && row.fixtureId === LATER);
+  assert.ok(earlierObservation && laterObservation, 'test must include two club fixtures');
+  earlierObservation.valueTenths = 51;
+  laterObservation.valueTenths = 99;
+  const dataset = buildDataset({ rows, season: '2025-26' });
+  const at = gw => {
+    const accumulator = createAccumulator(dataset, {});
+    for (let past = 1; past < gw; past++) accumulator.absorb(past);
+    return productionGameStateAt(dataset, gw, { rules: RULES, accumulator }).gameState;
+  };
+  const opening = at(1);
+  assert.equal(opening.players.has(999), false);
+  assert.equal(opening.players.get(112).teamId, dataset.nameToId.get(original.teamName));
+  assert.equal(opening.players.get(112).nowCost, original.valueTenths);
+  const deadline = at(12);
+  assert.equal(deadline.players.get(999).nowCost, 89);
+  assert.equal(deadline.players.get(destination.playerId).nowCost, 51);
+});

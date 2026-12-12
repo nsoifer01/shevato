@@ -41,7 +41,7 @@ import { buildStrength } from './strength.js';
 import { buildProjections, defConComposite } from './projections.js';
 import { optimizeLineup } from './lineup.js';
 import { chooseCaptain } from './captain.js';
-import { buildPlan, PLANNER_PARAMS } from './planner.js';
+import { buildPlan, PLANNER_PARAMS, resolveOptions } from './planner.js';
 import { fixturesForTeam } from './fixtures.js';
 import { fixtureOddsAtDeadline } from './odds.js';
 import { normalizeName, resolveSeasonPair } from './player-identity.js';
@@ -433,7 +433,7 @@ export function buildDataset({ csv, rows, season, identity = null }) {
   const players = new Map();
   let coded = 0;
   for (const [id, list] of playerRows) {
-    list.sort((a, b) => a.gw - b.gw);
+    list.sort((a, b) => a.gw - b.gw || String(a.kickoff || "").localeCompare(String(b.kickoff || "")));
     const last = list[list.length - 1];
     // NEVER `code: id`. The element id is this season's row number and calling
     // it a code is how a season-scoped value ends up in a field whose whole
@@ -1089,26 +1089,19 @@ export function createAccumulator(dataset, { priorDataset = null, priorWeight = 
   };
 }
 
-// Price at the deadline of `gw`. Prices lock when the deadline passes, so the
-// value column of gameweek gw is pre deadline information. Everything else in
-// that row is not, and nothing else is read from it here.
-function priceAt(player, gw) {
-  let price = null;
+// The archive records deadline list values and ownership on match rows.
+// Use the first current-week row if present, otherwise the most recent
+// observation. Entrants without an observation are excluded until their
+// first known deadline. A later fixture within a double can never override
+// that deadline's first observation.
+function registrationAt(player, gw) {
+  let observed = null;
   for (const row of player.rows) {
     if (row.gw > gw) break;
-    price = row.valueTenths;
+    if (row.gw === gw) return row;
+    observed = row;
   }
-  if (price === null && player.rows.length) price = player.rows[0].valueTenths;
-  return price || 0;
-}
-
-function ownershipAt(player, gw) {
-  let selected = 0;
-  for (const row of player.rows) {
-    if (row.gw > gw) break;
-    selected = row.selected;
-  }
-  return selected;
+  return observed;
 }
 
 const per90 = (value, minutes) => (minutes > 0 ? (value * 90) / minutes : 0);
@@ -1130,7 +1123,8 @@ export function gameStateAt(dataset, gw, { rules, accumulator, featureHook = nul
   const players = new Map();
   for (const p of dataset.players.values()) {
     const t = accumulator.totalsFor(p.id) || EMPTY_TOTALS();
-    const nowCost = priceAt(p, gw);
+    const registration = registrationAt(p, gw);
+    const nowCost = registration?.valueTenths;
     if (!nowCost) continue;
 
     const flag = availability ? availability.stateFor(p.id, gw) : null;
@@ -1141,18 +1135,18 @@ export function gameStateAt(dataset, gw, { rules, accumulator, featureHook = nul
       // This used to be `p.id`, which put a season-scoped row number into the
       // one field whose entire contract is that it survives a season.
       code: p.code,
-      webName: p.name,
+      webName: registration.name,
       firstName: '',
-      secondName: p.name,
-      teamId: p.teamId,
-      position: p.position,
+      secondName: registration.name,
+      teamId: dataset.nameToId.get(registration.teamName) ?? null,
+      position: registration.position,
       nowCost,
       costChangeStart: 0,
       status: flag ? flag.status : 'a',
       chanceNext: flag ? flag.chanceNext : null,
       news: flag ? flag.news : '',
       newsAdded: flag ? flag.newsAdded : null,
-      selectedByPercent: ownershipAt(p, gw) / 100000,
+      selectedByPercent: (registration.selected || 0) / 100000,
       minutes: t.minutes,
       starts: t.starts,
       // How many matches the totals above cover, INCLUDING whatever weight the
@@ -1354,7 +1348,7 @@ export function preseasonTotalsFor(dataset, priorDataset) {
  * not in the asset, and the aggregate the validator checks counts the same
  * pool. The replay does the same: one row per player of the replayed season
  * with previous-season minutes (joined on `code`), keyed by his current element
- * id, and the aggregate over the replayed season's players.
+ * id, and the aggregate over players observed at the opening deadline.
  *
  * `xm` and `dm` are REPLAY-ONLY coverage annotations: the minutes the xG/xA and
  * defensive-contribution numerators actually cover, emitted only where the
@@ -1366,13 +1360,14 @@ export function priorSeasonAsset(dataset, priorDataset, { firstDeadline = null }
   if (!priorDataset) return null;
   const label = staticSeasonPath(dataset.season);
   const appliesToSeason = label ? label.replace('_', '/') : null;
+  const openingPool = [...dataset.players.values()].filter(player => registrationAt(player, 1)?.valueTenths > 0);
   const priorByCurrentId = preseasonTotalsFor(dataset, priorDataset);
 
   const totals = {};
   let active = 0;
   let starts = 0;
   let minutes = 0;
-  for (const p of dataset.players.values()) {
+  for (const p of openingPool) {
     const t = priorByCurrentId.get(p.id);
     if (!t || (!t.minutes && !t.starts)) continue;
     active++;
@@ -1400,7 +1395,7 @@ export function priorSeasonAsset(dataset, priorDataset, { firstDeadline = null }
     capturedAt: firstDeadline,
     totalEvents: priorDataset.maxGw,
     seasonLabel: appliesToSeason,
-    aggregate: { pool: dataset.players.size, active, starts, minutes },
+    aggregate: { pool: openingPool.length, active, starts, minutes },
     totals,
   };
 }
@@ -1436,7 +1431,7 @@ export function priorSeasonAsset(dataset, priorDataset, { firstDeadline = null }
 // its deadline and a match moved out of it is not in it, so the projections for
 // that week are the ones the final list gives. Only later weeks lose the
 // hindsight. `fixtureLead: null` replays the final list, for comparison.
-export const FIXTURE_ANNOUNCE_LEAD = 3;
+export const FIXTURE_ANNOUNCE_LEAD = 0;
 
 export function knownFixtureEvent(fixture, gw, { lead = FIXTURE_ANNOUNCE_LEAD, perRound = 10 } = {}) {
   if (lead === null || lead === undefined) return fixture.event;
@@ -1513,7 +1508,8 @@ export function deadlinePayload(dataset, gw, {
 
   const elements = [];
   for (const p of dataset.players.values()) {
-    const nowCost = priceAt(p, gw);
+    const registration = registrationAt(p, gw);
+    const nowCost = registration?.valueTenths;
     if (!nowCost) continue;
     const t = preseason
       ? (preseasonTotals && preseasonTotals.get(p.id)) || EMPTY_TOTALS()
@@ -1522,11 +1518,11 @@ export function deadlinePayload(dataset, gw, {
     elements.push({
       id: p.id,
       code: p.code,
-      web_name: p.name,
+      web_name: registration.name,
       first_name: '',
-      second_name: p.name,
-      team: p.teamId,
-      element_type: p.position,
+      second_name: registration.name,
+      team: dataset.nameToId.get(registration.teamName) ?? null,
+      element_type: registration.position,
       now_cost: nowCost,
       cost_change_start: 0,
       cost_change_event: 0,
@@ -1536,7 +1532,7 @@ export function deadlinePayload(dataset, gw, {
         : null,
       news: flag ? flag.news : '',
       news_added: flag ? flag.newsAdded : null,
-      selected_by_percent: String(ownershipAt(p, gw) / 100000),
+      selected_by_percent: String((registration.selected || 0) / 100000),
       penalties_order: null,
       direct_freekicks_order: null,
       corners_and_indirect_freekicks_order: null,
@@ -1567,7 +1563,9 @@ export function deadlinePayload(dataset, gw, {
   const schedule = fixtureLead === null ? null : originalSchedule(dataset);
   const fixtures = dataset.fixtures.map(f => {
     const played = f.event < gw;
-    const event = schedule ? knownFixtureEvent(f, gw, { lead: fixtureLead, perRound: schedule.perRound }) : f.event;
+    const event = schedule
+      ? knownFixtureEvent(f, gw, { lead: fixtureLead, perRound: schedule.perRound })
+      : (fixtureLead === 0 && f.event > gw ? null : f.event);
     return {
       id: f.id,
       code: f.code,
@@ -2103,6 +2101,9 @@ async function plannerDecide({ gameState, squadState, rules, gw, opts, dataset, 
   if (typeof opts.onPlanBundle === 'function') {
     await opts.onPlanBundle({ gw, gameState, squadState, rules, projections, bundle });
   }
+  if (typeof opts.selectReplayPlan === 'function') {
+    return (await opts.selectReplayPlan({ gw, gameState, squadState, rules, projections, bundle })) ?? bundle.current;
+  }
   return bundle.current;
 }
 
@@ -2187,6 +2188,10 @@ export async function replaySeason({ dataset, season, strategy, rules, opts = {}
   const strat = typeof strategy === 'string' ? STRATEGIES[strategy] : strategy;
   if (!strat) throw new Error(`backtest: unknown strategy "${strategy}"`);
 
+  if (opts.planOptions?.transferTiming && !resolveOptions(opts.planOptions, rules, 1).transferTiming) {
+    throw new Error('Apply the offline transfer timing patch in a disposable checkout first.');
+  }
+
   const gwFrom = opts.gwFrom || 1;
   const gwTo = Math.min(opts.gwTo || dataset.maxGw, dataset.maxGw);
   // WHICH EVIDENCE REGIME. `production` rebuilds the payloads the app reads at
@@ -2240,6 +2245,18 @@ export async function replaySeason({ dataset, season, strategy, rules, opts = {}
   }
 
   const squad = emptySquad(rules, gwFrom);
+  if (opts.startSquad) {
+    const start = opts.startSquad;
+    if (start.gw !== gwFrom || start.picks.length !== rules.squadSize) {
+      throw new Error('replay start squad must come from the opening deadline of the window');
+    }
+    squad.order = start.picks.map(pick => pick.playerId);
+    if (new Set(squad.order).size !== rules.squadSize) throw new Error('replay start squad contains duplicate players');
+    squad.holdings = new Map(start.picks.map(pick => [pick.playerId, pick.purchaseTenths]));
+    squad.bankTenths = start.bankTenths;
+    squad.transferState = { ...start.transferState };
+    squad.chipsUsed = start.chipsUsed.slice();
+  }
   const gws = [];
   const chipEvents = [];
   const transferLedger = [];
@@ -2312,6 +2329,12 @@ export async function replaySeason({ dataset, season, strategy, rules, opts = {}
       hits: plan.hits,
       hitCostPoints: plan.hitCostPoints,
       projectedPoints: plan.xPointsGw,
+      objective: plan.objective ?? null,
+      timing: plan.transferTiming ? {
+        reversed: plan.transferTiming.reverse,
+        now: plan.transferTiming.now.score,
+        wait: plan.transferTiming.wait.score,
+      } : null,
       bankTenths: plan.bankAfterTenths,
       squadValueTenths: plan.squadValueAfterTenths,
       // JSON has no Infinity, so the pre-season allowance is reported as null

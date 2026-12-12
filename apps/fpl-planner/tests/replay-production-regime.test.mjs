@@ -217,3 +217,14 @@ test('the app resolves its world through the same engine function the replay cal
   assert.match(app, /state\.gameState = resolveGameState\(first, \{/);
   assert.doesNotMatch(app, /resolveBaseline\(/, 'app.js must not resolve a baseline on its own again');
 });
+
+test('a returning player who first appears after the opening deadline is absent from its baseline', () => {
+  const lateId = Number(Object.keys(ASSET.totals)[0]);
+  const players = new Map(CURRENT.players);
+  const late = players.get(lateId);
+  players.set(lateId, { ...late, rows: late.rows.filter(row => row.gw > 1) });
+  const asset = priorSeasonAsset({ ...CURRENT, players }, PRIOR);
+  assert.equal(asset.aggregate.pool, ASSET.aggregate.pool - 1);
+  assert.equal(Object.hasOwn(asset.totals, lateId), false);
+  assert.equal(asset.aggregate.minutes, ASSET.aggregate.minutes - ASSET.totals[lateId].m);
+});

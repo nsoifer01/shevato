@@ -371,6 +371,48 @@ export const MUTANTS = [
     guards: 'A same-chip Bench Boost / Triple Captain alternative is compared on the ranking gap ("+0.52 pts" while ranked 0.43 below, 2026-10-16).',
   },
 
+  {
+    id: 'timing-credits-transfer-twice',
+    file: `${APP}/scripts/lib/transfer-timing.mjs`,
+    find: 'score: points - hits + variance + terminal, weeks',
+    replace: 'score: points - hits + variance + 2 * terminal, weeks',
+    tests: [T('transfer-timing')],
+    guards: 'The timing score credits remaining free transfers once (2026-12-11).',
+  },
+  {
+    id: 'timing-brings-all-price-changes-forward',
+    file: `${APP}/scripts/lib/transfer-timing.mjs`,
+    find: 'shift && shift.at < deadlineFor(week)',
+    replace: 'shift',
+    tests: [T('transfer-timing')],
+    guards: 'Only forecast price windows before a transfer deadline affect that transfer (2026-12-11).',
+  },
+
+  {
+    id: 'timing-values-postseason-transfers',
+    file: `${APP}/scripts/lib/transfer-timing.mjs`,
+    find: 'const terminal = gw + cfg.horizon > rules.totalEvents',
+    replace: 'const terminal = false',
+    tests: [T('transfer-timing')],
+    guards: 'Transfer timing assigns zero value to free transfers after the final gameweek (2026-12-11).',
+  },
+  {
+    id: 'timing-ignores-adverse-price-subset',
+    file: `${APP}/scripts/lib/transfer-timing.mjs`,
+    find: "const adverse = strict && changes.size ? run(entry.candidate, offset, schedule, 'adverse') : forecast;",
+    replace: 'const adverse = forecast;',
+    tests: [T('transfer-timing')],
+    guards: 'A favorable price forecast cannot make an adverse delayed route appear affordable (2026-12-11).',
+  },
+  {
+    id: 'replay-future-registration-fallback',
+    file: `${ENGINE}/backtest.js`,
+    find: '  return observed;\n}',
+    replace: '  return observed ?? player.rows[0];\n}',
+    tests: [T('replay-known-fixtures')],
+    guards: 'The replay excludes a player before the first observed deadline registration (2026-12-11).',
+  },
+
   // ---- confidence.js: the number the UI prints for an alternative. ----
   {
     id: 'confidence-shown-delta-horizon',
@@ -917,6 +959,7 @@ export function occurrences(text, needle) {
 // shards, and the guard in tests/mutation-check.test.mjs that fails `npm test`
 // when the table no longer fits the weekly job's limit.
 export const FILE_COST_SECONDS = {
+  'transfer-timing': 0.2, 'replay-known-fixtures': 0.3,
   'fpl-health': 220, 'probe-freshness': 205, chips: 190, 'gw7-audit-followup-ui': 85,
   'optimizer-reference': 75, 'probe-sample': 95, 'search-corrections': 40,
   'real-deadline-gw7': 25, 'real-deadline-gw10': 25, 'season-lifecycle': 25, probe: 25,
